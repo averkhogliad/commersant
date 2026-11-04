@@ -1,0 +1,7 @@
+Match: "FireDept!"
+  image:     0x00101
+  candidates: 0000:0101
+  xrefs:     X:0000:0500
+  type:      tp (image[0x100] = 0x09 === text.length 9)
+  length byte candidate: image 0x100
+    (data offset - 1; valid TP-string if image[IMG-1] === text.length)

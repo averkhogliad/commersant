@@ -1,0 +1,47 @@
+file    reverse/game/COMERSNT.EXE
+header  11264 B
+start   0DB6:4055  (image 0x11BB5, file 0x147B5)
+count   40
+------------------------------------------------------------------------
+0DB6:4055 [0x11BB5]  5f                    pop di
+0DB6:4056 [0x11BB6]  5f                    pop di
+0DB6:4057 [0x11BB7]  5f                    pop di
+0DB6:4058 [0x11BB8]  5f                    pop di
+0DB6:4059 [0x11BB9]  5f                    pop di
+0DB6:405A [0x11BBA]  5f                    pop di
+0DB6:405B [0x11BBB]  5f                    pop di
+0DB6:405C [0x11BBC]  5f                    pop di
+0DB6:405D [0x11BBD]  5f                    pop di
+0DB6:405E [0x11BBE]  5f                    pop di
+0DB6:405F [0x11BBF]  238fe0a0              and cx,[bx-5F20h]
+0DB6:4063 [0x11BC3]  a2a8ab                mov ds:[0ABA8h],al
+0DB6:4066 [0x11BC6]  ae                    scasb
+0DB6:4067 [0x11BC7]  20afaea4              and [bx-5B52h],ch
+0DB6:406B [0x11BCB]  e1e7                  loope 1BB4h
+0DB6:406D [0x11BCD]  a5                    movsw
+0DB6:406E [0x11BCE]  e2a0                  loop 1B70h
+0DB6:4070 [0x11BD0]  20aee7aa              and [bp-5519h],ch
+0DB6:4074 [0x11BD4]  ae                    scasb
+0DB6:4075 [0x11BD5]  a220a2                mov ds:[0A220h],al
+0DB6:4078 [0x11BD8]  20aaaead              and [bp+si-5252h],ch
+0DB6:407C [0x11BDC]  e6a5                  out 0A5h,al
+0DB6:407E [0x11BDE]  20a8a3e0              and [bx+si-1F5Dh],ch
+0DB6:4082 [0x11BE2]  eb47                  jmp short 1C2Bh
+0DB6:4084 [0x11BE4]  93                    xchg bx,ax
+0DB6:4085 [0x11BE5]  e7a8                  out 0A8h,ax
+0DB6:4087 [0x11BE7]  e2eb                  loop 1BD4h
+0DB6:4089 [0x11BE9]  a2a0a5                mov ds:[0A5A0h],al
+0DB6:408C [0x11BEC]  e2e1                  loop 1BCFh
+0DB6:408E [0x11BEE]  ef                    out dx,ax
+0DB6:408F [0x11BEF]  20e1                  and cl,ah
+0DB6:4091 [0x11BF1]  e2ae                  loop 1BA1h
+0DB6:4093 [0x11BF3]  a8ac                  test al,0ACh
+0DB6:4095 [0x11BF5]  ae                    scasb
+0DB6:4096 [0x11BF6]  e1e2                  loope 1BDAh
+0DB6:4098 [0x11BF8]  ec                    in al,dx
+0DB6:4099 [0x11BF9]  20a2e1a5              and [bp+si-5A1Fh],ah
+0DB6:409D [0x11BFD]  a3ae20                mov ds:[20AEh],ax
+0DB6:40A0 [0x11C00]  a8ac                  test al,0ACh
+0DB6:40A2 [0x11C02]  e3e9                  jcxz 1BEDh
+------------------------------------------------------------------------
+emitted 40 rows (40 instr + 0 db), 79 bytes

@@ -1,0 +1,22 @@
+file    reverse/game/COMERSNT.EXE
+header  11264 B
+start   05D0:C935  (image 0x12635, file 0x15235)
+count   15
+------------------------------------------------------------------------
+05D0:C935 [0x12635]  9ab4096214            call far ptr 1462h:09B4h
+05D0:C93A [0x1263A]  7607                  jbe short 2643h
+05D0:C93C [0x1263C]  55                    push bp
+05D0:C93D [0x1263D]  e8b9fa                call 20F9h
+05D0:C940 [0x12640]  e98909                jmp near ptr 2FCCh
+05D0:C943 [0x12643]  a1d444                mov ax,ds:[44D4h]
+05D0:C946 [0x12646]  8b1ed644              mov bx,ds:[44D6h]
+05D0:C94A [0x1264A]  8b16d844              mov dx,ds:[44D8h]
+05D0:C94E [0x1264E]  8b4ee2                mov cx,[bp-1Eh]
+05D0:C951 [0x12651]  8b76e4                mov si,[bp-1Ch]
+05D0:C954 [0x12654]  8b7ee6                mov di,[bp-1Ah]
+05D0:C957 [0x12657]  9aaa096214            call far ptr 1462h:09AAh
+05D0:C95C [0x1265C]  8946fa                mov [bp-6],ax
+05D0:C95F [0x1265F]  895efc                mov [bp-4],bx
+05D0:C962 [0x12662]  8956fe                mov [bp-2],dx
+------------------------------------------------------------------------
+emitted 15 rows (15 instr + 0 db), 48 bytes

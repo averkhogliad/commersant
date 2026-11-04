@@ -1,0 +1,18 @@
+.idea/
+*.iml
+
+etc/
+.etc/
+_etc/
+
+build/
+.gradle/
+out/
+node_modules/
+
+# AI for OpenIDE — local agent state (chat transcripts, memory, snapshots; may contain secrets).
+.aiforopenide/
+!.aiforopenide/config.json
+.veai
+.opencode
+.tasks/

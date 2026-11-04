@@ -1,0 +1,308 @@
+file    reverse/game/COMERSNT.EXE
+header  11264 B
+start   05D0:0000  (image 0x5D00, file 0x8900)
+count   300
+------------------------------------------------------------------------
+05D0:0000 [0x05D00]  55                    push bp
+05D0:0001 [0x05D01]  89e5                  mov bp,sp
+05D0:0003 [0x05D03]  31c0                  xor ax,ax
+05D0:0005 [0x05D05]  9a44026214            call far ptr 1462h:0244h
+05D0:000A [0x05D0A]  8b460c                mov ax,[bp+0Ch]
+05D0:000D [0x05D0D]  8b5e0e                mov bx,[bp+0Eh]
+05D0:0010 [0x05D10]  8b5610                mov dx,[bp+10h]
+05D0:0013 [0x05D13]  31c9                  xor cx,cx
+05D0:0015 [0x05D15]  31f6                  xor si,si
+05D0:0017 [0x05D17]  31ff                  xor di,di
+05D0:0019 [0x05D19]  9ab4096214            call far ptr 1462h:09B4h
+05D0:001E [0x05D1E]  7723                  ja short 5D43h
+05D0:0020 [0x05D20]  8b460c                mov ax,[bp+0Ch]
+05D0:0023 [0x05D23]  8b5e0e                mov bx,[bp+0Eh]
+05D0:0026 [0x05D26]  8b5610                mov dx,[bp+10h]
+05D0:0029 [0x05D29]  80e67f                and dh,7Fh
+05D0:002C [0x05D2C]  8b4e12                mov cx,[bp+12h]
+05D0:002F [0x05D2F]  8b7614                mov si,[bp+14h]
+05D0:0032 [0x05D32]  8b7e16                mov di,[bp+16h]
+05D0:0035 [0x05D35]  9aa4096214            call far ptr 1462h:09A4h
+05D0:003A [0x05D3A]  89460c                mov [bp+0Ch],ax
+05D0:003D [0x05D3D]  895e0e                mov [bp+0Eh],bx
+05D0:0040 [0x05D40]  895610                mov [bp+10h],dx
+05D0:0043 [0x05D43]  9a650e6214            call far ptr 1462h:0E65h
+05D0:0048 [0x05D48]  8b4e0c                mov cx,[bp+0Ch]
+05D0:004B [0x05D4B]  8b760e                mov si,[bp+0Eh]
+05D0:004E [0x05D4E]  8b7e10                mov di,[bp+10h]
+05D0:0051 [0x05D51]  9aa4096214            call far ptr 1462h:09A4h
+05D0:0056 [0x05D56]  8b4e12                mov cx,[bp+12h]
+05D0:0059 [0x05D59]  8b7614                mov si,[bp+14h]
+05D0:005C [0x05D5C]  8b7e16                mov di,[bp+16h]
+05D0:005F [0x05D5F]  9a92096214            call far ptr 1462h:0992h
+05D0:0064 [0x05D64]  a38c44                mov ds:[448Ch],ax
+05D0:0067 [0x05D67]  891e8e44              mov ds:[448Eh],bx
+05D0:006B [0x05D6B]  89169044              mov ds:[4490h],dx
+05D0:006F [0x05D6F]  a18c44                mov ax,ds:[448Ch]
+05D0:0072 [0x05D72]  8b1e8e44              mov bx,ds:[448Eh]
+05D0:0076 [0x05D76]  8b169044              mov dx,ds:[4490h]
+05D0:007A [0x05D7A]  31c9                  xor cx,cx
+05D0:007C [0x05D7C]  31f6                  xor si,si
+05D0:007E [0x05D7E]  31ff                  xor di,di
+05D0:0080 [0x05D80]  9ab4096214            call far ptr 1462h:09B4h
+05D0:0085 [0x05D85]  7512                  jne short 5D99h
+05D0:0087 [0x05D87]  c7068c448100          mov word ptr ds:[448Ch],81h
+05D0:008D [0x05D8D]  c7068e440000          mov word ptr ds:[448Eh],0
+05D0:0093 [0x05D93]  c70690440000          mov word ptr ds:[4490h],0
+05D0:0099 [0x05D99]  8b4606                mov ax,[bp+6]
+05D0:009C [0x05D9C]  8b5e08                mov bx,[bp+8]
+05D0:009F [0x05D9F]  8b560a                mov dx,[bp+0Ah]
+05D0:00A2 [0x05DA2]  8b0e8c44              mov cx,ds:[448Ch]
+05D0:00A6 [0x05DA6]  8b368e44              mov si,ds:[448Eh]
+05D0:00AA [0x05DAA]  8b3e9044              mov di,ds:[4490h]
+05D0:00AE [0x05DAE]  9aa4096214            call far ptr 1462h:09A4h
+05D0:00B3 [0x05DB3]  52                    push dx
+05D0:00B4 [0x05DB4]  53                    push bx
+05D0:00B5 [0x05DB5]  50                    push ax
+05D0:00B6 [0x05DB6]  a09546                mov al,ds:[4695h]
+05D0:00B9 [0x05DB9]  30e4                  xor ah,ah
+05D0:00BB [0x05DBB]  8bf8                  mov di,ax
+05D0:00BD [0x05DBD]  d1e7                  shl di,1
+05D0:00BF [0x05DBF]  8bf7                  mov si,di
+05D0:00C1 [0x05DC1]  d1e7                  shl di,1
+05D0:00C3 [0x05DC3]  03fe                  add di,si
+05D0:00C5 [0x05DC5]  8b85f244              mov ax,[di+44F2h]
+05D0:00C9 [0x05DC9]  8b9df444              mov bx,[di+44F4h]
+05D0:00CD [0x05DCD]  8b95f644              mov dx,[di+44F6h]
+05D0:00D1 [0x05DD1]  59                    pop cx
+05D0:00D2 [0x05DD2]  5e                    pop si
+05D0:00D3 [0x05DD3]  5f                    pop di
+05D0:00D4 [0x05DD4]  9a92096214            call far ptr 1462h:0992h
+05D0:00D9 [0x05DD9]  52                    push dx
+05D0:00DA [0x05DDA]  53                    push bx
+05D0:00DB [0x05DDB]  50                    push ax
+05D0:00DC [0x05DDC]  a09546                mov al,ds:[4695h]
+05D0:00DF [0x05DDF]  30e4                  xor ah,ah
+05D0:00E1 [0x05DE1]  8bf8                  mov di,ax
+05D0:00E3 [0x05DE3]  d1e7                  shl di,1
+05D0:00E5 [0x05DE5]  8bf7                  mov si,di
+05D0:00E7 [0x05DE7]  d1e7                  shl di,1
+05D0:00E9 [0x05DE9]  03fe                  add di,si
+05D0:00EB [0x05DEB]  58                    pop ax
+05D0:00EC [0x05DEC]  5b                    pop bx
+05D0:00ED [0x05DED]  5a                    pop dx
+05D0:00EE [0x05DEE]  8985f244              mov [di+44F2h],ax
+05D0:00F2 [0x05DF2]  899df444              mov [di+44F4h],bx
+05D0:00F6 [0x05DF6]  8995f644              mov [di+44F6h],dx
+05D0:00FA [0x05DFA]  89ec                  mov sp,bp
+05D0:00FC [0x05DFC]  5d                    pop bp
+05D0:00FD [0x05DFD]  ca1200                retf 12h
+05D0:0100 [0x05E00]  55                    push bp
+05D0:0101 [0x05E01]  89e5                  mov bp,sp
+05D0:0103 [0x05E03]  31c0                  xor ax,ax
+05D0:0105 [0x05E05]  9a44026214            call far ptr 1462h:0244h
+05D0:010A [0x05E0A]  8a4606                mov al,[bp+6]
+05D0:010D [0x05E0D]  50                    push ax
+05D0:010E [0x05E0E]  b001                  mov al,1
+05D0:0110 [0x05E10]  50                    push ax
+05D0:0111 [0x05E11]  b002                  mov al,2
+05D0:0113 [0x05E13]  50                    push ax
+05D0:0114 [0x05E14]  9a4f19b60d            call far ptr 0DB6h:194Fh
+05D0:0119 [0x05E19]  8a4606                mov al,[bp+6]
+05D0:011C [0x05E1C]  50                    push ax
+05D0:011D [0x05E1D]  b005                  mov al,5
+05D0:011F [0x05E1F]  50                    push ax
+05D0:0120 [0x05E20]  b002                  mov al,2
+05D0:0122 [0x05E22]  50                    push ax
+05D0:0123 [0x05E23]  9a4f19b60d            call far ptr 0DB6h:194Fh
+05D0:0128 [0x05E28]  8a4606                mov al,[bp+6]
+05D0:012B [0x05E2B]  50                    push ax
+05D0:012C [0x05E2C]  b008                  mov al,8
+05D0:012E [0x05E2E]  50                    push ax
+05D0:012F [0x05E2F]  b004                  mov al,4
+05D0:0131 [0x05E31]  50                    push ax
+05D0:0132 [0x05E32]  9a4f19b60d            call far ptr 0DB6h:194Fh
+05D0:0137 [0x05E37]  8a4606                mov al,[bp+6]
+05D0:013A [0x05E3A]  30e4                  xor ah,ah
+05D0:013C [0x05E3C]  40                    inc ax
+05D0:013D [0x05E3D]  50                    push ax
+05D0:013E [0x05E3E]  b001                  mov al,1
+05D0:0140 [0x05E40]  50                    push ax
+05D0:0141 [0x05E41]  b008                  mov al,8
+05D0:0143 [0x05E43]  50                    push ax
+05D0:0144 [0x05E44]  9a4f19b60d            call far ptr 0DB6h:194Fh
+05D0:0149 [0x05E49]  b86400                mov ax,64h
+05D0:014C [0x05E4C]  50                    push ax
+05D0:014D [0x05E4D]  9a9e020014            call far ptr 1400h:029Eh
+05D0:0152 [0x05E52]  8a4606                mov al,[bp+6]
+05D0:0155 [0x05E55]  30e4                  xor ah,ah
+05D0:0157 [0x05E57]  40                    inc ax
+05D0:0158 [0x05E58]  50                    push ax
+05D0:0159 [0x05E59]  b008                  mov al,8
+05D0:015B [0x05E5B]  50                    push ax
+05D0:015C [0x05E5C]  b002                  mov al,2
+05D0:015E [0x05E5E]  50                    push ax
+05D0:015F [0x05E5F]  9a4f19b60d            call far ptr 0DB6h:194Fh
+05D0:0164 [0x05E64]  8a4606                mov al,[bp+6]
+05D0:0167 [0x05E67]  30e4                  xor ah,ah
+05D0:0169 [0x05E69]  40                    inc ax
+05D0:016A [0x05E6A]  50                    push ax
+05D0:016B [0x05E6B]  b005                  mov al,5
+05D0:016D [0x05E6D]  50                    push ax
+05D0:016E [0x05E6E]  b002                  mov al,2
+05D0:0170 [0x05E70]  50                    push ax
+05D0:0171 [0x05E71]  9a4f19b60d            call far ptr 0DB6h:194Fh
+05D0:0176 [0x05E76]  8a4606                mov al,[bp+6]
+05D0:0179 [0x05E79]  30e4                  xor ah,ah
+05D0:017B [0x05E7B]  40                    inc ax
+05D0:017C [0x05E7C]  50                    push ax
+05D0:017D [0x05E7D]  b001                  mov al,1
+05D0:017F [0x05E7F]  50                    push ax
+05D0:0180 [0x05E80]  b004                  mov al,4
+05D0:0182 [0x05E82]  50                    push ax
+05D0:0183 [0x05E83]  9a4f19b60d            call far ptr 0DB6h:194Fh
+05D0:0188 [0x05E88]  b86400                mov ax,64h
+05D0:018B [0x05E8B]  50                    push ax
+05D0:018C [0x05E8C]  9a9e020014            call far ptr 1400h:029Eh
+05D0:0191 [0x05E91]  8a4606                mov al,[bp+6]
+05D0:0194 [0x05E94]  30e4                  xor ah,ah
+05D0:0196 [0x05E96]  40                    inc ax
+05D0:0197 [0x05E97]  50                    push ax
+05D0:0198 [0x05E98]  b001                  mov al,1
+05D0:019A [0x05E9A]  50                    push ax
+05D0:019B [0x05E9B]  b008                  mov al,8
+05D0:019D [0x05E9D]  50                    push ax
+05D0:019E [0x05E9E]  9a4f19b60d            call far ptr 0DB6h:194Fh
+05D0:01A3 [0x05EA3]  89ec                  mov sp,bp
+05D0:01A5 [0x05EA5]  5d                    pop bp
+05D0:01A6 [0x05EA6]  c20400                ret 4
+05D0:01A9 [0x05EA9]  06                    push es
+05D0:01AA [0x05EAA]  84e0                  test al,ah
+05D0:01AC [0x05EAC]  e3a7                  jcxz 5E55h
+05D0:01AE [0x05EAE]  ec                    in al,dx
+05D0:01AF [0x05EAF]  ef                    out dx,ax
+05D0:01B0 [0x05EB0]  17                    pop ss
+05D0:01B1 [0x05EB1]  8f                    db 0x8f
+05D0:01B3 [0x05EB3]  a8ac                  test al,0ACh
+05D0:01B5 [0x05EB5]  a820                  test al,20h
+05D0:01B7 [0x05EB7]  e1aa                  loope 5E63h
+05D0:01B9 [0x05EB9]  e0ae                  loopne 5E69h
+05D0:01BB [0x05EBB]  ac                    lodsb
+05D0:01BC [0x05EBC]  ad                    lodsw
+05D0:01BD [0x05EBD]  e3ee                  jcxz 5EADh
+05D0:01BF [0x05EBF]  20e1                  and cl,ah
+05D0:01C1 [0x05EC1]  e3ac                  jcxz 5E6Fh
+05D0:01C3 [0x05EC3]  ac                    lodsb
+05D0:01C4 [0x05EC4]  e320                  jcxz 5EE6h
+05D0:01C6 [0x05EC6]  a2200a                mov ds:[0A20h],al
+05D0:01C9 [0x05EC9]  8ca5e2e0              mov [di-1F1Eh],fs
+05D0:01CD [0x05ECD]  a4                    movsb
+05D0:01CE [0x05ECE]  ae                    scasb
+05D0:01CF [0x05ECF]  e2a5                  loop 5E76h
+05D0:01D1 [0x05ED1]  ab                    stosw
+05D0:01D2 [0x05ED2]  ec                    in al,dx
+05D0:01D3 [0x05ED3]  2084aea1              and [si-5E52h],al
+05D0:01D7 [0x05ED7]  e0ae                  loopne 5E87h
+05D0:01D9 [0x05ED9]  20afaea6              and [bx-5952h],ch
+05D0:01DD [0x05EDD]  a0abae                mov al,ds:[0AEABh]
+05D0:01E0 [0x05EE0]  a2a0e2                mov ds:[0E2A0h],al
+05D0:01E3 [0x05EE3]  ec                    in al,dx
+05D0:01E4 [0x05EE4]  20a220ad              and [bp+si-52E0h],ah
+05D0:01E8 [0x05EE8]  a0e820                mov al,ds:[20E8h]
+05D0:01EB [0x05EEB]  e0a5                  loopne 5E92h
+05D0:01ED [0x05EED]  e1e2                  loope 5ED1h
+05D0:01EF [0x05EEF]  ae                    scasb
+05D0:01F0 [0x05EF0]  e0a0                  loopne 5E92h
+05D0:01F2 [0x05EF2]  ad                    lodsw
+05D0:01F3 [0x05EF3]  210b                  and [bp+di],cx
+05D0:01F5 [0x05EF5]  43                    inc bx
+05D0:01F6 [0x05EF6]  6f                    outsw
+05D0:01F7 [0x05EF7]  6c                    insb
+05D0:01F8 [0x05EF8]  6f                    outsw
+05D0:01F9 [0x05EF9]  7220                  jb short 5F1Bh
+05D0:01FB [0x05EFB]  4d                    dec bp
+05D0:01FC [0x05EFC]  7573                  jne short 5F71h
+05D0:01FE [0x05EFE]  6963088ee4            imul sp,[bp+di+8],0E48Eh
+05D0:0203 [0x05F03]  a8e6                  test al,0E6h
+05D0:0205 [0x05F05]  a8a0                  test al,0A0h
+05D0:0207 [0x05F07]  ad                    lodsw
+05D0:0208 [0x05F08]  e237                  loop 5F41h
+05D0:020A [0x05F0A]  88a7a2a8              mov [bx-575Eh],ah
+05D0:020E [0x05F0E]  ad                    lodsw
+05D0:020F [0x05F0F]  a8e2                  test al,0E2h
+05D0:0211 [0x05F11]  a5                    movsw
+05D0:0212 [0x05F12]  2c20                  sub al,20h
+05D0:0214 [0x05F14]  e120                  loope 5F36h
+05D0:0216 [0x05F16]  82a0aca820            and byte ptr [bx+si-5754h],20h
+05D0:021B [0x05F1B]  e5ae                  in ax,0AEh
+05D0:021D [0x05F1D]  e7a5                  out 0A5h,ax
+05D0:021F [0x05F1F]  e220                  loop 5F41h
+05D0:0221 [0x05F21]  af                    scasw
+05D0:0222 [0x05F22]  ae                    scasb
+05D0:0223 [0x05F23]  a3aea2                mov ds:[0A2AEh],ax
+05D0:0226 [0x05F26]  ae                    scasb
+05D0:0227 [0x05F27]  e0a8                  loopne 5ED1h
+05D0:0229 [0x05F29]  e2ec                  loop 5F17h
+05D0:022B [0x05F2B]  20aaa0aa              and [bp+si-5560h],ch
+05D0:022F [0x05F2F]  ae                    scasb
+05D0:0230 [0x05F30]  a92de2                test ax,0E22Dh
+05D0:0233 [0x05F33]  ae                    scasb
+05D0:0234 [0x05F34]  20e1                  and cl,ah
+05D0:0236 [0x05F36]  e2e0                  loop 5F18h
+05D0:0238 [0x05F38]  a0adad                mov al,ds:[0ADADh]
+05D0:023B [0x05F3B]  eba9                  jmp short 5EE6h
+05D0:023D [0x05F3D]  20e2                  and dl,ah
+05D0:023F [0x05F3F]  a8af                  test al,0AFh
+05D0:0241 [0x05F41]  139f20ac              adc bx,[bx-53E0h]
+05D0:0245 [0x05F45]  ae                    scasb
+05D0:0246 [0x05F46]  a3e320                mov ds:[20E3h],ax
+05D0:0249 [0x05F49]  af                    scasw
+05D0:024A [0x05F4A]  e0ae                  loopne 5EFAh
+05D0:024C [0x05F4C]  a4                    movsb
+05D0:024D [0x05F4D]  a0e2ec                mov al,ds:[0ECE2h]
+05D0:0250 [0x05F50]  2082a0ac              and [bp+si-5360h],al
+05D0:0254 [0x05F54]  2011                  and [bx+di],dl
+05D0:0256 [0x05F56]  20a1a0e0              and [bx+di-1F60h],ah
+05D0:025A [0x05F5A]  e0ab                  loopne 5F07h
+05D0:025C [0x05F5C]  2e20ada5e4            and cs:[di-1B5Bh],ch
+05D0:0261 [0x05F61]  e2a8                  loop 5F0Bh
+05D0:0263 [0x05F63]  20afae20              and [bx+20AEh],ch
+05D0:0267 [0x05F67]  0c84                  or al,84h
+05D0:0269 [0x05F69]  e3ac                  jcxz 5F17h
+05D0:026B [0x05F6B]  a0a920                mov al,ds:[20A9h]
+05D0:026E [0x05F6E]  e1aa                  loope 5F1Ah
+05D0:0270 [0x05F70]  ae                    scasb
+05D0:0271 [0x05F71]  e0a5                  loopne 5F18h
+05D0:0273 [0x05F73]  a5                    movsw
+05D0:0274 [0x05F74]  16                    push ss
+05D0:0275 [0x05F75]  85e1                  test cx,sp
+05D0:0277 [0x05F77]  ab                    stosw
+05D0:0278 [0x05F78]  a820                  test al,20h
+05D0:027A [0x05F7A]  e1ae                  loope 5F2Ah
+05D0:027C [0x05F7C]  a3aba0                mov ds:[0A0ABh],ax
+05D0:027F [0x05F7F]  e1a5                  loope 5F26h
+05D0:0281 [0x05F81]  ad                    lodsw
+05D0:0282 [0x05F82]  2c20                  sub al,20h
+05D0:0284 [0x05F84]  ad                    lodsw
+05D0:0285 [0x05F85]  a0a6ac                mov al,ds:[0ACA6h]
+05D0:0288 [0x05F88]  a820                  test al,20h
+05D0:028A [0x05F8A]  3100                  xor [bx+si],ax
+05D0:028C [0x05F8C]  0000                  add [bx+si],al
+05D0:028E [0x05F8E]  0000                  add [bx+si],al
+05D0:0290 [0x05F90]  0002                  add [bp+si],al
+05D0:0292 [0x05F92]  0000                  add [bx+si],al
+05D0:0294 [0x05F94]  0000                  add [bx+si],al
+05D0:0296 [0x05F96]  0200                  add al,[bx+si]
+05D0:0298 [0x05F98]  0000                  add [bx+si],al
+05D0:029A [0x05F9A]  0000                  add [bx+si],al
+05D0:029C [0x05F9C]  0000                  add [bx+si],al
+05D0:029E [0x05F9E]  0000                  add [bx+si],al
+05D0:02A0 [0x05FA0]  0000                  add [bx+si],al
+05D0:02A2 [0x05FA2]  0000                  add [bx+si],al
+05D0:02A4 [0x05FA4]  0000                  add [bx+si],al
+05D0:02A6 [0x05FA6]  0000                  add [bx+si],al
+05D0:02A8 [0x05FA8]  0000                  add [bx+si],al
+05D0:02AA [0x05FAA]  0011                  add [bx+di],dl
+05D0:02AC [0x05FAC]  91                    xchg cx,ax
+05D0:02AD [0x05FAD]  2082a0e1              and [bp+si-1E60h],al
+05D0:02B1 [0x05FB1]  20afae20              and [bx+20AEh],ch
+05D0:02B5 [0x05FB5]  e1e7                  loope 5F9Eh
+05D0:02B7 [0x05FB7]  a5                    movsw
+05D0:02B8 [0x05FB8]  e2e3                  loop 5F9Dh
+------------------------------------------------------------------------
+emitted 301 rows (300 instr + 1 db), 697 bytes

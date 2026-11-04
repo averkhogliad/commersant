@@ -1,0 +1,10 @@
+# COMERSNT.EXE
+# image at file offset 0x2c00, size 24576
+# code segs: 0x0000, 0x05d0, 0x0ab6, 0x0db6, 0x13f2, 0x1400, 0x1462
+#
+# @IMG   [candidate seg:ofs ...]   xrefs   "text"
+
+@00101  [0000:0101]  X:0000:0500          "FireDept!"
+@00201  [0000:0201]  X:0000:0600          "Nobody home!"
+@00301  [0000:0301]                       "MinistryDefen!YourLandText!"
+@05e01  [0000:5e01 05d0:0e01]  X:05d0:3d87 "Sapero!!!"
