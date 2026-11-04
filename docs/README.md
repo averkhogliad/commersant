@@ -30,6 +30,6 @@
 ## 🔄 Следующие шаги для команды
 
 1. **Гейм-дизайнер:** Пройтись по `docs/5_defects_registry.md` и `docs/8_RE_tasks_backlog.md` (Раздел 2) и проставить статусы решений.
-2. **Re-engineer:** Взять в работу задачи из `docs/8_RE_tasks_backlog.md` (Раздел 1), в частности формулу `oil_delivery` (17.136) и трассировку E31 (14.10).
+2. **Re-engineer:** Взять в работу задачи из `docs/8_RE_tasks_backlog.md` (Раздел 1) — после v7.45 открыта только трассировка E31 (14.10 / 17.94, DOSBox-X); формула `oil_delivery` закрыта (17.157).
 3. **Core-разработчик:** Начать проектирование Общего ядра (Model, Business Logic, Event-loop) на основе `docs/7_technical_constraints.md` и `docs/1_time_and_cycle.md`.
 4. **Frontend-разработчик:** Начать прототипирование GUI/TUI адаптеров на основе `docs/6_ui_ux_requirements.md` после финального выбора стека.
