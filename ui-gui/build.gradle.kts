@@ -8,4 +8,6 @@ dependencies {
     implementation(project(":core"))
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
+    implementation(libs.decompose)
+    implementation(libs.decompose.compose)
 }
