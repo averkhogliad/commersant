@@ -1,0 +1,27 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+plugins {
+    id("commersant.kotlin-jvm")
+    alias(libs.plugins.compose)
+    alias(libs.plugins.kotlin.compose)
+}
+
+dependencies {
+    implementation(project(":core"))
+    implementation(project(":ui-gui"))
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(compose.desktop.currentOs)
+    implementation(libs.compose.material3)
+}
+
+compose.desktop {
+    application {
+        mainClass = "net.averkhoglyad.commersant.app.MainKt"
+
+        nativeDistributions {
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            packageName = "commersant"
+            packageVersion = "0.1.0"
+        }
+    }
+}

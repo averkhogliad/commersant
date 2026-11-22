@@ -4,25 +4,30 @@
 
 Репозиторий объединяет две составляющие:
 
-- **Римейк** игры — приложение в `src/` (ранняя стадия).
+- **Римейк** игры — многомодульный Gradle-проект (ранняя стадия).
 - **Реверс-инжиниринг оригинала** — скрипты, дизассемблированные листинги и версионируемая документация (`reverse/`). RE-правила, маршрутизация роли и команды `re:*` вынесены во вложенный `reverse/AGENTS.md`.
 
 ## Структура
 
 | Путь | Назначение |
 |---|---|
-| `src/main/kotlin/net/averkhoglyad/comersant/` | исходники римейка |
-| `src/test/kotlin/` | тесты |
+| `core/` | игровое ядро: `domain`, `application`, `ports`; чистый Kotlin без UI |
+| `ui-gui/` | GUI-адаптер Compose Desktop |
+| `ui-tui/` | TUI-адаптер Mosaic (v2) |
+| `app-desktop/` | точка входа, wiring, сборка дистрибутива |
+| `build-logic/` | convention plugins Gradle |
 | `reverse/` | канонический каталог RE: `game/` (оригиналы + рабочая копия, read-only), `scripts/` (Node.js-скрипты RE-инструментов), `disasm/` (дампы + `strings.txt`), `tests/` (тесты скриптов), `archive/` (исторические версии), `tools/` (UNLZEXE), `STATE_*.md`, `PROCESS.md`, `SCRIPT_CONTRACTS.md`, `agents/roles/` (роли, вкл. `re-engineer.md`), `AGENTS.md` (RE-правила) |
 | `docs/0_manifesto.md`, `docs/original/` (оригинальная логика), `docs/reports/` | справочник по игре, исследования гейм-дизайна, концепции ремейка |
 
 ## Сборка
 
-- `mvn package` — сборка римейка (артефакт `game`).
+- `.\gradlew.bat build` (Windows) / `./gradlew build` (Linux/macOS) — сборка всех модулей и тесты.
+- `.\gradlew.bat :app-desktop:run` — запуск GUI.
+- `.\gradlew.bat :core:test` — тесты ядра, включая тест архитектуры.
 
 ## VCS
 
-Git-репозитория нет; `etc/` и `.veai/` в `.gitignore`. Соглашения о коммитах не определены.
+Git-репозиторий; `etc/`, `.aiforopenide/`, `.opencode` и `.veai/` в `.gitignore`. Соглашения о коммитах не определены.
 
 ## Инструкции для агентов
 
