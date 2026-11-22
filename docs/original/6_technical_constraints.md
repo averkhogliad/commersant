@@ -83,7 +83,7 @@
 > - `global_oil_price` — одиночная `Real` по `44D4h` (видимая рыночная цена). Init `Random(20)+20` ∈ [20..39]; W: InitEconomy, UpdatePrices, E15; R: Score, §10 (история/отопление), панель.
 > - `oil_price[P]` — массив `Real[5]` по `44DAh + (P−1)×6` (персональная «заметность», Score-эквивалент). Init `(√(RandomReal × 50000 + 50000) / 3)²` ∈ [5556..11112); W: InitEconomy, Score (**только `active`**); R: события E05/E06/E09/E10/E11/E14/E20–E22/E25–E30, §10 (ставки), панель.
 > - В §8 встречается эквивалентная кодовая запись `[di+44D4h]` при `di = 6×P`: для `P=1` это `44DAh`. Смешение ячеек — ошибка портирования: `Score()` не должен менять `global_oil_price`; `UpdatePrices`/E15 не должны менять `oil_price[P]` `[STATE §8; §8.1.0; §10; §11]`.
-> - В карточке WP-14 (`docs/reports/docs-review/2.3_agent_handoff.md`, §4) указано `44D4h+active×6`; это неточно — канон §8: `44DAh + (P−1)×6`.
+> - В карточке WP-14 (`docs/archive/reports/docs-review/2.3_agent_handoff.md`, §4) указано `44D4h+active×6`; это неточно — канон §8: `44DAh + (P−1)×6`.
 
 #### 2.4.2. Время и календарь
 
