@@ -30,8 +30,7 @@ RE-анализ, не формулируешь игровые механики (
 - **RE-часть** — развитая база знаний: последняя версия `STATE_*.md`
   (по наибольшему номеру X.Y), `PROCESS.md`, `SCRIPT_CONTRACTS.md`,
   `COMMAND_CONTRACTS.md`, `AGENTS.md` (вложенный).
-- **Исследования** — `docs/0_manifesto.md`, `docs/research/archs-lookup/`,
-  `docs/research/ui-ux/`.
+- **Исследования** — `docs/0_manifesto.md`, `docs/reports/`, `docs/ui-ux/`.
 - **VCS:** git-репозитория нет; `.idea/`, `.veai/`, `etc/` в `.gitignore`.
 - **Кодировка:** UTF-8 без BOM, LF (правило 19.7 для RE-артефактов).
 

@@ -14,7 +14,7 @@
 | `src/main/kotlin/net/averkhoglyad/comersant/` | исходники римейка |
 | `src/test/kotlin/` | тесты |
 | `reverse/` | канонический каталог RE: `game/` (оригиналы + рабочая копия, read-only), `scripts/` (Node.js-скрипты RE-инструментов), `disasm/` (дампы + `strings.txt`), `tests/` (тесты скриптов), `archive/` (исторические версии), `tools/` (UNLZEXE), `STATE_*.md`, `PROCESS.md`, `SCRIPT_CONTRACTS.md`, `agents/roles/` (роли, вкл. `re-engineer.md`), `AGENTS.md` (RE-правила) |
-| `docs/0_manifesto.md`, `docs/research/` | справочник по игре, исследования гейм-дизайна, концепции ремейка |
+| `docs/0_manifesto.md`, `docs/original/` (оригинальная логика), `docs/reports/` | справочник по игре, исследования гейм-дизайна, концепции ремейка |
 | `agents/roles/` | глобальные роли: `analyst.md`, `tech-writer.md` (источник истины, версионируются) |
 
 ## Сборка
