@@ -10,5 +10,4 @@ dependencies {
     implementation(libs.compose.runtime)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.decompose)
-    implementation(libs.decompose.compose)
 }

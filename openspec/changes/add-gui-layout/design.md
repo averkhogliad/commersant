@@ -3,7 +3,7 @@
 ## Контекст
 
 - Поставщики состояния: `add-game-startup` (state меню/имени, сессия, запуск движка) и `add-game-time` (поток снапшотов движка); сборка конвейера — root-компонент.
-- GUI: `app-desktop` (Compose Desktop) + `ui-gui` (Decompose 3.6.2, `ChildStack`); экраны после ввода имени рендерят `EngineState`.
+- GUI: `app/desktop` (`:app:desktop`, Compose Desktop) + `ui-gui` (Decompose 3.6.2, `ChildStack`); экраны после ввода имени рендерят `EngineState`.
 - Контент-тексты подписей панели — константы ядра по корпусу `docs/original/9` §13 «Панель статуса» дословно (ADR 0004); заголовок экрана «Новая игра», подсказки клавиш, названия дней — UI-хром рендеринга.
 
 ## Ограничения

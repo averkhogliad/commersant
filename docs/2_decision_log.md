@@ -308,3 +308,13 @@ ID записи — в заголовке (`### B3.N — ...`); в полях о
 - **Статус:** принято
 - **Полный ADR:** [`docs/adr/0004_engine_ui_contract.md`](adr/0004_engine_ui_contract.md)
 - **Источник:** [обсуждение тиков с агентом-архитектором, 2026-11-23; модель «движок возвращает поток», пауза методами тикера — сформулированы заказчиком]; [docs/adr/0004]; [docs/adr/0001]; [docs/adr/0003]
+
+### ADR 0005 — Зонтичная группа `app`, изоляция терминального приложения от графики
+
+- **Предмет:** Место исполняемых приложений в модульной структуре, точка входа TUI и граница терминального приложения с графическим стеком Compose UI/Skiko.
+- **Выбор:** Исполняемые приложения собраны под зонтичной группой `app`: `:app:desktop` (бывший `:app-desktop`) и `:app:tui`; `core`, `ui-gui`, `ui-tui` остаются плоскими. Терминальный адаптер публикует `runCommersantTui()` (инкапсулирует `runBlocking { runMosaic { … } }`), точка входа `main()` живёт в `:app:tui`, который зависит только от `:ui-tui` и не применяет плагины Compose. Из `:ui-tui` удалён `decompose-compose`, поэтому Skiko, Compose UI, foundation и material3 в графе терминального приложения отсутствуют; Gradle `exclude` не используется. В `build-logic` добавлены precompiled-скрипт `commersant.tui-application` с задачей `verifyNoGraphicsClasspath` (в `check`) и тестируемый предикат `forbiddenCoordinates`. Android-модуль не создаётся: место под него зарезервировано, KMP-разделение `ui-gui` — будущий долг. Уточняет ADR 0003 §4 п.2 и п.4.
+- **Дата:** 2026-11-23
+- **Автор:** заказчик
+- **Статус:** принято
+- **Полный ADR:** [`docs/adr/005_module_umbrella.md`](adr/005_module_umbrella.md)
+- **Источник:** [OpenSpec change `rework-module-structure`, 2026-11-23]; [docs/adr/0005]; [docs/adr/0003]; [docs/adr/0001]

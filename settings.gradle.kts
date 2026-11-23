@@ -20,4 +20,5 @@ rootProject.name = "commersant"
 include(":core")
 include(":ui-gui")
 include(":ui-tui")
-include(":app-desktop")
+include(":app:desktop")
+include(":app:tui")

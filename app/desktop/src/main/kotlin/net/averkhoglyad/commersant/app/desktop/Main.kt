@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.app
+package net.averkhoglyad.commersant.app.desktop
 
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
