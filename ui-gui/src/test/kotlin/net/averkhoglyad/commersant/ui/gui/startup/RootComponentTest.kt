@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import net.averkhoglyad.commersant.core.application.startup.StartGameConfig
 import net.averkhoglyad.commersant.core.application.startup.startNewGame
@@ -26,6 +28,7 @@ import kotlin.test.assertTrue
 /** Подставной тикер: в составных тестах сборки дельты не подаются. */
 private class StubTicker : GameTicker {
     override val deltas: Flow<Long> = emptyFlow()
+    override val paused: StateFlow<Boolean> = MutableStateFlow(false)
     override fun pause() = Unit
     override fun resume() = Unit
 }

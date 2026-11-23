@@ -1,12 +1,15 @@
 package net.averkhoglyad.commersant.core.application.time
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Тикер: подаёт движку дельты фактически прошедшего активного времени (ADR 0004).
  *
  * Граница компонентов закреплена: пауза — тикер ([pause]/[resume]), превращение дельт
- * в игровое время — движок (`GameEngine`).
+ * в игровое время — движок (`GameEngine`). Факт паузы — состояние тикера: тикер —
+ * источник правды, наблюдается через [paused]; верстка переэкспонирует его без
+ * дублирования (review `add-gui-layout`, minor 3).
  */
 interface GameTicker {
 
@@ -17,6 +20,9 @@ interface GameTicker {
      * дельтой, очередь не накапливается. Предполагается один потребитель — движок.
      */
     val deltas: Flow<Long>
+
+    /** Текущее состояние ручной паузы: `true` — время с [pause] момента в дельты не попадает. */
+    val paused: StateFlow<Boolean>
 
     /** Пауза: время с этого момента в дельты не попадает. */
     fun pause()

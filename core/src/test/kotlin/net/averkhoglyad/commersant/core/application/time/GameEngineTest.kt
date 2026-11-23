@@ -2,6 +2,8 @@ package net.averkhoglyad.commersant.core.application.time
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -16,6 +18,7 @@ import kotlin.test.assertFailsWith
 /** Подставной тикер: дельты в тестах движка подаются прямыми вызовами [GameEngine.advance]. */
 private class TickerStub : GameTicker {
     override val deltas: Flow<Long> = emptyFlow()
+    override val paused: StateFlow<Boolean> = MutableStateFlow(false)
     override fun pause() = Unit
     override fun resume() = Unit
 }

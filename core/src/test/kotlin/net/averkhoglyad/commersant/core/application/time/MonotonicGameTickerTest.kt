@@ -11,6 +11,8 @@ import net.averkhoglyad.commersant.core.ports.clock.Clock
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** Фиктивный монотонный источник времени, управляемый тестом. */
 private class FakeClock(var now: Long = 1_000) : Clock {
@@ -72,6 +74,21 @@ class MonotonicGameTickerTest {
         runCurrent()
 
         assertEquals(listOf(25L, 300L), received)
+    }
+
+    // Факт паузы — наблюдаемое состояние тикера (review `add-gui-layout`, minor 3)
+
+    @Test
+    fun `paused state is observable and mirrors pause and resume`() = runTest {
+        val ticker = MonotonicGameTicker(clock = FakeClock(), scope = backgroundScope)
+
+        assertFalse(ticker.paused.value)
+
+        ticker.pause()
+        assertTrue(ticker.paused.value)
+
+        ticker.resume()
+        assertFalse(ticker.paused.value)
     }
 
     // 3.2 Пауза перезадаёт базу отсчёта

@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -33,7 +34,10 @@ class MonotonicGameTicker(
 
     private var base = clock.monotonicMillis()
 
-    private var paused = false
+    /** Наблюдаемое состояние паузы; источник правды — тикер. */
+    private val _paused = MutableStateFlow(false)
+
+    override val paused: StateFlow<Boolean> = _paused
 
     /** Монотонный счётчик активного времени; подача — разница до полученного значения. */
     private val activeTotal = MutableStateFlow(0L)
@@ -42,7 +46,7 @@ class MonotonicGameTicker(
         scope.launch {
             while (true) {
                 delay(periodMillis)
-                if (paused) continue
+                if (_paused.value) continue
 
                 val now = clock.monotonicMillis()
                 val elapsed = now - base
@@ -63,12 +67,12 @@ class MonotonicGameTicker(
         }
 
     override fun pause() {
-        paused = true
+        _paused.value = true
     }
 
     override fun resume() {
         base = clock.monotonicMillis()
-        paused = false
+        _paused.value = false
     }
 
     companion object {

@@ -12,6 +12,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
+    implementation(libs.decompose)
+    implementation(libs.decompose.compose)
 }
 
 compose.desktop {

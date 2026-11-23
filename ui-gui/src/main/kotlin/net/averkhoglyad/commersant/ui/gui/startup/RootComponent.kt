@@ -44,6 +44,7 @@ class RootComponent(
     private val navigation = StackNavigation<RootConfiguration>()
 
     private var partyEngine: GameEngine? = null
+    private var partyTicker: GameTicker? = null
 
     private val stack: Value<ChildStack<RootConfiguration, RootChild>> =
         componentContext.childStack(
@@ -60,13 +61,41 @@ class RootComponent(
     fun newParty() {
         navigation.navigate(
             transformer = { stack -> stack + RootConfiguration.NameInput },
-            onComplete = { _, _ -> },
+            onComplete = ::cleanupExitedParty,
         )
     }
 
     /** Intent «Выход»: завершение приложения без игрового процесса. */
     fun exitApp() {
         exitApplication()
+    }
+
+    /**
+     * Intent «Назад» (Escape): возврат со ввода имени в меню; используется версткой
+     * экрана имени, из партии навигация назад не выходит.
+     */
+    fun backToMenu() {
+        navigation.navigate(
+            transformer = { stack ->
+                if (stack.lastOrNull() == RootConfiguration.NameInput) {
+                    stack.dropLast(1)
+                } else {
+                    stack
+                }
+            },
+            onComplete = ::cleanupExitedParty,
+        )
+    }
+
+    /**
+     * Очистка ресурсов партии: если стек больше не содержит состояние партии,
+     * движок и тикер удерживать не следует (review `add-gui-layout`, minor 4).
+     */
+    private fun cleanupExitedParty(newStack: List<RootConfiguration>, oldStack: List<RootConfiguration>) {
+        if (newStack.none { it == RootConfiguration.Party }) {
+            partyEngine = null
+            partyTicker = null
+        }
     }
 
     /**
@@ -82,10 +111,11 @@ class RootComponent(
         val session = startGame(name)
         val ticker = tickerFactory(engineScope)
         partyEngine = GameEngine(scope = engineScope, session = session, ticker = ticker)
+        partyTicker = ticker
 
         navigation.navigate(
             transformer = { stack -> stack + RootConfiguration.Party },
-            onComplete = { _, _ -> },
+            onComplete = ::cleanupExitedParty,
         )
     }
 
@@ -100,6 +130,8 @@ class RootComponent(
                 PartyComponent(
                     engine = partyEngine
                         ?: error("party engine must be created before Party configuration"),
+                    ticker = partyTicker
+                        ?: error("party ticker must be created before Party configuration"),
                 ),
             )
         }
