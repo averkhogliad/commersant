@@ -1,0 +1,244 @@
+package net.averkhoglyad.commersant.core.application.startup
+
+import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
+import net.averkhoglyad.commersant.core.domain.session.PlayerName
+import net.averkhoglyad.commersant.core.domain.session.World
+import net.averkhoglyad.commersant.core.ports.random.RandomSource
+import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import java.time.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class StartNewGameTest {
+
+    @Test
+    fun `initialises world parameters within reference ranges`() {
+        val world = newSession(seed = 42).world
+
+        assertInRange(world.houseTaxMultiplier, 0.07, 0.21)
+        assertInRange(world.landTaxMultiplier, 0.01, 0.07)
+        assertInRange(world.landPrice, 200.0, 399.0)
+        assertInRange(world.globalOilPrice, 20.0, 39.0)
+        assertEquals(World.BROKEN_CAR_MODELS_COUNT, world.brokenCarModels.size)
+        assertTrue(world.brokenCarModels.none { it })
+    }
+
+    @Test
+    fun `initialises global parameters within reference ranges`() {
+        val world = newSession(seed = 42).world
+
+        assertInRange(world.incomeTaxRate, 1.0, 3.0)
+        assertInRange(world.creditInterest.toDouble(), 8.0, 17.0)
+        assertInRange(world.debtInterest.toDouble(), 8.0, 17.0)
+        assertInRange(world.carPayoutRoll.toDouble(), 50.0, 99.0)
+        assertInRange(world.insurancePercent.toDouble(), 50.0, 99.0)
+    }
+
+    @Test
+    fun `draws unrelated global parameters by separate source calls`() {
+        val session = startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeparateDrawsRandomSource(seed = 42))
+        val world = session.world
+
+        assertEquals(8, world.creditInterest)
+        assertEquals(9, world.debtInterest)
+        assertEquals(50, world.carPayoutRoll)
+        assertEquals(51, world.insurancePercent)
+        assertEquals(52.0, session.player.land)
+    }
+
+    @Test
+    fun `initialises monthly structures with price histories and zeroed finances`() {
+        val monthly = newSession(seed = 42).monthly
+
+        assertEquals(MonthlyStructures.MONTHS_COUNT, monthly.landHistory.size)
+        assertEquals(MonthlyStructures.MONTHS_COUNT, monthly.oilHistory.size)
+        monthly.landHistory.forEach { assertInRange(it, 200.0, 399.0) }
+        monthly.oilHistory.forEach { assertInRange(it, 20.0, 39.0) }
+
+        val zeros = listOf(
+            monthly.loanDue,
+            monthly.depositMaturity,
+            monthly.deposits,
+            monthly.loans,
+            monthly.loanRates,
+            monthly.depositRates,
+        )
+        zeros.forEach { values ->
+            assertEquals(MonthlyStructures.MONTHS_COUNT, values.size)
+            assertTrue(values.all { it == 0.0 })
+        }
+    }
+
+    @Test
+    fun `initialises notability and heating from first player notability`() {
+        val session = newSession(seed = 7)
+        val notability = session.player.notability
+
+        // Точная нижняя граница формулы — 50000/9; диапазон AC-S4 округляет её до 5556.
+        assertInRange(notability, 5_555.5, 11_112.0)
+        assertTrue(session.world.heatingOilCost >= 0.0)
+        assertTrue(session.world.heatingOilCost < notability / 4.0)
+    }
+
+    @Test
+    fun `initialises player assets within reference ranges`() {
+        val session = newSession(seed = 42)
+        val player = session.player
+        val world = session.world
+
+        assertEquals(PlayerName.DEFAULT, player.name)
+        assertInRange(player.land, 50.0, 99.0)
+        assertInRange(player.oil, 150.0, 299.0)
+        assertInRange(player.balance, 30_000.0, 79_500.0)
+        assertInRange(player.carLevel.toDouble(), 1.0, 7.0)
+        assertInRange(player.houseLevel.toDouble(), 1.0, 7.0)
+        assertEquals(0.0, player.depositsTotal)
+        assertEquals(0.0, player.loansTotal)
+        assertEquals(0, player.mafiaPercent)
+
+        val balanceRoll = player.balance - player.land * world.landPrice - 20_000.0
+        assertInRange(balanceRoll, 0.0, 19_999.0)
+    }
+
+    @Test
+    fun `takes car and house values from generated level tables`() {
+        val session = newSession(seed = 42)
+        val player = session.player
+
+        assertEquals(session.prices.carValue(player.carLevel), player.carValue)
+        assertEquals(session.prices.houseValue(player.houseLevel), player.houseValue)
+        assertTrue(player.carValue > 0.0)
+        assertTrue(player.houseValue > 0.0)
+    }
+
+    @Test
+    fun `generates price tables once per player with expected number of draws`() {
+        val random = RecordingRandomSource(seed = 42)
+
+        val session = startNewGame(PlayerName.DEFAULT, StartGameConfig(), random)
+
+        val threshold = maxOf(
+            minOf((session.player.notability / 20.0).toInt() + 6, AssetPrices.LEVELS_COUNT),
+            session.player.carLevel,
+            session.player.houseLevel,
+        )
+        val levelDraws = (1..threshold).sumOf { if (it < 8) 4 else 5 }
+        val notabilityAndHeatingDraws = 2
+
+        assertEquals(notabilityAndHeatingDraws + levelDraws, random.doubleCalls)
+    }
+
+    @Test
+    fun `initialises passport by honest calendar`() {
+        val birthday = newSession(seed = 42).player.birthday
+
+        assertEquals(LocalDate.of(1999, 1, 1).year, birthday.year)
+        assertTrue(birthday.monthValue in 1..12)
+        assertTrue(birthday.dayOfMonth in 1..daysInMonth(birthday.year, birthday.monthValue))
+    }
+
+    @Test
+    fun `makes the thirty first day reachable`() {
+        val birthdayWithThirtyFirstDay = (0L..1_000L)
+            .map { newSession(seed = it) }
+            .firstOrNull { it.player.birthday.dayOfMonth == 31 }
+
+        assertTrue(birthdayWithThirtyFirstDay != null, "31-е число должно быть достижимо")
+    }
+
+    @Test
+    fun `uses gregorian month lengths including leap february`() {
+        assertEquals(31, daysInMonth(1999, 1))
+        assertEquals(28, daysInMonth(1999, 2))
+        assertEquals(29, daysInMonth(2000, 2))
+        assertEquals(30, daysInMonth(1999, 4))
+        assertEquals(31, daysInMonth(1999, 12))
+    }
+
+    @Test
+    fun `starts party at 1 january 1999`() {
+        assertEquals(GameSession.START_DATE, newSession(seed = 42).date)
+        assertEquals(LocalDate.of(1999, 1, 1), newSession(seed = 42).date)
+    }
+
+    @Test
+    fun `reproduces session for the same seed`() {
+        assertEquals(newSession(seed = 42), newSession(seed = 42))
+    }
+
+    @Test
+    fun `rejects invalid name before any random draw`() {
+        listOf("", "   ", "a".repeat(PlayerName.MAX_LENGTH + 1)).forEach { invalidName ->
+            val random = RecordingRandomSource(seed = 42)
+
+            assertFailsWith<IllegalArgumentException> {
+                startNewGame(invalidName, StartGameConfig(), random)
+            }
+
+            assertTrue(random.intCalls.isEmpty(), "no integer draws expected for '$invalidName'")
+            assertEquals(0, random.doubleCalls, "no real draws expected for '$invalidName'")
+        }
+    }
+
+    @Test
+    fun `accepts names with length up to ten characters`() {
+        val name = "a".repeat(PlayerName.MAX_LENGTH)
+
+        assertEquals(name, startNewGame(name, StartGameConfig(), SeededRandomSource(42)).player.name)
+    }
+
+    private fun newSession(seed: Long): GameSession =
+        startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed))
+
+    private fun assertInRange(value: Double, min: Double, max: Double) {
+        assertTrue(value in min..max, "$value is out of [$min..$max]")
+    }
+}
+
+private class RecordingRandomSource(seed: Long) : RandomSource {
+
+    private val delegate = SeededRandomSource(seed)
+
+    val intCalls: MutableList<Pair<Int, Int>> = mutableListOf()
+
+    var doubleCalls: Int = 0
+        private set
+
+    override fun nextInt(fromInclusive: Int, untilExclusive: Int): Int {
+        intCalls += fromInclusive to untilExclusive
+        return delegate.nextInt(fromInclusive, untilExclusive)
+    }
+
+    override fun nextDouble(): Double {
+        doubleCalls += 1
+        return delegate.nextDouble()
+    }
+}
+
+/**
+ * Возвращает разные значения на каждый вызов в диапазонах, где эталон требует
+ * независимых розыгрышей: `(0, 10)` — ставки, `(0, 50)` — земля, выплаты и страховка.
+ */
+private class SeparateDrawsRandomSource(seed: Long) : RandomSource {
+
+    private val delegate = SeededRandomSource(seed)
+
+    private var interestCalls: Int = 0
+    private var payoutCalls: Int = 0
+
+    override fun nextInt(fromInclusive: Int, untilExclusive: Int): Int {
+        if (fromInclusive == 0 && untilExclusive == 10) {
+            return interestCalls++
+        }
+        if (fromInclusive == 0 && untilExclusive == 50) {
+            return payoutCalls++
+        }
+        return delegate.nextInt(fromInclusive, untilExclusive)
+    }
+
+    override fun nextDouble(): Double = delegate.nextDouble()
+}

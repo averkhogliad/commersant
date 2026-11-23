@@ -1,0 +1,196 @@
+package net.averkhoglyad.commersant.core.application.startup
+
+import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
+import net.averkhoglyad.commersant.core.domain.session.Player
+import net.averkhoglyad.commersant.core.domain.session.PlayerName
+import net.averkhoglyad.commersant.core.domain.session.World
+import net.averkhoglyad.commersant.core.ports.random.RandomSource
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlin.math.sqrt
+import kotlin.math.truncate
+
+/**
+ * Параметры операции «старт партии».
+ *
+ * Смена даты и длительность игрового дня — конфигурация движка (change `add-game-time`),
+ * поэтому в снимке сессии хранится только стартовая дата.
+ */
+data class StartGameConfig(
+    val startDate: LocalDate = GameSession.START_DATE,
+)
+
+/**
+ * Операция «старт партии»: случайный разбор мира по эталону оригинала.
+ *
+ * Шаги выполняются в порядке `InitEconomyForAllPlayers` (AC-S3..S9): мир, заметность и
+ * отопление, месячные структуры, глобальные параметры, активы и паспорт игрока.
+ * Порядок розыгрышей детерминирован составом операции: при фиксированном источнике
+ * случайности результат воспроизводим.
+ *
+ * `UpdatePrices()` на старте не вызывается: эталон §10.6 расходится с задачами среза.
+ *
+ * Источник: `docs/original/2 §10`; `reverse/STATE_7.48.md` §10; критерии AC-S3..S9.
+ */
+fun startNewGame(
+    name: String,
+    config: StartGameConfig,
+    random: RandomSource,
+): GameSession {
+    require(PlayerName.isValid(name)) {
+        "player name must be non-blank and at most ${PlayerName.MAX_LENGTH} characters, was '$name'"
+    }
+
+    val houseTaxMultiplier = (random.nextInt(fromInclusive = 0, untilExclusive = 15) + 7) / 100.0
+    val landTaxMultiplier = (random.nextInt(fromInclusive = 0, untilExclusive = 7) + 1) / 100.0
+    val landPrice = (random.nextInt(fromInclusive = 0, untilExclusive = 200) + 200).toDouble()
+    val globalOilPrice = (random.nextInt(fromInclusive = 0, untilExclusive = 20) + 20).toDouble()
+
+    val notability = notability(random.nextDouble())
+    val heatingOilCost = random.nextDouble() * notability / 4.0
+
+    val monthly = initMonthlyStructures(random)
+
+    val incomeTaxRate = (random.nextInt(fromInclusive = 0, untilExclusive = 3) + 1).toDouble()
+    val creditInterest = random.nextInt(fromInclusive = 0, untilExclusive = 10) + 8
+    val debtInterest = random.nextInt(fromInclusive = 0, untilExclusive = 10) + 8
+    val carPayoutRoll = random.nextInt(fromInclusive = 0, untilExclusive = 50) + 50
+    val insurancePercent = random.nextInt(fromInclusive = 0, untilExclusive = 50) + 50
+
+    val brokenCarModels = List(World.BROKEN_CAR_MODELS_COUNT) { false }
+
+    val land = (random.nextInt(fromInclusive = 0, untilExclusive = 50) + 50).toDouble()
+    val oil = (random.nextInt(fromInclusive = 0, untilExclusive = 150) + 150).toDouble()
+    val balance = random.nextInt(fromInclusive = 0, untilExclusive = 20000) + land * landPrice + 20000.0
+    val carLevel = random.nextInt(fromInclusive = 0, untilExclusive = 7) + 1
+    val houseLevel = random.nextInt(fromInclusive = 0, untilExclusive = 7) + 1
+
+    val prices = generateAssetPrices(
+        notability = notability,
+        carLevel = carLevel,
+        houseLevel = houseLevel,
+        random = random,
+    )
+
+    val birthdayMonth = random.nextInt(fromInclusive = 1, untilExclusive = 13)
+    val birthdayDay = random.nextInt(
+        fromInclusive = 1,
+        untilExclusive = daysInMonth(year = config.startDate.year, month = birthdayMonth) + 1,
+    )
+
+    return GameSession(
+        date = config.startDate,
+        world = World(
+            houseTaxMultiplier = houseTaxMultiplier,
+            landTaxMultiplier = landTaxMultiplier,
+            landPrice = landPrice,
+            globalOilPrice = globalOilPrice,
+            heatingOilCost = heatingOilCost,
+            incomeTaxRate = incomeTaxRate,
+            creditInterest = creditInterest,
+            debtInterest = debtInterest,
+            carPayoutRoll = carPayoutRoll,
+            insurancePercent = insurancePercent,
+            brokenCarModels = brokenCarModels,
+        ),
+        player = Player(
+            name = name,
+            notability = notability,
+            balance = balance,
+            oil = oil,
+            land = land,
+            depositsTotal = 0.0,
+            loansTotal = 0.0,
+            carLevel = carLevel,
+            houseLevel = houseLevel,
+            carValue = prices.carValue(carLevel),
+            houseValue = prices.houseValue(houseLevel),
+            birthday = LocalDate.of(config.startDate.year, birthdayMonth, birthdayDay),
+            mafiaPercent = 0,
+        ),
+        monthly = monthly,
+        prices = prices,
+    )
+}
+
+/**
+ * Персональная «заметность» игрока: `(√(RandomReal × 50000 + 50000) / 3)²`.
+ * Диапазон — `[5556..11112)` (AC-S4).
+ */
+private fun notability(roll: Double): Double {
+    val value = sqrt(roll * 50_000.0 + 50_000.0) / 3.0
+    return value * value
+}
+
+/**
+ * Месячные истории цен и обнулённые финансовые массивы.
+ *
+ * Розыгрыши перемежаются по месяцам, как в эталоне: сначала цена земли, затем цена нефти.
+ */
+private fun initMonthlyStructures(random: RandomSource): MonthlyStructures {
+    val landHistory = ArrayList<Double>(MonthlyStructures.MONTHS_COUNT)
+    val oilHistory = ArrayList<Double>(MonthlyStructures.MONTHS_COUNT)
+
+    repeat(MonthlyStructures.MONTHS_COUNT) {
+        landHistory += (random.nextInt(fromInclusive = 0, untilExclusive = 200) + 200).toDouble()
+        oilHistory += (random.nextInt(fromInclusive = 0, untilExclusive = 20) + 20).toDouble()
+    }
+
+    val zeros = List(MonthlyStructures.MONTHS_COUNT) { 0.0 }
+
+    return MonthlyStructures(
+        landHistory = landHistory,
+        oilHistory = oilHistory,
+        loanDue = zeros,
+        depositMaturity = zeros,
+        deposits = zeros,
+        loans = zeros,
+        loanRates = zeros,
+        depositRates = zeros,
+    )
+}
+
+/**
+ * Таблицы стоимостей по уровням (`GenerateCarAndHouseAssets`).
+ *
+ * Порог таблицы: `trunc(notability / 20.0) + 6`, не более 11 и не меньше уровней игрока.
+ * Для `i < 8` коэффициент `K = 1.0` (без розыгрыша), для `i >= 8` — `1.0 + RandomReal`.
+ * `R1..R4` — независимые `RandomReal`, по одному набору на уровень.
+ *
+ * Источник: `reverse/STATE_7.48.md` §10; `docs/original/2 §3.1.1`.
+ */
+private fun generateAssetPrices(
+    notability: Double,
+    carLevel: Int,
+    houseLevel: Int,
+    random: RandomSource,
+): AssetPrices {
+    var threshold = (notability / 20.0).toInt() + 6
+    threshold = minOf(threshold, AssetPrices.LEVELS_COUNT)
+    threshold = maxOf(threshold, carLevel, houseLevel)
+
+    val carByLevel = MutableList(AssetPrices.LEVELS_COUNT) { 0.0 }
+    val houseByLevel = MutableList(AssetPrices.LEVELS_COUNT) { 0.0 }
+
+    for (level in 1..threshold) {
+        val k = if (level < 8) 1.0 else 1.0 + random.nextDouble()
+        val r1 = random.nextDouble()
+        val r2 = random.nextDouble()
+        val r3 = random.nextDouble()
+        val r4 = random.nextDouble()
+
+        carByLevel[level - 1] = truncate(
+            k * (7_000.0 * level + 3_000.0 * (level - 1) * r2 + 1_500.0 * r1 * level),
+        )
+        houseByLevel[level - 1] = truncate(
+            k * 800.0 * r3 * (1_000.0 * level + 800.0 * (level - 1) * (r4 + 1.0)) / 3.0,
+        )
+    }
+
+    return AssetPrices(carByLevel = carByLevel, houseByLevel = houseByLevel)
+}
+
+/** Длина месяца по грегорианскому календарю. */
+internal fun daysInMonth(year: Int, month: Int): Int = YearMonth.of(year, month).lengthOfMonth()
