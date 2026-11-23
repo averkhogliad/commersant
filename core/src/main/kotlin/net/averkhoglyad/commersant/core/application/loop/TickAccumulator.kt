@@ -11,12 +11,15 @@ package net.averkhoglyad.commersant.core.application.loop
  */
 class TickAccumulator(
     private val tickDurationMillis: Long,
+    /** Начальный остаток: перенос накопленного времени суток при смене длительности (change `add-game-time`). */
+    initialRemainderMillis: Long = 0,
 ) {
     init {
         require(tickDurationMillis > 0) { "tickDurationMillis must be > 0, was $tickDurationMillis" }
+        require(initialRemainderMillis >= 0) { "initialRemainderMillis must be >= 0, was $initialRemainderMillis" }
     }
 
-    private var remainder: Long = 0
+    private var remainder: Long = initialRemainderMillis
 
     /** Остаток, не достаточный для целого тика, в миллисекундах. */
     val remainderMillis: Long
