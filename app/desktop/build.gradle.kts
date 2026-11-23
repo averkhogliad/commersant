@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":ui:gui"))
     implementation(project(":ui:shared"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.swing)
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
     implementation(libs.decompose)
