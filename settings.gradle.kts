@@ -18,7 +18,8 @@ dependencyResolutionManagement {
 rootProject.name = "commersant"
 
 include(":core")
-include(":ui-gui")
-include(":ui-tui")
+include(":ui:shared")
+include(":ui:gui")
+include(":ui:tui")
 include(":app:desktop")
 include(":app:tui")

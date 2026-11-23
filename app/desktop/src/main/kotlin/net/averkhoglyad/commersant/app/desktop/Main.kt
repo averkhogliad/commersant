@@ -11,7 +11,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 import net.averkhoglyad.commersant.ui.gui.screens.CommersantApp
-import net.averkhoglyad.commersant.ui.gui.startup.RootComponent
+import net.averkhoglyad.commersant.ui.shared.startup.RootComponent
 
 /**
  * Точка входа GUI: root-компонент запуска ведёт стек
@@ -21,11 +21,11 @@ fun main() {
     val lifecycle = LifecycleRegistry()
 
     // Root-компонент (Decompose) создаётся вне Compose на UI-потоке.
-    val exitApp = AtomicReference<() -> Unit> { }
+    lateinit var exitApp: () -> Unit
     val root = runOnUiThread {
         RootComponent(
             componentContext = DefaultComponentContext(lifecycle = lifecycle),
-            exitApplication = { exitApp.get().invoke() },
+            exitApplication = { exitApp() },
         )
     }
 
@@ -33,7 +33,7 @@ fun main() {
         val windowState = rememberWindowState(width = 1280.dp, height = 800.dp)
 
         // Замыкание закрывания окна подставляется внутрь root-компонента из scope приложения.
-        exitApp.set { exitApplication() }
+        exitApp = { exitApplication() }
 
         LifecycleController(lifecycleRegistry = lifecycle, windowState = windowState)
 

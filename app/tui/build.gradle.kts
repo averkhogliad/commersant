@@ -3,7 +3,7 @@ plugins {
 }
 
 dependencies {
-    implementation(project(":ui-tui"))
+    implementation(project(":ui:tui"))
 }
 
 application {

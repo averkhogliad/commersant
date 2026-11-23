@@ -8,7 +8,8 @@ plugins {
 
 dependencies {
     implementation(project(":core"))
-    implementation(project(":ui-gui"))
+    implementation(project(":ui:gui"))
+    implementation(project(":ui:shared"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)

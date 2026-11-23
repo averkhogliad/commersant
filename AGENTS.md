@@ -12,8 +12,7 @@
 | Путь | Назначение |
 |---|---|
 | `core/` | игровое ядро: `domain`, `application`, `ports`; чистый Kotlin без UI |
-| `ui-gui/` | GUI-адаптер Compose Desktop |
-| `ui-tui/` | TUI-адаптер Mosaic (v2) |
+| `ui/` | зонтичная группа UI-адаптеров (ADR 0006): `shared/` — фреймворк-нейтральные Decompose-компоненты запуска; `gui/` — GUI-адаптер Compose Desktop; `tui/` — TUI-адаптер Mosaic (v2) |
 | `app/` | каталог исполняемых приложений (ADR 0005): `desktop/` — точка входа GUI, wiring, сборка дистрибутива; `tui/` — точка входа TUI, без графического стека |
 | `build-logic/` | convention plugins Gradle |
 | `reverse/` | канонический каталог RE: `game/` (оригиналы + рабочая копия, read-only), `scripts/` (Node.js-скрипты RE-инструментов), `disasm/` (дампы + `strings.txt`), `tests/` (тесты скриптов), `archive/` (исторические версии), `tools/` (UNLZEXE), `STATE_*.md`, `PROCESS.md`, `SCRIPT_CONTRACTS.md`, `agents/roles/` (роли, вкл. `re-engineer.md`), `AGENTS.md` (RE-правила) |

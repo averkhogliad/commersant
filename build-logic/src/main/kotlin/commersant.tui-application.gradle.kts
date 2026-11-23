@@ -44,7 +44,7 @@ val verifyNoGraphicsClasspath by tasks.registering {
                     append("Терминальное приложение получило графический стек: ")
                     append(forbidden.joinToString(separator = ", ") { it.toString() })
                     append(". Терминальный адаптер не должен зависеть от Compose UI и Skiko: ")
-                    append("уберите графическую зависимость из `ui-tui`/`app/tui` ")
+                    append("уберите графическую зависимость из `ui/tui`/`app/tui` ")
                     append("или согласуйте изменение ADR 0005 (решение 3).")
                 },
             )

@@ -318,3 +318,13 @@ ID записи — в заголовке (`### B3.N — ...`); в полях о
 - **Статус:** принято
 - **Полный ADR:** [`docs/adr/005_module_umbrella.md`](adr/005_module_umbrella.md)
 - **Источник:** [OpenSpec change `rework-module-structure`, 2026-11-23]; [docs/adr/0005]; [docs/adr/0003]; [docs/adr/0001]
+
+### ADR 0006 — Зонтичная группа `ui`, модуль `ui/shared`
+
+- **Предмет:** Место UI-адаптеров в модульной структуре и расположение фреймворк-нейтральных Decompose-компонентов запуска, общих для GUI и TUI.
+- **Выбор:** UI-адаптеры собраны под зонтичной группой `ui`: `:ui:gui` (бывший `:ui-gui`), `:ui:tui` (бывший `:ui-tui`) и новый `:ui:shared`. В `:ui:shared` переносится пакет `ui.shared.startup` (RootComponent, NameInputComponent, PartyComponent, RootConfiguration, RootChild + составные тесты) — чистые Decompose-компоненты без Compose-вёрстки; зависимости shared: `core`, `kotlinx-coroutines-core`, `decompose`. `:ui:gui` сохраняет Compose-вёрстку и связывает shared через `api`. Упраздняет пункт ADR 0005 «ui-модули остаются плоскими»; граница TUI с графикой (ADR 0005, решения 2–3) не пересматривается. Архивное имя сборки `:ui:tui` задано явно (`commersant-ui-tui`): имя по умолчанию совпадало с `:app:tui` и ломало дистрибуцию дубликатом `tui/lib/tui.jar`.
+- **Дата:** 2026-11-23
+- **Автор:** заказчик
+- **Статус:** принято
+- **Полный ADR:** [`docs/adr/006_ui_umbrella.md`](adr/006_ui_umbrella.md)
+- **Источник:** [задача «реорганизация модулей ui», 2026-11-23]; [docs/adr/0006]; [docs/adr/0005]; [docs/adr/0004]

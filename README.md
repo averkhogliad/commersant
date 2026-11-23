@@ -28,8 +28,10 @@ Mosaic (TUI, v2), Compose Multiplatform (Android, v3, опционально).
 | Модуль | Назначение |
 |---|---|
 | `core/` | домен, правила, события, event-loop, порты; чистый Kotlin |
-| `ui-gui/` | адаптер Compose Desktop |
-| `ui-tui/` | адаптер Mosaic (v2) |
+| `ui/` | зонтичная группа UI-адаптеров (ADR 0006) |
+| `ui/shared/` | фреймворк-нейтральные Decompose-компоненты запуска (без Compose-вёрстки) |
+| `ui/gui/` | адаптер Compose Desktop |
+| `ui/tui/` | адаптер Mosaic (v2) |
 | `app/desktop/` | точка входа GUI, wiring, сборка дистрибутива |
 | `app/tui/` | точка входа TUI; без графического стека (ADR 0005) |
 | `build-logic/` | convention plugins Gradle |
