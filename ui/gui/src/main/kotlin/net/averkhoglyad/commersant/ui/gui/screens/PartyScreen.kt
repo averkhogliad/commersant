@@ -39,9 +39,13 @@ import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.World
 import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
+import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
 
 /** Тег оверлея месячного сообщения: слой поверх доски, не новый экран. */
 internal const val MONTH_MESSAGE_OVERLAY_TAG: String = "month-message-overlay"
+
+/** Тег двухстрочного годового баннера внутри общего оверлея сообщений. */
+internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
 
 /**
  * Основной игровой экран: шапка даты, индикация ручной паузы и панель показателей.
@@ -55,8 +59,10 @@ internal const val MONTH_MESSAGE_OVERLAY_TAG: String = "month-message-overlay"
  *
  * Месячное сообщение — модальный оверлей поверх доски: заголовок (если канонический
  * заголовок есть) и готовая строка начисления из [MonthMessage]; верстка не собирает
- * игровые тексты и не форматирует сумму. Enter подтверждает текущее сообщение
- * (`design add-month-events-ui` §«Границы»); новых экранов оверлей не создаёт.
+ * игровые тексты и не форматирует сумму. Годовое поздравление — то же окно с баннером
+ * из двух строк сообщения (`yearGreeting`), без денежных строк и числа года. Enter
+ * подтверждает текущее сообщение (`design add-month-events-ui` §«Границы»,
+ * `design add-year-events-ui` §«Отрисовка в GUI»); новых экранов оверлей не создаёт.
  */
 @Composable
 fun PartyScreen(
@@ -114,14 +120,17 @@ fun PartyScreen(
 }
 
 /**
- * Модальный оверлей месячного начисления поверх доски.
+ * Модальный оверлей сообщения поверх доски.
  *
- * Строки берутся из [MonthMessage] как есть: заголовок показывается только при
- * наличии канонического заголовка, строка начисления — всегда. Модальность — слой
+ * Месячное начисление: строки берутся из [MonthMessage] как есть — заголовок
+ * показывается только при наличии канонического заголовка, строка начисления всегда.
+ * Годовое поздравление: вместо денежных строк — баннер из двух частей сообщения
+ * ([YearGreetingBanner]) дословно, без склейки и числа года. Модальность — слой
  * поверх доски, не новый экран; подтверждение дублируется кликом по оверлею.
  */
 @Composable
 private fun MonthMessageOverlay(message: MonthMessage, onConfirm: () -> Unit) {
+    val banner = message.yearGreeting
     val title = message.title
     Box(
         modifier = Modifier
@@ -138,21 +147,46 @@ private fun MonthMessageOverlay(message: MonthMessage, onConfirm: () -> Unit) {
             shadowElevation = 6.dp,
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
-                if (title != null) {
+                if (banner != null) {
+                    YearGreetingBannerLines(banner)
+                } else {
+                    if (title != null) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = message.line,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                Text(
-                    text = message.line,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
             }
         }
+    }
+}
+
+/**
+ * Годовой баннер: две строки контента ядра как есть — ведущая и завершающая части
+ * сообщения. Вёрстка их только размещает: не склеивает, не добавляет число года
+ * и не рисует денежных строк.
+ */
+@Composable
+private fun YearGreetingBannerLines(banner: YearGreetingBanner) {
+    Column(modifier = Modifier.testTag(YEAR_GREETING_BANNER_TAG)) {
+        Text(
+            text = banner.prefix,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = banner.suffix,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 

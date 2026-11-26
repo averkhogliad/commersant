@@ -14,6 +14,7 @@ import net.averkhoglyad.commersant.core.application.startup.startNewGame
 import net.averkhoglyad.commersant.core.application.time.GameEngine
 import net.averkhoglyad.commersant.core.application.time.GameTicker
 import net.averkhoglyad.commersant.core.domain.content.MonthMessages
+import net.averkhoglyad.commersant.core.domain.content.YearGreeting
 import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
@@ -28,6 +29,7 @@ import java.math.BigDecimal
 import java.time.YearMonth
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -161,13 +163,125 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `year closed does not create messages`() {
+    fun `year closed alone creates a single greeting from the core banner`() {
         val events = eventFlow()
         val component = createComponent(events)
 
         events.emitEvent(YearClosed(closedYear = 1999))
 
+        val greeting = assertNotNull(component.monthMessage.value)
+        assertNull(greeting.title)
+        assertEquals(YearGreeting.BANNER_PREFIX, greeting.yearGreeting?.prefix)
+        assertEquals(YearGreeting.BANNER_SUFFIX, greeting.yearGreeting?.suffix)
+
+        component.confirmCurrentMessage()
+
         assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `greeting has no money line, charges or year number`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        val greeting = assertNotNull(component.monthMessage.value)
+        val banner = assertNotNull(greeting.yearGreeting)
+        val text = banner.prefix + banner.suffix
+
+        assertTrue(greeting.line.isEmpty(), "greeting must not carry a money line")
+        assertFalse(text.contains("1999"), "banner must not contain the year number")
+        assertFalse(text.contains(MonthMessages.CHARGE_PREFIX), "banner must not contain a charge prefix")
+    }
+
+    @Test
+    fun `repeated year closed adds another greeting to the same queue`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(YearClosed(closedYear = 1999))
+        events.emitEvent(YearClosed(closedYear = 2000))
+
+        assertNotNull(component.monthMessage.value?.yearGreeting)
+
+        component.confirmCurrentMessage()
+
+        assertNotNull(component.monthMessage.value?.yearGreeting)
+
+        component.confirmCurrentMessage()
+
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `december transition shows charges in payload order and then the greeting`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(
+            monthClosed(
+                TaxKind.LAND to "100.00",
+                TaxKind.INCOME to "200.00",
+                TaxKind.HOUSE to "300.00",
+            ),
+        )
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        assertEquals(MonthMessages.LAND_TITLE, component.monthMessage.value?.title)
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("100.00")),
+            component.monthMessage.value?.line,
+        )
+
+        component.confirmCurrentMessage()
+
+        assertNull(component.monthMessage.value?.title)
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("200.00")),
+            component.monthMessage.value?.line,
+        )
+
+        component.confirmCurrentMessage()
+
+        assertEquals(MonthMessages.HOUSE_TITLE, component.monthMessage.value?.title)
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("300.00")),
+            component.monthMessage.value?.line,
+        )
+
+        component.confirmCurrentMessage()
+
+        assertNotNull(
+            component.monthMessage.value?.yearGreeting,
+            "confirming the last charge opens the greeting",
+        )
+
+        component.confirmCurrentMessage()
+
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `greeting appears even when december charges are empty`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(monthClosed())
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        assertNotNull(component.monthMessage.value?.yearGreeting)
+    }
+
+    @Test
+    fun `year closed does not change the party snapshot`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+        val snapshot = component.state.value
+
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        assertSame(snapshot, component.state.value)
     }
 
     @Test
@@ -367,6 +481,146 @@ class PartyComponentTest {
 
         assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
         assertFalse(component.paused.value)
+    }
+
+    @Test
+    fun `december transition pauses once before the first message and resumes once after the greeting`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        lateinit var component: PartyComponent
+        val messagesAtPause = mutableListOf<MonthMessage?>()
+        val messagesAtResume = mutableListOf<MonthMessage?>()
+        ticker.onPause = { messagesAtPause += component.monthMessage.value }
+        ticker.onResume = { messagesAtResume += component.monthMessage.value }
+        component = createComponent(events, ticker)
+
+        events.emitEvent(
+            monthClosed(
+                TaxKind.INCOME to "10.00",
+                TaxKind.HOUSE to "20.00",
+                TaxKind.LAND to "30.00",
+            ),
+        )
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the whole transition pauses the ticker once")
+        assertNull(messagesAtPause.single(), "pause() must precede the first charge")
+
+        component.confirmCurrentMessage()
+        component.confirmCurrentMessage()
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "no ticker calls between confirmations")
+        assertNotNull(component.monthMessage.value?.yearGreeting, "the greeting is the last message")
+
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+        assertNull(messagesAtResume.single(), "resume() must follow the greeting")
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `greeting without monthly charges pauses before it and resumes after confirmation`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+        assertTrue(component.paused.value)
+        assertNotNull(component.monthMessage.value?.yearGreeting)
+
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+        assertFalse(component.paused.value)
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `manual pause before december messages survives every confirmation`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        ticker.pause()
+        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00", TaxKind.HOUSE to "20.00"))
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        repeat(3) { component.confirmCurrentMessage() }
+
+        assertTrue(
+            ticker.calls.none { it == TickerCall.RESUME },
+            "no confirmation may cancel the manual pause",
+        )
+        assertTrue(component.paused.value)
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `manual pause switched off inside the interval is applied only after it closes`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        component.togglePause()
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+        val callsAtOpen = ticker.calls.toList()
+
+        component.togglePause()
+
+        assertEquals(callsAtOpen, ticker.calls, "toggle inside the interval must not touch the ticker")
+        assertTrue(component.paused.value)
+
+        component.confirmCurrentMessage()
+
+        assertEquals(TickerCall.RESUME, ticker.calls.last())
+        assertFalse(component.paused.value, "the switched-off intent applies after the interval closes")
+    }
+
+    @Test
+    fun `lost year closed leaves no pause and the next greeting works`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        // YearClosed за 1999 не доставлен: событие at-most-once, время продолжается.
+        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+        assertFalse(component.paused.value)
+
+        events.emitEvent(YearClosed(closedYear = 2000))
+
+        assertNotNull(component.monthMessage.value?.yearGreeting, "the next year greeting works normally")
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME, TickerCall.PAUSE), ticker.calls)
+        assertTrue(component.paused.value)
+
+        component.confirmCurrentMessage()
+
+        assertEquals(TickerCall.RESUME, ticker.calls.last())
+        assertFalse(component.paused.value)
+    }
+
+    @Test
+    fun `drained queue closes the interval so the next toggle reaches the ticker`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+        assertNull(component.monthMessage.value)
+
+        component.togglePause()
+
+        assertEquals(TickerCall.PAUSE, ticker.calls.last())
+        assertTrue(component.paused.value)
     }
 
     private fun createComponent(

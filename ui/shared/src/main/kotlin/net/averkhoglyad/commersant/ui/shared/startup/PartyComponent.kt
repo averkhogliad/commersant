@@ -9,23 +9,43 @@ import kotlinx.coroutines.launch
 import net.averkhoglyad.commersant.core.application.time.GameEngine
 import net.averkhoglyad.commersant.core.application.time.GameTicker
 import net.averkhoglyad.commersant.core.domain.content.MonthMessages
+import net.averkhoglyad.commersant.core.domain.content.YearGreeting
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 
 /**
- * Модальное сообщение месяца: готовый заголовок и строка начисления.
+ * Модальное сообщение партии: начисление месяца или годовое поздравление.
  *
- * Текст собирается из контента ядра ([MonthMessages]) и payload события, поэтому
- * верстка получает строки как есть и не хранит игровые тексты (ADR 0004 §3.4).
+ * Сообщение начисления собирается из контента ядра ([MonthMessages]) и payload события,
+ * поздравление — из констант [YearGreeting] без чисел и сумм. Верстка получает строки
+ * как есть и не хранит игровые тексты (ADR 0004 §3.4).
  *
- * @property title канонический заголовок вида начисления; `null` — заголовка в оригинале нет
- * @property line строка начисления с суммой целым числом гроблей
+ * @property title канонический заголовок вида начисления; `null` — заголовка в оригинале
+ * нет либо это поздравление
+ * @property line готовая строка сообщения: для начисления — с суммой целым числом
+ * гроблей; для поздравления пустая — денежной строки у него нет
+ * @property yearGreeting части годового баннера; `null` — сообщение начисления
  */
 data class MonthMessage(
     val title: String?,
     val line: String,
+    val yearGreeting: YearGreetingBanner? = null,
+)
+
+/**
+ * Части годового баннера YearGreeting как есть из контента ядра.
+ *
+ * Склейка и верстка — дело GUI-оверлея (design `add-year-events-ui` §«Константы
+ * годового баннера в ядре»); числа года в баннере нет.
+ *
+ * @property prefix ведущая строка «С Новым » с сохранённым завершающим пробелом
+ * @property suffix завершающая строка « Годом!» с сохранённым ведущим пробелом
+ */
+data class YearGreetingBanner(
+    val prefix: String,
+    val suffix: String,
 )
 
 /**
@@ -35,8 +55,9 @@ data class MonthMessage(
  * §«Сборка: движок рождается при переходе в партию»).
  *
  * Подписка на [events] создаётся в [init] в переданном [scope]: `MonthClosed` наполняет
- * очередь начислениями в порядке payload, [monthMessage] отдаёт текущее сообщение,
- * [confirmCurrentMessage] открывает следующее. `YearClosed` сообщений не создаёт.
+ * очередь начислениями в порядке payload, `YearClosed` — одним поздравлением с баннером
+ * из контента ядра; оба вида встают в одну очередь по порядку прибытия. [monthMessage]
+ * отдаёт текущее сообщение, [confirmCurrentMessage] открывает следующее.
  * Обработка события снапшот не меняет: [state] — единственный источник истины.
  * Жизнью подписки управляет точка сборки: scope партии отменяется вместе с партией
  * (design `add-month-events-ui` §«Потребитель событий в `PartyComponent`»).
@@ -45,9 +66,10 @@ data class MonthMessage(
  * факт паузы публикуется [paused] для индикации на верстке (design `add-gui-layout`
  * §«Клавиатурная карта»). Решения о движении времени остаются движку и тикеру.
  *
- * Пауза на время сообщений: при открытии первого сообщения компонент ставит тикер на
- * паузу и запоминает намерение ручной паузы ([manualPauseIntent]); пока сообщения
- * открыты, [togglePause] переключает только это намерение, а тикер остаётся на паузе.
+ * Пауза на время сообщений: интервал открывается, когда сообщение появилось в пустой
+ * очереди, и закрывается только после подтверждения последнего; в нём компонент ставит
+ * тикер на паузу и запоминает намерение ручной паузы ([manualPauseIntent]). Пока интервал
+ * открыт, [togglePause] переключает только это намерение, а тикер остаётся на паузе.
  * После подтверждения последнего сообщения пауза снимается, только если намерения
  * ручной паузы не было (design `add-month-events-ui` §«Очередь сообщений и пауза»).
  */
@@ -69,13 +91,18 @@ class PartyComponent(
     /** Очередь сообщений, ожидающих подтверждения; первым показывается её начало. */
     private val pendingMessages = ArrayDeque<MonthMessage>()
 
-    /** Открыт ли интервал месячных сообщений: в нём тикер стоит на паузе компонента. */
-    private var messagesOpen = false
+    /**
+     * Открыт ли интервал сообщений: в нём тикер стоит на паузе компонента. Единственное
+     * определение инварианта «интервал открыт ⇔ есть открытое или ожидающее сообщение»:
+     * отдельного флага нет, чтобы он не разошёлся с содержимым очереди.
+     */
+    private val messagesOpen: Boolean
+        get() = mutableMonthMessage.value != null || pendingMessages.isNotEmpty()
 
     /** Намерение ручной паузы, зафиксированное при открытии первого сообщения. */
     private var manualPauseIntent = false
 
-    /** Текущее модальное сообщение месяца; `null` — открытых сообщений нет. */
+    /** Текущее модальное сообщение; `null` — открытых сообщений нет. */
     val monthMessage: StateFlow<MonthMessage?> = mutableMonthMessage.asStateFlow()
 
     init {
@@ -83,16 +110,15 @@ class PartyComponent(
             events.collect { event ->
                 when (event) {
                     is MonthClosed -> enqueueMonth(event)
-                    // Чистое уведомление: годовых сообщений в этом срезе нет.
-                    is YearClosed -> Unit
+                    is YearClosed -> enqueueYearGreeting()
                 }
             }
         }
     }
 
     /**
-     * Intent паузы. Вне сообщений переключает тикер между pause и resume; пока открыто
-     * месячное сообщение — переключает только намерение ручной паузы, тикер остаётся
+     * Intent паузы. Вне сообщений переключает тикер между pause и resume; пока открыт
+     * интервал сообщений — переключает только намерение ручной паузы, тикер остаётся
      * на паузе (время партии не движется, пока открыто любое сообщение).
      */
     fun togglePause() {
@@ -131,21 +157,50 @@ class PartyComponent(
             return
         }
 
+        appendToQueue(
+            event.taxes.map { charge ->
+                MonthMessage(
+                    title = MonthMessages.title(charge.kind),
+                    line = MonthMessages.chargeLine(charge.amount),
+                )
+            },
+        )
+    }
+
+    /** `YearClosed` — ровно одно поздравление; payload года для текста не используется. */
+    private fun enqueueYearGreeting() {
+        appendToQueue(
+            listOf(
+                MonthMessage(
+                    title = null,
+                    line = "",
+                    yearGreeting = YearGreetingBanner(
+                        prefix = YearGreeting.BANNER_PREFIX,
+                        suffix = YearGreeting.BANNER_SUFFIX,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    /**
+     * Единая точка наполнения очереди: месячные начисления и поздравление встают в один
+     * поток по порядку прибытия. Пауза ставится при наполнении пустой очереди, до показа
+     * первого сообщения. Пустой список интервал не открывает: инвариант «интервал открыт ⇔
+     * есть открытое или ожидающее сообщение» держится и на этом входе.
+     */
+    private fun appendToQueue(messages: List<MonthMessage>) {
+        if (messages.isEmpty()) {
+            return
+        }
+
         // Порядок «pause → сообщение»: первое сообщение открывается уже на паузе.
         if (!messagesOpen) {
-            messagesOpen = true
             manualPauseIntent = ticker.paused.value
             ticker.pause()
         }
 
-        event.taxes.forEach { charge ->
-            pendingMessages.addLast(
-                MonthMessage(
-                    title = MonthMessages.title(charge.kind),
-                    line = MonthMessages.chargeLine(charge.amount),
-                ),
-            )
-        }
+        messages.forEach(pendingMessages::addLast)
 
         if (mutableMonthMessage.value == null) {
             mutableMonthMessage.value = pendingMessages.removeFirstOrNull()
@@ -154,7 +209,6 @@ class PartyComponent(
 
     /** Последнее сообщение закрыто: снять паузу, если ручного намерения не было. */
     private fun closeMessages() {
-        messagesOpen = false
         if (!manualPauseIntent) {
             ticker.resume()
         }

@@ -1,0 +1,215 @@
+@file:OptIn(ExperimentalTestApi::class)
+
+package net.averkhoglyad.commersant.ui.gui.screens
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.util.Locale
+import net.averkhoglyad.commersant.core.domain.content.StatusPanel
+import net.averkhoglyad.commersant.core.domain.content.YearGreeting
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+
+/**
+ * Панель состояния после декабрьского перехода: снимок партии от 1.1.2000
+ * ([net.averkhoglyad.commersant.core.domain.session.GameSession]) отображается
+ * панелью как есть — дата, денежные величины и ставки ровно из снапшота.
+ *
+ * Обработка годового события состояние не меняет (`add-year-events-ui`,
+ * «Обработка не меняет состояние»): новой вёрстки, новых узлов и отдельных полей
+ * «итоги года» не появляется, открытое поздравление панель не трогает. Верстка
+ * поздравления — зона T4; здесь поздравление показано соседним узлом над доской,
+ * как месячное сообщение в [MonthPanelTest], поэтому тест не зависит от его кода.
+ *
+ * Локаль тестов фиксирована: название дня недели — слой рендеринга.
+ */
+class YearPanelTest {
+
+    private lateinit var defaultLocale: Locale
+
+    @BeforeEach
+    fun fixLocale() {
+        defaultLocale = Locale.getDefault()
+        Locale.setDefault(Locale("ru", "RU"))
+    }
+
+    @AfterEach
+    fun restoreLocale() {
+        Locale.setDefault(defaultLocale)
+    }
+
+    /**
+     * Снапшот «после декабря»: дата 1.1.2000, баланс и обязательства пересчитаны,
+     * активы, ставки и заметность — новые значения. Значения выбраны так, чтобы не
+     * совпадать ни с [TestSessions.startOfDay], ни между собой: отсутствие прежних
+     * проверяется точным совпадением текста узла.
+     */
+    private val afterYear = TestSessions.startOfDay.copy(
+        date = LocalDate.of(2000, 1, 1),
+        world = TestSessions.startOfDay.world.copy(
+            houseTaxMultiplier = 0.10,
+            landTaxMultiplier = 0.08,
+            incomeTaxRate = 4.0,
+            creditInterest = 14,
+            debtInterest = 11,
+        ),
+        player = TestSessions.startOfDay.player.copy(
+            balance = BigDecimal("61000.00"),
+            depositsTotal = BigDecimal("1750.00"),
+            loansTotal = BigDecimal("4200.00"),
+            carLevel = 4,
+            houseLevel = 5,
+            carValue = BigDecimal("3700.00"),
+            houseValue = BigDecimal("11000.00"),
+            oil = 210.0,
+            land = 90.0,
+            notability = 7200.0,
+        ),
+    )
+
+    /** Значения панели ровно из снапшота: по одному текстовому узлу на каждое. */
+    private val panelValues = listOf(
+        "61000",                      // баланс
+        "1750",                       // «Вам должны» — вклады
+        "4200",                       // «Вы должны» — кредиты
+        "уровень 4, стоимость 3700",  // машина
+        "уровень 5, стоимость 11000", // дом
+        "210",                        // нефть
+        "90",                         // земля
+        "10 %",                       // плата за дом
+        "8 %",                        // плата за землю
+        "4 %",                        // подоходный налог
+        "14 %",                       // процент под кредит
+        "11 %",                       // процент под долг
+        "7200",                       // BC (заметность)
+    )
+
+    @Test
+    fun `panel shows exactly the snapshot values after December`() = runDesktopComposeUiTest {
+        setContent { PartyScreen(afterYear, paused = false, onTogglePause = {}) }
+
+        // Новая дата и значения панели — ровно поля снапшота
+        onAllNodesWithText("1.1.2000", substring = true).assertCountEquals(1)
+        panelValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }
+
+        // Значения прежнего снапшота и прежняя дата не остаются на панели
+        val stale = listOf(
+            "50000",
+            "1200",
+            "3000",
+            "уровень 2, стоимость 2500",
+            "уровень 3, стоимость 8000",
+            "200",
+            "7 %",
+            "6 %",
+            "2 %",
+            "12 %",
+            "9 %",
+            "6000",
+        )
+        stale.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+        onAllNodesWithText("1.1.1999", substring = true).assertCountEquals(0)
+
+        // Форматирование сумм прежнее: денежные BigDecimal — целый вид, без scale 2
+        val fractional = listOf(
+            "61000.00",
+            "1750.00",
+            "4200.00",
+            "уровень 4, стоимость 3700.00",
+            "уровень 5, стоимость 11000.00",
+        )
+        fractional.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+    }
+
+    @Test
+    fun `panel keeps its labels and text node count after December transition`() =
+        runDesktopComposeUiTest {
+            val session = mutableStateOf(TestSessions.startOfDay)
+            setContent { PartyScreen(session.value, paused = false, onTogglePause = {}) }
+
+            // Число текстовых узлов экрана фиксирует структуру панели
+            val textNodeCount: () -> Int = {
+                onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+                    .fetchSemanticsNodes()
+                    .size
+            }
+            val textsBefore = textNodeCount()
+
+            // Декабрьский переход: смена снапшота — актуализация без переверстки
+            runOnIdle { session.value = afterYear }
+
+            onAllNodesWithText("1.1.2000", substring = true).assertCountEquals(1)
+            onAllNodesWithText("61000").assertCountEquals(1)
+            assertEquals(textsBefore, textNodeCount(), "панель не добавляет узлов после декабря")
+
+            // Все подписи контента ядра на месте — ровно по одному разу
+            val labels = listOf(
+                StatusPanel.TODAY,
+                StatusPanel.ON_ACCOUNT,
+                StatusPanel.OWED_TO_YOU,
+                StatusPanel.YOU_OWE,
+                StatusPanel.HOUSE_PAYMENT,
+                StatusPanel.LAND_PAYMENT,
+                StatusPanel.INCOME_TAX,
+                StatusPanel.CREDIT_INTEREST,
+                StatusPanel.DEBT_INTEREST,
+                StatusPanel.NOTABILITY,
+                StatusPanel.CAR,
+                StatusPanel.HOUSE,
+                StatusPanel.OIL,
+                StatusPanel.LAND,
+            )
+            labels.forEach { onAllNodesWithText(it).assertCountEquals(1) }
+
+            // Отдельного поля/строки итогов года нет
+            val summaryFields = listOf(
+                "Итоги года",
+                "Итог года",
+                "Итоги",
+                "Итог",
+                "Сводка года",
+            )
+            summaryFields.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+        }
+
+    @Test
+    fun `open year greeting does not change panel values`() = runDesktopComposeUiTest {
+        // Поздравление — соседний модальный узел над доской: строки баннера из
+        // контента ядра (T1), верстка оверлея — зона T4. Панель не получает ни
+        // сообщение, ни его строки и обязана остаться на снапшоте.
+        setContent {
+            Box(modifier = Modifier.fillMaxSize()) {
+                PartyScreen(afterYear, paused = false, onTogglePause = {})
+                Column {
+                    Text(text = YearGreeting.BANNER_PREFIX)
+                    Text(text = YearGreeting.BANNER_SUFFIX)
+                }
+            }
+        }
+
+        // Поздравление действительно открыто и видно
+        onAllNodesWithText(YearGreeting.BANNER_PREFIX).assertCountEquals(1)
+        onAllNodesWithText(YearGreeting.BANNER_SUFFIX).assertCountEquals(1)
+
+        // Панель показывает ровно снапшот: поздравление не подмешивает ни баланс, ни итоги
+        panelValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }
+        onAllNodesWithText("1.1.2000", substring = true).assertCountEquals(1)
+
+        val summaryFields = listOf("Итоги года", "Итог года", "Итоги", "Итог", "Сводка года")
+        summaryFields.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+    }
+}
