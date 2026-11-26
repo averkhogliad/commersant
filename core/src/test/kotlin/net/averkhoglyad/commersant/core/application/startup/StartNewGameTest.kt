@@ -176,6 +176,14 @@ class StartNewGameTest {
 
             assertEquals(0, value.compareTo(truncated), "$value must be truncated to whole units")
         }
+
+        // Эталон различия trunc и округления: сид 42.
+        // Авто уровня 2 — формула даёт 17419.86…, дробная часть 0.86 (>= 0.5):
+        // trunc → 17419.00, HALF_UP дал бы 17420.00.
+        // Дом уровня 1 — 158692.73…, дробная часть 0.73 (>= 0.5):
+        // trunc → 158692.00, HALF_UP дал бы 158693.00.
+        assertEquals(BigDecimal("17419.00"), prices.carValue(2))
+        assertEquals(BigDecimal("158692.00"), prices.houseValue(1))
     }
 
     @Test

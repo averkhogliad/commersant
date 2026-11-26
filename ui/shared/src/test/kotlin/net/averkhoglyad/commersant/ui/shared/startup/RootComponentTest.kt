@@ -273,9 +273,13 @@ class RootComponentTest {
         val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val ticker = FlowTicker()
         val random = SeededRandomSource(seed = 42)
+        var factoryCalls = 0
         var startRandom: RandomSource? = null
         val root = createRoot(
-            randomSourceFactory = { random },
+            randomSourceFactory = {
+                factoryCalls++
+                random
+            },
             startGame = { name, source ->
                 startRandom = source
                 startNewGame(name, StartGameConfig(), source)
@@ -286,6 +290,9 @@ class RootComponentTest {
 
         root.newParty()
         root.nameInput().onConfirm()
+
+        // Точка сборки обратилась к фабрике ровно один раз: источник один на старт и месяцы.
+        assertEquals(1, factoryCalls)
 
         // Старт получил именно тот экземпляр, который создала фабрика точки сборки.
         assertSame(random, startRandom)

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import net.averkhoglyad.commersant.core.domain.event.BankUpdate
@@ -303,9 +304,14 @@ class GameEngineTest {
         val random = ScriptedRandomSource(10_000, 20_000, 5_000, 500, 500)
         val engine = engine(backgroundScope, session, random)
 
+        // Коллектор подписан на UnconfinedTestDispatcher: его возобновление происходит синхронно
+        // внутри tryEmit, в потоке вызывающего advance. Поэтому снапшот читается в момент
+        // публикации события, а не после возврата из advance. Различаемость проверки порядка
+        // держится именно на этом: на StandardTestDispatcher (диспетчере runTest) обработчик
+        // выполнился бы на runCurrent() и увидел бы финальный state при любом порядке публикации.
         val events = mutableListOf<GameEvent>()
         var stateAtEvent: GameSession? = null
-        backgroundScope.launch {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             engine.events.collect { event ->
                 events += event
                 stateAtEvent = engine.state.value
@@ -486,17 +492,73 @@ class GameEngineTest {
 
     @Test
     fun `event consumption does not change the snapshot`() = runTest {
-        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0))
-        val events = collectEvents(engine)
+        val session = moneySession()
+        val mayIndex = MAY_1.monthValue - 1
+
+        // Эталон строится из входов кейса и известной арифметики месяца, без чтения состояния
+        // движка: баланс 1000.00 − (100.00 + 200.00 + 50.00), проценты по вкладам и кредитам,
+        // цены +5%, новые цены записаны в слот наступившего месяца.
+        val expected = moneySession(
+            date = MAY_1,
+            balance = "650.00",
+            depositsTotal = "1100.00",
+            loansTotal = "600.00",
+            landPrice = "262.50",
+            oilPrice = "31.50",
+        ).copy(
+            monthly = session.monthly.copy(
+                landHistory = session.monthly.landHistory.toMutableList().also { it[mayIndex] = BigDecimal("262.50") },
+                oilHistory = session.monthly.oilHistory.toMutableList().also { it[mayIndex] = BigDecimal("31.50") },
+            ),
+        )
+
+        val engine = engine(backgroundScope, session, ScriptedRandomSource(10_000, 20_000, 5_000, 500, 500))
+
+        // Оба коллектора подписаны на UnconfinedTestDispatcher: снапшот читается в обработчике
+        // синхронно, внутри tryEmit, а не после возврата из advance. Поэтому проверка ловит и
+        // неприменённые месячные эффекты к моменту события, и перезапись состояния при публикации.
+        val states = mutableListOf<GameSession>()
+        val events = mutableListOf<GameEvent>()
+        var snapshotAtEvent: GameSession? = null
+        var emissionsAtEvent = -1
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            engine.state.collect { snapshot -> states += snapshot }
+        }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            engine.events.collect { event ->
+                events += event
+                snapshotAtEvent = engine.state.value
+                emissionsAtEvent = states.size
+            }
+        }
+        runCurrent()
+        assertEquals(listOf(session), states)
 
         engine.advance(3_000)
         runCurrent()
 
-        val snapshotAfterClose = engine.state.value
         assertEquals(1, events.size)
-        assertEquals(BigDecimal("650.00"), snapshotAfterClose.player.balance)
-        assertEquals(events.size, 1) // событие получено и «обработано» подписчиком
-        assertEquals(snapshotAfterClose, engine.state.value)
+        assertEquals(YearMonth.of(1999, 4), (events.single() as MonthClosed).closedMonth)
+
+        // Снапшот в обработчике: каждое наблюдаемое поле и снапшот целиком сверяются с эталоном.
+        val observed = snapshotAtEvent ?: error("event was not received")
+        assertEquals(MAY_1, observed.date)
+        assertEquals(BigDecimal("650.00"), observed.player.balance)
+        assertEquals(BigDecimal("1100.00"), observed.player.depositsTotal)
+        assertEquals(BigDecimal("600.00"), observed.player.loansTotal)
+        assertEquals(BigDecimal("262.50"), observed.world.landPrice)
+        assertEquals(BigDecimal("31.50"), observed.world.globalOilPrice)
+        assertEquals(expected, observed)
+
+        // К закрытию месяца ровно одна новая эмиссия: начальный снапшот + снапшот с эффектами.
+        // Получение события эмиссий не добавляет ни в обработчике, ни после него.
+        assertEquals(2, emissionsAtEvent)
+        assertEquals(2, states.size)
+        assertEquals(listOf(session, expected), states)
+
+        // Потребление события не меняет снапшот: финальное состояние равно прочитанному в обработчике.
+        assertEquals(expected, engine.state.value)
+        assertEquals(observed, engine.state.value)
     }
 
     // R-M9: единый поток случайности и воспроизводимость

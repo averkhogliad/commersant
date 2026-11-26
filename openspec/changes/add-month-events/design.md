@@ -28,8 +28,9 @@
 #### Решение
 
 - `GameEvent` — sealed-интерфейс в `core/domain/event`.
-- `MonthClosed` содержит `closedMonth: YearMonth`, `taxes: List<TaxCharge>`, `priceUpdates: List<PriceUpdate>`.
-- `TaxCharge(kind: TaxKind, amount: BigDecimal)`; `TaxKind.INCOME` — единственный вид, который использует заглушка; enum расширяется с возвратом формул.
+- `MonthClosed` содержит `closedMonth: YearMonth`, `taxes: List<TaxCharge>`, `bankUpdate: BankUpdate`, `priceUpdates: List<PriceUpdate>`.
+- `TaxCharge(kind: TaxKind, amount: BigDecimal)`; `TaxKind` — три вида начисления: `INCOME` (подоходный налог), `HOUSE` (счёт за дом), `LAND` (счёт за землю); заглушка использует все три вида в порядке «налог, дом, земля»; enum расширяется с возвратом формул §9.
+- `BankUpdate(deposits: MoneyDelta, loans: MoneyDelta)`; `MoneyDelta(previous: BigDecimal, current: BigDecimal)` — суммы вкладов и кредитов до и после начисления процентов.
 - `PriceUpdate(asset: PriceAsset, previous: BigDecimal, current: BigDecimal)`; `PriceAsset.LAND`, `PriceAsset.OIL`.
 - `GameEngine` предоставляет `val events: Flow<GameEvent>` поверх `MutableSharedFlow(replay = 0, extraBufferCapacity = 16, onBufferOverflow = DROP_OLDEST)`.
 - В `advance` сначала обновляется `current` и `mutableState.value`, затем выполняется `tryEmit(event)`. Подписчик, читающий `state.value` в обработчике события, видит уже применённые эффекты.
