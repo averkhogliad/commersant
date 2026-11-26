@@ -113,10 +113,11 @@ class GameEventTest {
     fun `year closed payload declares only closed year`() {
         val fields = YearClosed::class.java.declaredFields
 
-        assertEquals(setOf("closedYear"), fields.map { field -> field.name }.toSet())
+        // Карта «имя → тип»: фиксирует отсутствие новых полей и тип существующего,
+        // не завися от порядка объявления полей.
         assertEquals(
-            Int::class.javaPrimitiveType,
-            fields.singleOrNull { field -> field.name == "closedYear" }?.type,
+            mapOf<String, Class<*>>("closedYear" to Int::class.javaPrimitiveType!!),
+            fields.associate { field -> field.name to field.type },
         )
     }
 
