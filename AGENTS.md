@@ -15,8 +15,10 @@
 | `ui/` | зонтичная группа UI-адаптеров (ADR 0006): `shared/` — фреймворк-нейтральные Decompose-компоненты запуска; `gui/` — GUI-адаптер Compose Desktop; `tui/` — TUI-адаптер Mosaic (v2) |
 | `app/` | каталог исполняемых приложений (ADR 0005): `desktop/` — точка входа GUI, wiring, сборка дистрибутива; `tui/` — точка входа TUI, без графического стека |
 | `build-logic/` | convention plugins Gradle |
+| `openspec/` | спецификации поведения (`specs/` — действующие требования, `changes/` — изменения и `archive/` — завершённые); схема процессов — `openspec/schemas/agentic`, выбор схемы — `openspec/config.yaml` |
+| `dev-loop/` | конфигурация циклов исполнения (`config.yaml`: провайдер планирования); runtime-состояние циклов — `.execution/` (не в VCS) |
 | `reverse/` | канонический каталог RE: `game/` (оригиналы + рабочая копия, read-only), `scripts/` (Node.js-скрипты RE-инструментов), `disasm/` (дампы + `strings.txt`), `tests/` (тесты скриптов), `archive/` (исторические версии), `tools/` (UNLZEXE), `STATE_*.md`, `PROCESS.md`, `SCRIPT_CONTRACTS.md`, `agents/roles/` (роли, вкл. `re-engineer.md`), `AGENTS.md` (RE-правила) |
-| `docs/0_manifesto.md`, `docs/original/` (оригинальная логика), `docs/reports/` | справочник по игре, исследования гейм-дизайна, концепции ремейка |
+| `docs/0_manifesto.md`, `docs/original/` (оригинальная логика), `docs/adr/` (решения), `docs/reports/` | справочник по игре, исследования гейм-дизайна, концепции ремейка |
 
 ## Сборка
 
@@ -24,6 +26,8 @@
 - `.\gradlew.bat :app:desktop:run` — запуск GUI.
 - `.\gradlew.bat :app:tui:run` — запуск TUI (нужен настоящий терминал: Gradle и IDE не дают TTY; ADR 0005).
 - `.\gradlew.bat :core:test` — тесты ядра, включая тест архитектуры.
+- `openspec validate --all --strict` — проверка действующих спек и изменений (канон требований — `openspec/specs/`).
+- `openspec archive <change>` — архивация завершённого изменения с переносом дельт в `openspec/specs/`.
 
 ## VCS
 
