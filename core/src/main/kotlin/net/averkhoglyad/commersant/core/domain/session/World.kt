@@ -1,7 +1,12 @@
 package net.averkhoglyad.commersant.core.domain.session
 
+import java.math.BigDecimal
+
 /**
  * Глобальные параметры мира, разыгранные на старте партии.
+ *
+ * Денежные величины (цены и отопление) — [BigDecimal] со scale 2; доли и ставки остаются
+ * не-денежными (`openspec/changes/add-month-events/specs/game/money/spec.md`).
  *
  * Источник: `docs/original/2 §10.2`, §10.5; критерии AC-S3, AC-S6, AC-S7.
  */
@@ -11,11 +16,11 @@ data class World(
     /** Доля налога на землю, `[0.01..0.07]`. */
     val landTaxMultiplier: Double,
     /** Цена земли, `[200..399]`. */
-    val landPrice: Double,
+    val landPrice: BigDecimal,
     /** Мировая цена нефти, `[20..39]`. */
-    val globalOilPrice: Double,
+    val globalOilPrice: BigDecimal,
     /** Стартовое отопление, доля от персональной заметности первого игрока. */
-    val heatingOilCost: Double,
+    val heatingOilCost: BigDecimal,
     /** Доходный налог, `[1..3]`. */
     val incomeTaxRate: Double,
     /** Кредитная ставка, `[8..17]`. */

@@ -103,6 +103,21 @@ class PartyScreenTest {
     }
 
     @Test
+    fun `money values keep whole-number view`() = runDesktopComposeUiTest {
+        setContent { PartyScreen(TestSessions.startOfDay, paused = false, onTogglePause = {}) }
+
+        // Денежные BigDecimal панели — целый вид, знаки scale 2 не рендерятся
+        val fractional = listOf(
+            "50000.00",
+            "1200.00",
+            "3000.00",
+            "уровень 2, стоимость 2500.00",
+            "уровень 3, стоимость 8000.00",
+        )
+        fractional.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+    }
+
+    @Test
     fun `pause indicator appears and disappears with pause state`() = runDesktopComposeUiTest {
         val paused = mutableStateOf(false)
         setContent {

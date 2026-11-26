@@ -24,6 +24,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -194,6 +196,13 @@ private fun weekdayName(date: LocalDate): String =
 
 /** Отображение сумм: без бизнес-вычислений, только округление представления. */
 private fun formatAmount(value: Double): String = value.roundToLong().toString()
+
+/**
+ * Отображение денежных сумм ядра ([BigDecimal], scale 2): целый вид сохраняется —
+ * округление только представления, без бизнес-вычислений над значением.
+ */
+private fun formatAmount(value: BigDecimal): String =
+    value.setScale(0, RoundingMode.HALF_UP).toPlainString()
 
 /** Отображение процентов: значения — конвертация выполнена в ядре, вёрстка только подписывает. */
 private fun formatPercent(value: Int): String = "$value %"

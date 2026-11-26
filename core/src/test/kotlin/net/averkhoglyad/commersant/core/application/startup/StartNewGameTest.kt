@@ -1,5 +1,6 @@
 package net.averkhoglyad.commersant.core.application.startup
 
+import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
@@ -7,6 +8,8 @@ import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.domain.session.World
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,8 +24,8 @@ class StartNewGameTest {
 
         assertInRange(world.houseTaxMultiplier, 0.07, 0.21)
         assertInRange(world.landTaxMultiplier, 0.01, 0.07)
-        assertInRange(world.landPrice, 200.0, 399.0)
-        assertInRange(world.globalOilPrice, 20.0, 39.0)
+        assertInRange(world.landPrice, 200, 399)
+        assertInRange(world.globalOilPrice, 20, 39)
         assertEquals(World.BROKEN_CAR_MODELS_COUNT, world.brokenCarModels.size)
         assertTrue(world.brokenCarModels.none { it })
     }
@@ -56,20 +59,27 @@ class StartNewGameTest {
 
         assertEquals(MonthlyStructures.MONTHS_COUNT, monthly.landHistory.size)
         assertEquals(MonthlyStructures.MONTHS_COUNT, monthly.oilHistory.size)
-        monthly.landHistory.forEach { assertInRange(it, 200.0, 399.0) }
-        monthly.oilHistory.forEach { assertInRange(it, 20.0, 39.0) }
+        monthly.landHistory.forEach { assertInRange(it, 200, 399) }
+        monthly.oilHistory.forEach { assertInRange(it, 20, 39) }
 
-        val zeros = listOf(
+        val nonMoneyZeros = listOf(
             monthly.loanDue,
             monthly.depositMaturity,
-            monthly.deposits,
-            monthly.loans,
             monthly.loanRates,
             monthly.depositRates,
         )
-        zeros.forEach { values ->
+        nonMoneyZeros.forEach { values ->
             assertEquals(MonthlyStructures.MONTHS_COUNT, values.size)
             assertTrue(values.all { it == 0.0 })
+        }
+
+        val moneyZeros = listOf(monthly.deposits, monthly.loans)
+        moneyZeros.forEach { values ->
+            assertEquals(MonthlyStructures.MONTHS_COUNT, values.size)
+            values.forEach { value ->
+                assertEquals(MoneyMath.of(0), value)
+                assertEquals(MoneyMath.MONEY_SCALE, value.scale())
+            }
         }
     }
 
@@ -80,8 +90,9 @@ class StartNewGameTest {
 
         // Точная нижняя граница формулы — 50000/9; диапазон AC-S4 округляет её до 5556.
         assertInRange(notability, 5_555.5, 11_112.0)
-        assertTrue(session.world.heatingOilCost >= 0.0)
-        assertTrue(session.world.heatingOilCost < notability / 4.0)
+        assertTrue(session.world.heatingOilCost >= BigDecimal.ZERO)
+        // Верхняя граница нестрогая: денежное значение округляется до копеек.
+        assertTrue(session.world.heatingOilCost <= BigDecimal.valueOf(notability / 4.0))
     }
 
     @Test
@@ -93,15 +104,19 @@ class StartNewGameTest {
         assertEquals(PlayerName.DEFAULT, player.name)
         assertInRange(player.land, 50.0, 99.0)
         assertInRange(player.oil, 150.0, 299.0)
-        assertInRange(player.balance, 30_000.0, 79_500.0)
+        assertInRange(player.balance, 30_000, 79_500)
         assertInRange(player.carLevel.toDouble(), 1.0, 7.0)
         assertInRange(player.houseLevel.toDouble(), 1.0, 7.0)
-        assertEquals(0.0, player.depositsTotal)
-        assertEquals(0.0, player.loansTotal)
+        assertEquals(MoneyMath.of(0), player.depositsTotal)
+        assertEquals(MoneyMath.of(0), player.loansTotal)
+        assertEquals(MoneyMath.MONEY_SCALE, player.depositsTotal.scale())
+        assertEquals(MoneyMath.MONEY_SCALE, player.loansTotal.scale())
         assertEquals(0, player.mafiaPercent)
 
-        val balanceRoll = player.balance - player.land * world.landPrice - 20_000.0
-        assertInRange(balanceRoll, 0.0, 19_999.0)
+        val balanceRoll = player.balance
+            .subtract(BigDecimal.valueOf(player.land).multiply(world.landPrice))
+            .subtract(MoneyMath.of(20_000))
+        assertInRange(balanceRoll, 0, 19_999)
     }
 
     @Test
@@ -111,8 +126,56 @@ class StartNewGameTest {
 
         assertEquals(session.prices.carValue(player.carLevel), player.carValue)
         assertEquals(session.prices.houseValue(player.houseLevel), player.houseValue)
-        assertTrue(player.carValue > 0.0)
-        assertTrue(player.houseValue > 0.0)
+        assertTrue(player.carValue > BigDecimal.ZERO)
+        assertTrue(player.houseValue > BigDecimal.ZERO)
+    }
+
+    @Test
+    fun `normalises every migrated money value to money scale`() {
+        val session = newSession(seed = 42)
+        val world = session.world
+        val player = session.player
+
+        val moneyValues = listOf(
+            world.landPrice,
+            world.globalOilPrice,
+            world.heatingOilCost,
+            player.balance,
+            player.carValue,
+            player.houseValue,
+            player.depositsTotal,
+            player.loansTotal,
+        ) + session.monthly.landHistory + session.monthly.oilHistory +
+            session.monthly.deposits + session.monthly.loans +
+            session.prices.carByLevel + session.prices.houseByLevel
+
+        moneyValues.forEach { value ->
+            assertEquals(MoneyMath.MONEY_SCALE, value.scale(), "$value must have money scale")
+        }
+    }
+
+    @Test
+    fun `normalises zero and negative bank amounts to money scale`() {
+        val player = newSession(seed = 42).player
+
+        assertEquals(BigDecimal("0.00"), player.depositsTotal)
+        assertEquals(BigDecimal("0.00"), player.loansTotal)
+
+        val negative = MoneyMath.normalize(BigDecimal("-1200.005"))
+
+        assertEquals(BigDecimal("-1200.01"), negative)
+        assertEquals(MoneyMath.MONEY_SCALE, negative.scale())
+    }
+
+    @Test
+    fun `keeps trunc behaviour of generated asset tables`() {
+        val prices = newSession(seed = 42).prices
+
+        (prices.carByLevel + prices.houseByLevel).forEach { value ->
+            val truncated = value.setScale(0, RoundingMode.DOWN)
+
+            assertEquals(0, value.compareTo(truncated), "$value must be truncated to whole units")
+        }
     }
 
     @Test
@@ -196,6 +259,14 @@ class StartNewGameTest {
 
     private fun assertInRange(value: Double, min: Double, max: Double) {
         assertTrue(value in min..max, "$value is out of [$min..$max]")
+    }
+
+    private fun assertInRange(value: BigDecimal, min: Int, max: Int) {
+        assertInRange(value, MoneyMath.of(min), MoneyMath.of(max))
+    }
+
+    private fun assertInRange(value: BigDecimal, min: BigDecimal, max: BigDecimal) {
+        assertTrue(value >= min && value <= max, "$value is out of [$min..$max]")
     }
 }
 

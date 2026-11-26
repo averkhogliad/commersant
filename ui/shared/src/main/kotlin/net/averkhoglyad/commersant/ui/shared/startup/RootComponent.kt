@@ -24,17 +24,22 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
  *
  * Intents: [newParty], [confirmName], [exitApp].
  *
- * Точка сборки (design `add-game-time` §«Сборка: движок рождается при переходе в партию»):
- * по подтверждению имени выполняется операция старта (сидированный источник —
- * [startGame]; дефолт — [defaultStartGame]) и в [engineScope] создаются тикер
+ * Точка сборки (design `add-game-time` §«Сборка: движок рождается при переходе в партию»,
+ * design `add-month-events` §«Единый поток случайности и точка сборки»): по подтверждению
+ * имени [randomSourceFactory] создаёт ОДИН источник случайности; он передаётся в операцию
+ * старта [startGame] (дефолт — [defaultStartGame]) и в [GameEngine], поэтому месячные
+ * расчёты продолжают последовательность старта. В [engineScope] создаются тикер
  * ([tickerFactory]) и движок. Между получением движком сессии и активным потоком
  * состояния нет дополнительного ввода игрока.
+ *
+ * [PartyComponent] поток событий движка не получает: UI-потребление не входит в срез.
  *
  * Источник: design `add-game-startup` §«FSM запуска».
  */
 class RootComponent(
     private val componentContext: ComponentContext,
-    private val startGame: (name: String) -> GameSession = defaultStartGame,
+    private val randomSourceFactory: () -> RandomSource = defaultRandomSourceFactory,
+    private val startGame: (name: String, random: RandomSource) -> GameSession = defaultStartGame,
     private val exitApplication: () -> Unit,
     private val engineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val tickerFactory: (CoroutineScope) -> GameTicker =
@@ -100,17 +105,18 @@ class RootComponent(
 
     /**
      * Подтверждение имени: непустое имя длиной до [PlayerName.MAX_LENGTH] запускает
-     * операцию старта, точка сборки создаёт тикер и движок над готовой сессией
-     * и переводит стек в состояние партии.
+     * операцию старта, точка сборки создаёт один источник случайности, тикер и движок
+     * над готовой сессией и переводит стек в состояние партии.
      */
     fun confirmName(name: String) {
         if (!PlayerName.isValid(name)) {
             return
         }
 
-        val session = startGame(name)
+        val random = randomSourceFactory()
+        val session = startGame(name, random)
         val ticker = tickerFactory(engineScope)
-        partyEngine = GameEngine(scope = engineScope, session = session, ticker = ticker)
+        partyEngine = GameEngine(scope = engineScope, session = session, random = random, ticker = ticker)
         partyTicker = ticker
 
         navigation.navigate(
@@ -138,10 +144,16 @@ class RootComponent(
 
     companion object {
 
-        /** Дефолтная операция старта: сидированный источник — детерминированный сид запуска. */
-        private val defaultStartGame: (String) -> GameSession =
-            { name ->
-                val random: RandomSource = SeededRandomSource(seed = 42)
+        /** Детерминированный сид источника случайности по умолчанию. */
+        private const val DEFAULT_RANDOM_SEED: Long = 42
+
+        /** Дефолтная фабрика источника: сидированный источник — детерминированный запуск. */
+        private val defaultRandomSourceFactory: () -> RandomSource =
+            { SeededRandomSource(seed = DEFAULT_RANDOM_SEED) }
+
+        /** Дефолтная операция старта: тот же источник случайности, что получит движок. */
+        private val defaultStartGame: (String, RandomSource) -> GameSession =
+            { name, random ->
                 startNewGame(
                     name = name,
                     config = StartGameConfig(),

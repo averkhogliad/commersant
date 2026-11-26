@@ -1,5 +1,6 @@
 package net.averkhoglyad.commersant.core.application.startup
 
+import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
@@ -7,10 +8,11 @@ import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.domain.session.World
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.sqrt
-import kotlin.math.truncate
 
 /**
  * Параметры операции «старт партии».
@@ -45,11 +47,11 @@ fun startNewGame(
 
     val houseTaxMultiplier = (random.nextInt(fromInclusive = 0, untilExclusive = 15) + 7) / 100.0
     val landTaxMultiplier = (random.nextInt(fromInclusive = 0, untilExclusive = 7) + 1) / 100.0
-    val landPrice = (random.nextInt(fromInclusive = 0, untilExclusive = 200) + 200).toDouble()
-    val globalOilPrice = (random.nextInt(fromInclusive = 0, untilExclusive = 20) + 20).toDouble()
+    val landPrice = MoneyMath.of(random.nextInt(fromInclusive = 0, untilExclusive = 200) + 200)
+    val globalOilPrice = MoneyMath.of(random.nextInt(fromInclusive = 0, untilExclusive = 20) + 20)
 
     val notability = notability(random.nextDouble())
-    val heatingOilCost = random.nextDouble() * notability / 4.0
+    val heatingOilCost = heatingOilCost(roll = random.nextDouble(), notability = notability)
 
     val monthly = initMonthlyStructures(random)
 
@@ -63,7 +65,11 @@ fun startNewGame(
 
     val land = (random.nextInt(fromInclusive = 0, untilExclusive = 50) + 50).toDouble()
     val oil = (random.nextInt(fromInclusive = 0, untilExclusive = 150) + 150).toDouble()
-    val balance = random.nextInt(fromInclusive = 0, untilExclusive = 20000) + land * landPrice + 20000.0
+    val balance = initialBalance(
+        roll = random.nextInt(fromInclusive = 0, untilExclusive = 20_000),
+        land = land,
+        landPrice = landPrice,
+    )
     val carLevel = random.nextInt(fromInclusive = 0, untilExclusive = 7) + 1
     val houseLevel = random.nextInt(fromInclusive = 0, untilExclusive = 7) + 1
 
@@ -101,8 +107,8 @@ fun startNewGame(
             balance = balance,
             oil = oil,
             land = land,
-            depositsTotal = 0.0,
-            loansTotal = 0.0,
+            depositsTotal = MoneyMath.of(0),
+            loansTotal = MoneyMath.of(0),
             carLevel = carLevel,
             houseLevel = houseLevel,
             carValue = prices.carValue(carLevel),
@@ -117,7 +123,7 @@ fun startNewGame(
 
 /**
  * Персональная «заметность» игрока: `(√(RandomReal × 50000 + 50000) / 3)²`.
- * Диапазон — `[5556..11112)` (AC-S4).
+ * Диапазон — `[5556..11112)` (AC-S4). Не-денежная величина, остаётся `Double`.
  */
 private fun notability(roll: Double): Double {
     val value = sqrt(roll * 50_000.0 + 50_000.0) / 3.0
@@ -125,28 +131,56 @@ private fun notability(roll: Double): Double {
 }
 
 /**
+ * Стартовое отопление: `RandomReal × notability / 4`, денежная величина со scale 2.
+ *
+ * `notability` — не-денежный коэффициент, переводится в `BigDecimal` на границе без
+ * предварительного округления; деление на 4 точное (степень двойки), поэтому округление
+ * до денежного масштаба выполняется один раз в конце.
+ */
+private fun heatingOilCost(roll: Double, notability: Double): BigDecimal =
+    MoneyMath.multiplyBy(
+        amount = BigDecimal.valueOf(notability),
+        factor = BigDecimal.valueOf(roll).divide(BigDecimal.valueOf(4L)),
+    )
+
+/**
+ * Стартовый баланс: `RandomInt(0..19999) + land × landPrice + 20000`, денежная величина.
+ *
+ * `land` — не-денежное количество акров, переводится в `BigDecimal` на границе.
+ */
+private fun initialBalance(roll: Int, land: Double, landPrice: BigDecimal): BigDecimal =
+    MoneyMath.normalize(
+        MoneyMath.multiplyBy(landPrice, BigDecimal.valueOf(land))
+            .add(MoneyMath.of(roll))
+            .add(MoneyMath.of(20_000)),
+    )
+
+/**
  * Месячные истории цен и обнулённые финансовые массивы.
  *
  * Розыгрыши перемежаются по месяцам, как в эталоне: сначала цена земли, затем цена нефти.
+ * Истории цен и суммы вкладов/кредитов — денежные величины; сроки и ставки — не-денежные
+ * `Double`.
  */
 private fun initMonthlyStructures(random: RandomSource): MonthlyStructures {
-    val landHistory = ArrayList<Double>(MonthlyStructures.MONTHS_COUNT)
-    val oilHistory = ArrayList<Double>(MonthlyStructures.MONTHS_COUNT)
+    val landHistory = ArrayList<BigDecimal>(MonthlyStructures.MONTHS_COUNT)
+    val oilHistory = ArrayList<BigDecimal>(MonthlyStructures.MONTHS_COUNT)
 
     repeat(MonthlyStructures.MONTHS_COUNT) {
-        landHistory += (random.nextInt(fromInclusive = 0, untilExclusive = 200) + 200).toDouble()
-        oilHistory += (random.nextInt(fromInclusive = 0, untilExclusive = 20) + 20).toDouble()
+        landHistory += MoneyMath.of(random.nextInt(fromInclusive = 0, untilExclusive = 200) + 200)
+        oilHistory += MoneyMath.of(random.nextInt(fromInclusive = 0, untilExclusive = 20) + 20)
     }
 
     val zeros = List(MonthlyStructures.MONTHS_COUNT) { 0.0 }
+    val moneyZeros = List(MonthlyStructures.MONTHS_COUNT) { MoneyMath.of(0) }
 
     return MonthlyStructures(
         landHistory = landHistory,
         oilHistory = oilHistory,
         loanDue = zeros,
         depositMaturity = zeros,
-        deposits = zeros,
-        loans = zeros,
+        deposits = moneyZeros,
+        loans = moneyZeros,
         loanRates = zeros,
         depositRates = zeros,
     )
@@ -158,6 +192,8 @@ private fun initMonthlyStructures(random: RandomSource): MonthlyStructures {
  * Порог таблицы: `trunc(notability / 20.0) + 6`, не более 11 и не меньше уровней игрока.
  * Для `i < 8` коэффициент `K = 1.0` (без розыгрыша), для `i >= 8` — `1.0 + RandomReal`.
  * `R1..R4` — независимые `RandomReal`, по одному набору на уровень.
+ * Денежные формулы считаются в `BigDecimal`; trunc-поведение эталона сохраняется:
+ * результат отбрасывается до целого и нормализуется к scale 2.
  *
  * Источник: `reverse/STATE_7.48.md` §10; `docs/original/2 §3.1.1`.
  */
@@ -171,26 +207,53 @@ private fun generateAssetPrices(
     threshold = minOf(threshold, AssetPrices.LEVELS_COUNT)
     threshold = maxOf(threshold, carLevel, houseLevel)
 
-    val carByLevel = MutableList(AssetPrices.LEVELS_COUNT) { 0.0 }
-    val houseByLevel = MutableList(AssetPrices.LEVELS_COUNT) { 0.0 }
+    val carByLevel = MutableList(AssetPrices.LEVELS_COUNT) { MoneyMath.of(0) }
+    val houseByLevel = MutableList(AssetPrices.LEVELS_COUNT) { MoneyMath.of(0) }
 
     for (level in 1..threshold) {
-        val k = if (level < 8) 1.0 else 1.0 + random.nextDouble()
-        val r1 = random.nextDouble()
-        val r2 = random.nextDouble()
-        val r3 = random.nextDouble()
-        val r4 = random.nextDouble()
+        val k = if (level < 8) {
+            BigDecimal.ONE
+        } else {
+            BigDecimal.ONE + BigDecimal.valueOf(random.nextDouble())
+        }
+        val r1 = BigDecimal.valueOf(random.nextDouble())
+        val r2 = BigDecimal.valueOf(random.nextDouble())
+        val r3 = BigDecimal.valueOf(random.nextDouble())
+        val r4 = BigDecimal.valueOf(random.nextDouble())
 
-        carByLevel[level - 1] = truncate(
-            k * (7_000.0 * level + 3_000.0 * (level - 1) * r2 + 1_500.0 * r1 * level),
+        carByLevel[level - 1] = truncToMoney(
+            k.multiply(
+                BigDecimal.valueOf(7_000L * level)
+                    .add(BigDecimal.valueOf(3_000L * (level - 1)).multiply(r2))
+                    .add(BigDecimal.valueOf(1_500L * level).multiply(r1)),
+            ),
         )
-        houseByLevel[level - 1] = truncate(
-            k * 800.0 * r3 * (1_000.0 * level + 800.0 * (level - 1) * (r4 + 1.0)) / 3.0,
+        houseByLevel[level - 1] = truncToMoney(
+            k.multiply(BigDecimal.valueOf(800L))
+                .multiply(r3)
+                .multiply(
+                    BigDecimal.valueOf(1_000L * level)
+                        .add(BigDecimal.valueOf(800L * (level - 1)).multiply(r4.add(BigDecimal.ONE))),
+                )
+                .divide(BigDecimal.valueOf(3L), INTERMEDIATE_SCALE, RoundingMode.HALF_UP),
         )
     }
 
     return AssetPrices(carByLevel = carByLevel, houseByLevel = houseByLevel)
 }
+
+/**
+ * Trunc-поведение стартовых таблиц: дробная часть отбрасывается вниз, затем величина
+ * нормализуется к денежному масштабу.
+ */
+private fun truncToMoney(value: BigDecimal): BigDecimal =
+    MoneyMath.of(value.setScale(0, RoundingMode.DOWN))
+
+/**
+ * Масштаб промежуточных вычислений — заведомо больше денежного и больше шага trunc,
+ * поэтому отбрасывание дробной части не зависит от округления промежуточной суммы.
+ */
+private const val INTERMEDIATE_SCALE: Int = 12
 
 /** Длина месяца по грегорианскому календарю. */
 internal fun daysInMonth(year: Int, month: Int): Int = YearMonth.of(year, month).lengthOfMonth()

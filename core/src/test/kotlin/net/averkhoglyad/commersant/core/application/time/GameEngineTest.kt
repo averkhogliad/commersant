@@ -6,11 +6,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import net.averkhoglyad.commersant.core.domain.event.BankUpdate
+import net.averkhoglyad.commersant.core.domain.event.GameEvent
+import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
+import net.averkhoglyad.commersant.core.domain.event.MonthClosed
+import net.averkhoglyad.commersant.core.domain.event.PriceAsset
+import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
+import net.averkhoglyad.commersant.core.domain.event.TaxKind
+import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
+import net.averkhoglyad.commersant.core.ports.random.RandomSource
+import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -23,8 +36,80 @@ private class TickerStub : GameTicker {
     override fun resume() = Unit
 }
 
-private fun engine(scope: CoroutineScope, session: GameSession, config: GameTimeConfig = GameTimeConfig()) =
-    GameEngine(scope = scope, session = session, config = config, ticker = TickerStub())
+/**
+ * Источник случайности с заранее заданной последовательностью розыгрышей.
+ *
+ * Фиксирует запрошенные диапазоны и падает на непредусмотренном розыгрыше: тесты доказывают,
+ * что движок использует переданный источник (не создаёт свой) и расходует ровно пять
+ * розыгрышей на закрытие месяца.
+ */
+private class ScriptedRandomSource(vararg values: Int) : RandomSource {
+
+    private val queue = ArrayDeque(values.toList())
+
+    /** Диапазоны всех запрошенных розыгрышей в порядке вызова. */
+    val requestedBounds = mutableListOf<IntRange>()
+
+    override fun nextInt(fromInclusive: Int, untilExclusive: Int): Int {
+        requestedBounds += fromInclusive until untilExclusive
+        val value = queue.removeFirstOrNull()
+            ?: error("unexpected nextInt($fromInclusive, $untilExclusive): no scripted values left")
+        check(value in fromInclusive until untilExclusive) {
+            "scripted value $value is out of requested range [$fromInclusive, $untilExclusive)"
+        }
+        return value
+    }
+
+    override fun nextDouble(): Double = error("GameEngine month close must not draw doubles")
+
+    /** Число неиспользованных розыгрышей; ненулевое значение означает лишний вызов. */
+    val remaining: Int get() = queue.size
+}
+
+private val APRIL_30 = LocalDate.of(1999, 4, 30)
+private val MAY_1 = LocalDate.of(1999, 5, 1)
+private val MAY_2 = LocalDate.of(1999, 5, 2)
+
+private fun engine(
+    scope: CoroutineScope,
+    session: GameSession,
+    random: RandomSource = SeededRandomSource(seed = 42),
+    config: GameTimeConfig = GameTimeConfig(),
+) = GameEngine(scope = scope, session = session, random = random, config = config, ticker = TickerStub())
+
+/** Сессия с наблюдаемыми денежными величинами для проверки эффектов месячного расчёта. */
+private fun moneySession(
+    date: LocalDate = APRIL_30,
+    balance: String = "1000.00",
+    depositsTotal: String = "1000.00",
+    loansTotal: String = "500.00",
+    landPrice: String = "250.00",
+    oilPrice: String = "30.00",
+    creditInterest: Int = 10,
+    debtInterest: Int = 20,
+): GameSession {
+    val base = TestGameSessions.assembled(date = date)
+    return base.copy(
+        world = base.world.copy(
+            landPrice = BigDecimal(landPrice),
+            globalOilPrice = BigDecimal(oilPrice),
+            creditInterest = creditInterest,
+            debtInterest = debtInterest,
+        ),
+        player = base.player.copy(
+            balance = BigDecimal(balance),
+            depositsTotal = BigDecimal(depositsTotal),
+            loansTotal = BigDecimal(loansTotal),
+        ),
+    )
+}
+
+private fun TestScope.collectEvents(engine: GameEngine): MutableList<GameEvent> {
+    val events = mutableListOf<GameEvent>()
+    backgroundScope.launch { engine.events.collect { event -> events += event } }
+    runCurrent()
+    return events
+}
 
 class GameEngineTest {
 
@@ -78,12 +163,12 @@ class GameEngineTest {
 
     @Test
     fun `short month transition goes to may 1`() = runTest {
-        val session = TestGameSessions.assembled(date = LocalDate.of(1999, 4, 30))
+        val session = TestGameSessions.assembled(date = APRIL_30)
         val engine = engine(backgroundScope, session)
 
         engine.advance(3_000)
 
-        assertEquals(LocalDate.of(1999, 5, 1), engine.state.value.date)
+        assertEquals(MAY_1, engine.state.value.date)
     }
 
     @Test
@@ -125,7 +210,7 @@ class GameEngineTest {
     @Test
     fun `non-default config changes day after its duration`() = runTest {
         val session = TestGameSessions.assembled()
-        val engine = engine(backgroundScope, session, GameTimeConfig(dayDurationMillis = 5_000))
+        val engine = engine(backgroundScope, session, config = GameTimeConfig(dayDurationMillis = 5_000))
 
         engine.advance(4_999)
         assertEquals(session.date, engine.state.value.date)
@@ -166,7 +251,13 @@ class GameEngineTest {
         val session = TestGameSessions.assembled()
 
         assertFailsWith<IllegalArgumentException> {
-            GameEngine(scope = backgroundScope, session = session, config = GameTimeConfig(dayDurationMillis = 0), ticker = TickerStub())
+            GameEngine(
+                scope = backgroundScope,
+                session = session,
+                random = SeededRandomSource(seed = 42),
+                config = GameTimeConfig(dayDurationMillis = 0),
+                ticker = TickerStub(),
+            )
         }
 
         val engine = engine(backgroundScope, session)
@@ -202,5 +293,262 @@ class GameEngineTest {
         val engine = engine(backgroundScope, TestGameSessions.assembled())
 
         assertFailsWith<IllegalArgumentException> { engine.advance(-1) }
+    }
+
+    // R-M1, R-M2: событие месяца и порядок «снапшот → событие»
+
+    @Test
+    fun `april close publishes one month closed with full payload after snapshot update`() = runTest {
+        val session = moneySession()
+        val random = ScriptedRandomSource(10_000, 20_000, 5_000, 500, 500)
+        val engine = engine(backgroundScope, session, random)
+
+        val events = mutableListOf<GameEvent>()
+        var stateAtEvent: GameSession? = null
+        backgroundScope.launch {
+            engine.events.collect { event ->
+                events += event
+                stateAtEvent = engine.state.value
+            }
+        }
+        runCurrent()
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(1, events.size)
+        val event = events.single() as MonthClosed
+        assertEquals(YearMonth.of(1999, 4), event.closedMonth)
+        assertEquals(
+            listOf(TaxKind.INCOME, TaxKind.HOUSE, TaxKind.LAND),
+            event.taxes.map { charge -> charge.kind },
+        )
+        assertEquals(
+            listOf(BigDecimal("100.00"), BigDecimal("200.00"), BigDecimal("50.00")),
+            event.taxes.map { charge -> charge.amount },
+        )
+        assertEquals(
+            BankUpdate(
+                deposits = MoneyDelta(BigDecimal("1000.00"), BigDecimal("1100.00")),
+                loans = MoneyDelta(BigDecimal("500.00"), BigDecimal("600.00")),
+            ),
+            event.bankUpdate,
+        )
+        assertEquals(
+            listOf(
+                PriceUpdate(PriceAsset.LAND, BigDecimal("250.00"), BigDecimal("262.50")),
+                PriceUpdate(PriceAsset.OIL, BigDecimal("30.00"), BigDecimal("31.50")),
+            ),
+            event.priceUpdates,
+        )
+
+        // К моменту получения события снапшот уже содержит применённые эффекты.
+        val observed = stateAtEvent ?: error("event was not received")
+        assertEquals(MAY_1, observed.date)
+        assertEquals(BigDecimal("650.00"), observed.player.balance)
+        assertEquals(BigDecimal("1100.00"), observed.player.depositsTotal)
+        assertEquals(BigDecimal("600.00"), observed.player.loansTotal)
+        assertEquals(BigDecimal("262.50"), observed.world.landPrice)
+        assertEquals(BigDecimal("31.50"), observed.world.globalOilPrice)
+        assertEquals(BigDecimal("262.50"), observed.monthly.landHistory[MAY_1.monthValue - 1])
+        assertEquals(BigDecimal("31.50"), observed.monthly.oilHistory[MAY_1.monthValue - 1])
+
+        // Движок взял розыгрыши из переданного источника и не создал собственный.
+        assertEquals(
+            listOf(1..100_000, 1..100_000, 1..100_000, -500..500, -500..500),
+            random.requestedBounds,
+        )
+        assertEquals(0, random.remaining)
+
+        // Потребление события не меняет снапшот.
+        assertEquals(observed, engine.state.value)
+    }
+
+    @Test
+    fun `ordinary day publishes nothing and keeps money and prices unchanged`() = runTest {
+        val session = moneySession(date = MAY_1)
+        val engine = engine(backgroundScope, session, ScriptedRandomSource())
+        val events = collectEvents(engine)
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(MAY_2, engine.state.value.date)
+        assertEquals(session.copy(date = MAY_2), engine.state.value)
+        assertEquals(emptyList(), events)
+    }
+
+    @Test
+    fun `december close publishes closed december and moves to january first`() = runTest {
+        val session = moneySession(date = LocalDate.of(1999, 12, 31))
+        val engine = engine(backgroundScope, session, ScriptedRandomSource(1, 1, 1, 500, 500))
+        val events = collectEvents(engine)
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(LocalDate.of(2000, 1, 1), engine.state.value.date)
+        assertEquals(1, events.size)
+        val event = events.single() as MonthClosed
+        assertEquals(YearMonth.of(1999, 12), event.closedMonth)
+        assertEquals(3, event.taxes.size)
+        assertEquals(2, event.priceUpdates.size)
+        assertEquals(BigDecimal("262.50"), engine.state.value.monthly.landHistory[0])
+        assertEquals(BigDecimal("31.50"), engine.state.value.monthly.oilHistory[0])
+    }
+
+    @Test
+    fun `month boundary is the arrived first day for every month end`() = runTest {
+        val monthEnds = listOf(
+            LocalDate.of(1999, 1, 31),
+            LocalDate.of(1999, 2, 28),
+            LocalDate.of(1999, 3, 31),
+            LocalDate.of(1999, 4, 30),
+            LocalDate.of(1999, 9, 30),
+            LocalDate.of(1999, 12, 31),
+        )
+
+        for (previousDate in monthEnds) {
+            val engine = engine(
+                backgroundScope,
+                moneySession(date = previousDate),
+                ScriptedRandomSource(1, 1, 1, 0, 0),
+            )
+            val events = collectEvents(engine)
+
+            engine.advance(3_000)
+            runCurrent()
+
+            val nextDate = previousDate.plusDays(1)
+            assertEquals(1, nextDate.dayOfMonth)
+            assertEquals(nextDate, engine.state.value.date)
+            assertEquals(1, events.size)
+            assertEquals(YearMonth.from(previousDate), (events.single() as MonthClosed).closedMonth)
+        }
+
+        // Непоследний день месяца границей не является: 27 февраля → 28 февраля.
+        val beforeMonthEnd = engine(
+            backgroundScope,
+            moneySession(date = LocalDate.of(1999, 2, 27)),
+            ScriptedRandomSource(),
+        )
+        val noEvents = collectEvents(beforeMonthEnd)
+
+        beforeMonthEnd.advance(3_000)
+        runCurrent()
+
+        assertEquals(LocalDate.of(1999, 2, 28), beforeMonthEnd.state.value.date)
+        assertEquals(emptyList(), noEvents)
+    }
+
+    @Test
+    fun `long delta closes the month exactly once`() = runTest {
+        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(1, 1, 1, 0, 0))
+        val events = collectEvents(engine)
+
+        engine.advance(600_000) // намного больше одних игровых суток
+        runCurrent()
+
+        assertEquals(MAY_1, engine.state.value.date)
+        assertEquals(1, events.size)
+        assertEquals(YearMonth.of(1999, 4), (events.single() as MonthClosed).closedMonth)
+    }
+
+    // R-M8: снапшот — источник истины, событие at-most-once
+
+    @Test
+    fun `no subscriber keeps snapshot updated and engine does not fail`() = runTest {
+        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(1, 1, 1, 500, 500))
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(MAY_1, engine.state.value.date)
+        assertEquals(BigDecimal("999.97"), engine.state.value.player.balance)
+        assertEquals(BigDecimal("262.50"), engine.state.value.world.landPrice)
+        assertEquals(BigDecimal("31.50"), engine.state.value.world.globalOilPrice)
+    }
+
+    @Test
+    fun `late subscriber does not receive the old month closed`() = runTest {
+        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(1, 1, 1, 0, 0))
+
+        engine.advance(3_000) // апрель закрыт без подписчика
+        runCurrent()
+
+        val events = collectEvents(engine)
+        assertEquals(emptyList(), events)
+
+        engine.advance(3_000) // 1 мая → 2 мая: вне границы месяца
+        runCurrent()
+        assertEquals(emptyList(), events)
+    }
+
+    @Test
+    fun `event consumption does not change the snapshot`() = runTest {
+        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0))
+        val events = collectEvents(engine)
+
+        engine.advance(3_000)
+        runCurrent()
+
+        val snapshotAfterClose = engine.state.value
+        assertEquals(1, events.size)
+        assertEquals(BigDecimal("650.00"), snapshotAfterClose.player.balance)
+        assertEquals(events.size, 1) // событие получено и «обработано» подписчиком
+        assertEquals(snapshotAfterClose, engine.state.value)
+    }
+
+    // R-M9: единый поток случайности и воспроизводимость
+
+    @Test
+    fun `two runs with the same seed produce equal sessions and month closed sequences`() = runTest {
+        val first = closeTwoMonths(seed = 42)
+        val second = closeTwoMonths(seed = 42)
+
+        assertEquals(first, second)
+        assertEquals(1, first.second.size)
+        assertEquals(YearMonth.of(1999, 4), first.second.single().closedMonth)
+    }
+
+    @Test
+    fun `month calculation continues the random stream consumed by start`() = runTest {
+        val startDraws = 3
+
+        val expectedStream = SeededRandomSource(seed = 42)
+        repeat(startDraws) { expectedStream.nextInt(fromInclusive = 0, untilExclusive = 100) }
+        val expectedCharges = listOf(
+            MoneyMath.ofCents(expectedStream.nextInt(1, 100_001)),
+            MoneyMath.ofCents(expectedStream.nextInt(1, 100_001)),
+            MoneyMath.ofCents(expectedStream.nextInt(1, 100_001)),
+        )
+
+        val random = SeededRandomSource(seed = 42)
+        repeat(startDraws) { random.nextInt(fromInclusive = 0, untilExclusive = 100) }
+        val engine = engine(backgroundScope, moneySession(), random)
+        val events = collectEvents(engine)
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(
+            expectedCharges,
+            (events.single() as MonthClosed).taxes.map { charge -> charge.amount },
+        )
+    }
+
+    private fun TestScope.closeTwoMonths(seed: Long): Pair<GameSession, List<MonthClosed>> {
+        val random = SeededRandomSource(seed)
+        repeat(3) { random.nextInt(fromInclusive = 0, untilExclusive = 100) }
+        val engine = engine(this, moneySession(), random)
+        val events = mutableListOf<MonthClosed>()
+        backgroundScope.launch { engine.events.collect { event -> events += event as MonthClosed } }
+        runCurrent()
+
+        engine.advance(3_000) // 30 апреля → 1 мая: месяц закрыт
+        engine.advance(3_000) // 1 мая → 2 мая: обычный день
+        runCurrent()
+
+        return engine.state.value to events.toList()
     }
 }

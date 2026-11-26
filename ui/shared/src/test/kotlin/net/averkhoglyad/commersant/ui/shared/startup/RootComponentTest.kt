@@ -8,21 +8,27 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import net.averkhoglyad.commersant.core.application.month.MonthClose
 import net.averkhoglyad.commersant.core.application.startup.StartGameConfig
 import net.averkhoglyad.commersant.core.application.startup.startNewGame
 import net.averkhoglyad.commersant.core.application.time.GameTicker
+import net.averkhoglyad.commersant.core.application.time.GameTimeConfig
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
+import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.time.LocalDate
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Подставной тикер: в составных тестах сборки дельты не подаются. */
@@ -31,6 +37,22 @@ private class StubTicker : GameTicker {
     override val paused: StateFlow<Boolean> = MutableStateFlow(false)
     override fun pause() = Unit
     override fun resume() = Unit
+}
+
+/** Тикер с управляемой подачей дельт: позволяет прокрутить партию до границы месяца. */
+private class FlowTicker : GameTicker {
+    private val mutableDeltas = MutableSharedFlow<Long>(extraBufferCapacity = 128)
+
+    override val deltas: Flow<Long> = mutableDeltas
+    override val paused: StateFlow<Boolean> = MutableStateFlow(false)
+
+    override fun pause() = Unit
+    override fun resume() = Unit
+
+    /** Подаёт дельту синхронно; движок на `Dispatchers.Unconfined` обрабатывает её сразу. */
+    fun tick(deltaMillis: Long) {
+        check(mutableDeltas.tryEmit(deltaMillis)) { "ticker delta buffer overflow" }
+    }
 }
 
 class NameInputComponentTest {
@@ -244,28 +266,95 @@ class RootComponentTest {
         assertEquals(GameSession.START_DATE, first.date)
     }
 
+    // 5.3 Единый поток случайности: точка сборки — один источник на старт и месяцы
+
+    @Test
+    fun `start and month close share one random source and continue its sequence`() {
+        val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val ticker = FlowTicker()
+        val random = SeededRandomSource(seed = 42)
+        var startRandom: RandomSource? = null
+        val root = createRoot(
+            randomSourceFactory = { random },
+            startGame = { name, source ->
+                startRandom = source
+                startNewGame(name, StartGameConfig(), source)
+            },
+            tickerFactory = { ticker },
+            engineScope = engineScope,
+        )
+
+        root.newParty()
+        root.nameInput().onConfirm()
+
+        // Старт получил именно тот экземпляр, который создала фабрика точки сборки.
+        assertSame(random, startRandom)
+
+        val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
+
+        // Январь 1999: 31 смена дня доводит дату до 1 февраля и закрывает месяц.
+        repeat(JANUARY_DAYS) { ticker.tick(GameTimeConfig.DEFAULT_DAY_DURATION_MILLIS) }
+
+        assertEquals(FEBRUARY_1, party.component.state.value.date)
+
+        // Эталон: тот же сид, старт израсходовал те же розыгрыши, месяц — следующие.
+        val referenceRandom = SeededRandomSource(seed = 42)
+        val referenceStart = startNewGame(PlayerName.DEFAULT, StartGameConfig(), referenceRandom)
+        val referenceMonth = MonthClose.close(
+            session = referenceStart,
+            previousDate = JANUARY_31,
+            nextDate = FEBRUARY_1,
+            random = referenceRandom,
+        )
+
+        // Совпадение с эталоном доказывает продолжение последовательности, а не новый источник.
+        assertEquals(referenceMonth.session.copy(date = FEBRUARY_1), party.component.state.value)
+    }
+
+    @Test
+    fun `default assembly uses seeded source and default start operation`() {
+        val lifecycle = LifecycleRegistry(initialState = Lifecycle.State.RESUMED)
+        val root = RootComponent(
+            componentContext = DefaultComponentContext(lifecycle = lifecycle),
+            exitApplication = {},
+            engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            tickerFactory = { StubTicker() },
+        )
+
+        root.newParty()
+        root.nameInput().onConfirm()
+
+        val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
+        val expected = startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
+
+        assertEquals(expected, party.component.state.value)
+    }
+
     private fun createRoot(
-        startGame: (String) -> GameSession = ::newSession,
+        randomSourceFactory: () -> RandomSource = { SeededRandomSource(seed = 42) },
+        startGame: (String, RandomSource) -> GameSession = ::newSession,
         onExit: () -> Unit = {},
         engineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        tickerFactory: (CoroutineScope) -> GameTicker = { StubTicker() },
     ): RootComponent {
         val lifecycle = LifecycleRegistry(initialState = Lifecycle.State.RESUMED)
         return RootComponent(
             componentContext = DefaultComponentContext(lifecycle = lifecycle),
+            randomSourceFactory = randomSourceFactory,
             startGame = startGame,
             exitApplication = onExit,
             engineScope = engineScope,
-            tickerFactory = { StubTicker() },
+            tickerFactory = tickerFactory,
         )
     }
 
-    private fun newSession(name: String): GameSession =
-        startNewGame(name, StartGameConfig(), SeededRandomSource(seed = 42))
+    private fun newSession(name: String, random: RandomSource): GameSession =
+        startNewGame(name, StartGameConfig(), random)
 
-    private fun trackingStart(startedNames: MutableList<String>): (String) -> GameSession =
-        { name ->
+    private fun trackingStart(startedNames: MutableList<String>): (String, RandomSource) -> GameSession =
+        { name, random ->
             startedNames += name
-            newSession(name)
+            newSession(name, random)
         }
 
     private fun RootComponent.activeConfiguration(): RootConfiguration =
@@ -273,4 +362,12 @@ class RootComponentTest {
 
     private fun RootComponent.nameInput(): NameInputComponent =
         assertIs<RootChild.NameInput>(childStack.value.active.instance).component
+
+    private companion object {
+        /** Дней от 1 января до 1 февраля 1999 года. */
+        const val JANUARY_DAYS = 31
+
+        val JANUARY_31: LocalDate = LocalDate.of(1999, 1, 31)
+        val FEBRUARY_1: LocalDate = LocalDate.of(1999, 2, 1)
+    }
 }

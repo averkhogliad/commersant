@@ -1,15 +1,19 @@
 package net.averkhoglyad.commersant.core.domain.session
 
+import java.math.BigDecimal
+
 /**
  * Таблицы стоимостей авто и домов по уровням.
  *
  * Таблицы заполняются `GenerateCarAndHouseAssets` в пределах порога, остальные уровни
  * остаются нулевыми. Индекс списка `level - 1` соответствует уровню `1..11`.
+ * Стоимости — денежные `BigDecimal` со scale 2
+ * (`openspec/changes/add-month-events/specs/game/money/spec.md`).
  * Источник: `reverse/STATE_7.48.md` §10; `docs/original/2 §3.1.1`.
  */
 data class AssetPrices(
-    val carByLevel: List<Double>,
-    val houseByLevel: List<Double>,
+    val carByLevel: List<BigDecimal>,
+    val houseByLevel: List<BigDecimal>,
 ) {
     init {
         require(carByLevel.size == LEVELS_COUNT) {
@@ -21,10 +25,10 @@ data class AssetPrices(
     }
 
     /** Стоимость авто указанного уровня (1..11). */
-    fun carValue(level: Int): Double = carByLevel[levelIndex(level)]
+    fun carValue(level: Int): BigDecimal = carByLevel[levelIndex(level)]
 
     /** Стоимость дома указанного уровня (1..11). */
-    fun houseValue(level: Int): Double = houseByLevel[levelIndex(level)]
+    fun houseValue(level: Int): BigDecimal = houseByLevel[levelIndex(level)]
 
     private fun levelIndex(level: Int): Int {
         require(level in 1..LEVELS_COUNT) { "level must be in 1..$LEVELS_COUNT, was $level" }

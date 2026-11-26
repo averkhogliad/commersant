@@ -1,12 +1,19 @@
 package net.averkhoglyad.commersant.core.application.time
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import net.averkhoglyad.commersant.core.application.loop.TickAccumulator
+import net.averkhoglyad.commersant.core.application.month.MonthClose
+import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.time.GameCalendar
+import net.averkhoglyad.commersant.core.ports.random.RandomSource
 
 /**
  * Движок: превращает дельты тикера в движение календарного времени партии (ADR 0004).
@@ -17,23 +24,47 @@ import net.averkhoglyad.commersant.core.domain.time.GameCalendar
  * Публикация — полный иммутабельный снапшот [state]: наблюдаемые поля меняются только
  * при смене дня и по intents, накопитель времени суток в снапшот не входит.
  *
+ * Месяц закрывается, когда наступившая дата — первое число: тогда [MonthClose] применяет
+ * заглушечный месячный расчёт к снапшоту, и только после публикации обновлённого снапшота
+ * в [events] отправляется [net.averkhoglyad.commersant.core.domain.event.MonthClosed]
+ * (`openspec/changes/add-month-events/specs/game/month/spec.md`). Событие — уведомление
+ * at-most-once: оно не воспроизводится позднему подписчику и теряется без подписчика;
+ * источник истины — [state].
+ *
+ * [random] — единый источник случайности партии: движок его не создаёт и не
+ * переинициализирует, поэтому месячные розыгрыши продолжают последовательность старта.
+ *
  * Интенты: [advance] (подача дельты; тесты и программные пути) и [setDayDuration]
  * (смена скорости без перезапуска партии и без сброса накопленного времени).
  */
 class GameEngine(
     scope: CoroutineScope,
     session: GameSession,
+    private val random: RandomSource,
     config: GameTimeConfig = GameTimeConfig(),
     ticker: GameTicker,
 ) {
+
+    private companion object {
+        /** Размер буфера событий: месячные события редки, переполнение означает медленного подписчика. */
+        const val EVENTS_BUFFER_CAPACITY = 16
+    }
 
     private var accumulator = TickAccumulator(config.dayDurationMillis)
     private var current: GameSession = session
 
     private val mutableState = MutableStateFlow(session)
+    private val mutableEvents = MutableSharedFlow<GameEvent>(
+        replay = 0,
+        extraBufferCapacity = EVENTS_BUFFER_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
     /** Полный иммутабельный снапшот состояния партии. */
     val state: StateFlow<GameSession> = mutableState
+
+    /** Поток событий движка; at-most-once, без воспроизведения позднему подписчику. */
+    val events: Flow<GameEvent> = mutableEvents.asSharedFlow()
 
     init {
         scope.launch {
@@ -51,8 +82,27 @@ class GameEngine(
         }
 
         accumulator.reset()
-        current = current.copy(date = GameCalendar.nextDay(current.date))
+
+        val previousDate = current.date
+        val nextDate = GameCalendar.nextDay(previousDate)
+
+        if (nextDate.dayOfMonth != 1) {
+            current = current.copy(date = nextDate)
+            mutableState.value = current
+            return
+        }
+
+        val monthClose = MonthClose.close(
+            session = current,
+            previousDate = previousDate,
+            nextDate = nextDate,
+            random = random,
+        )
+
+        // Снапшот обновляется до события: подписчик в обработчике видит уже применённые эффекты.
+        current = monthClose.session.copy(date = nextDate)
         mutableState.value = current
+        mutableEvents.tryEmit(monthClose.event)
     }
 
     /**

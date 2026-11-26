@@ -1,0 +1,109 @@
+package net.averkhoglyad.commersant.core.domain.event
+
+import java.math.BigDecimal
+import java.time.YearMonth
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * Типы событий смены месяца (change `add-month-events`, R-M4, R-M5b, R-M5c):
+ * payload структурирован, денежные поля — `BigDecimal`, текстов и ссылок на UI нет.
+ */
+class GameEventTest {
+
+    private fun monthClosed(): MonthClosed = MonthClosed(
+        closedMonth = YearMonth.of(1999, 4),
+        taxes = listOf(
+            TaxCharge(TaxKind.INCOME, BigDecimal("100.00")),
+            TaxCharge(TaxKind.HOUSE, BigDecimal("200.00")),
+            TaxCharge(TaxKind.LAND, BigDecimal("50.00")),
+        ),
+        bankUpdate = BankUpdate(
+            deposits = MoneyDelta(BigDecimal("1000.00"), BigDecimal("1100.00")),
+            loans = MoneyDelta(BigDecimal("0.00"), BigDecimal("0.00")),
+        ),
+        priceUpdates = listOf(
+            PriceUpdate(PriceAsset.LAND, BigDecimal("250.00"), BigDecimal("262.50")),
+            PriceUpdate(PriceAsset.OIL, BigDecimal("30.00"), BigDecimal("31.50")),
+        ),
+    )
+
+    @Test
+    fun `month closed is a game event`() {
+        val event: GameEvent = monthClosed()
+
+        assertEquals(MonthClosed::class, event::class)
+    }
+
+    @Test
+    fun `month closed carries closed month and ordered charges`() {
+        val event = monthClosed()
+
+        assertEquals(YearMonth.of(1999, 4), event.closedMonth)
+        assertEquals(
+            listOf(TaxKind.INCOME, TaxKind.HOUSE, TaxKind.LAND),
+            event.taxes.map { charge -> charge.kind },
+        )
+        assertEquals(
+            listOf(BigDecimal("100.00"), BigDecimal("200.00"), BigDecimal("50.00")),
+            event.taxes.map { charge -> charge.amount },
+        )
+    }
+
+    @Test
+    fun `month closed carries bank update with previous and current amounts`() {
+        val event = monthClosed()
+
+        assertEquals(
+            MoneyDelta(BigDecimal("1000.00"), BigDecimal("1100.00")),
+            event.bankUpdate.deposits,
+        )
+        assertEquals(
+            MoneyDelta(BigDecimal("0.00"), BigDecimal("0.00")),
+            event.bankUpdate.loans,
+        )
+    }
+
+    @Test
+    fun `month closed carries price updates for land and oil`() {
+        val event = monthClosed()
+
+        assertEquals(
+            listOf(PriceAsset.LAND, PriceAsset.OIL),
+            event.priceUpdates.map { update -> update.asset },
+        )
+        assertEquals(
+            listOf(BigDecimal("262.50"), BigDecimal("31.50")),
+            event.priceUpdates.map { update -> update.current },
+        )
+        assertEquals(
+            listOf(BigDecimal("250.00"), BigDecimal("30.00")),
+            event.priceUpdates.map { update -> update.previous },
+        )
+    }
+
+    @Test
+    fun `month closed equality is value based`() {
+        assertEquals(monthClosed(), monthClosed())
+        assertEquals(monthClosed(), monthClosed().copy())
+    }
+
+    @Test
+    fun `payload types carry no text fields`() {
+        val payloadTypes = listOf(
+            MonthClosed::class.java,
+            TaxCharge::class.java,
+            BankUpdate::class.java,
+            MoneyDelta::class.java,
+            PriceUpdate::class.java,
+        )
+
+        val textFields = payloadTypes.flatMap { type ->
+            type.declaredFields
+                .filter { field -> field.type == String::class.java }
+                .map { field -> "${type.simpleName}.${field.name}" }
+        }
+
+        assertEquals(emptyList(), textFields)
+    }
+}
