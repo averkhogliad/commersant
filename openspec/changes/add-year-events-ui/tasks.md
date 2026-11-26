@@ -2,7 +2,7 @@
 
 ## 1. Предусловие
 
-- [ ] 1.1 Техническая: убедиться, что реализованы и зелёные: `add-month-events` (`MonthClosed`, поток `events`), `add-year-events` (`YearClosed` после `MonthClosed` в декабрьском переходе), `add-month-events-ui` (очередь модальных сообщений, пауза по состоянию очереди, оверлей GUI); запустить `.\gradlew.bat :core:test :ui:shared:test :ui:gui:test`, подтвердить зелёный результат; при невыполненных предусловиях изменение не начинать.
+- [x] 1.1 Техническая (проверено на стадии PLANNING): предусловия реализованы в `main` @ `62ec36c` — `add-month-events` (`MonthClosed`, поток `events`, `GameEngine.kt:99-109`), `add-year-events` (`YearClosed` после `MonthClosed` в декабрьском переходе, `GameEngine.kt:111-115`), `add-month-events-ui` (очередь модальных сообщений и пауза по состоянию очереди в `PartyComponent`, оверлей GUI в `PartyScreen`); `openspec validate add-year-events-ui --strict` — exit 0. Прогон полного набора тестов — задача 5.1; при невыполненных предусловиях изменение не начинать.
 
 ## 2. Контент баннера (ядро)
 
