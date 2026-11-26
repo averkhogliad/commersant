@@ -213,6 +213,10 @@ private fun coreMainSources(): List<File> =
         .filter { it.isFile && it.extension == "kt" }
         .toList()
 
+/** Имена полей типа как множество: проверка не зависит от порядка объявления полей. */
+private fun declaredFieldNames(type: Class<*>): Set<String> =
+    type.declaredFields.map { field -> field.name }.toSet()
+
 class YearClosedEngineTest {
 
     // R-Y5: доставка события — снапшот обновляется без подписчика, движок не падает
@@ -392,7 +396,7 @@ class YearClosedEngineTest {
             assertEquals(2, events.size)
             val yearClosed = events[1] as YearClosed
             assertEquals(closedYear, yearClosed.closedYear)
-            assertEquals(listOf("closedYear"), YearClosed::class.java.declaredFields.map { field -> field.name })
+            assertEquals(setOf("closedYear"), declaredFieldNames(YearClosed::class.java))
 
             // Состояние несёт только эффекты декабря: налоги 3 × 0.01, цены без изменений.
             assertEquals(
@@ -486,8 +490,8 @@ class YearClosedEngineTest {
         assertEquals(2, events.size)
         assertEquals(expectedDecemberMonthClosed(), events[0])
         assertEquals(
-            listOf("closedMonth", "taxes", "bankUpdate", "priceUpdates"),
-            MonthClosed::class.java.declaredFields.map { field -> field.name },
+            setOf("closedMonth", "taxes", "bankUpdate", "priceUpdates"),
+            declaredFieldNames(MonthClosed::class.java),
         )
     }
 

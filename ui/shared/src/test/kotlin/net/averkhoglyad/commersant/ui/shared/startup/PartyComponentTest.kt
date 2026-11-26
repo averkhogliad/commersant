@@ -577,7 +577,46 @@ class PartyComponentTest {
         component.confirmCurrentMessage()
 
         assertEquals(TickerCall.RESUME, ticker.calls.last())
+        assertEquals(
+            1,
+            ticker.calls.count { it == TickerCall.RESUME },
+            "the switched-off intent resumes the ticker exactly once after the interval closes",
+        )
         assertFalse(component.paused.value, "the switched-off intent applies after the interval closes")
+    }
+
+    /**
+     * Защитная ветка [PartyComponent] «пустой список не открывает интервал» недостижима через
+     * публичные события: `MonthClosed` с пустыми налогами отсекается до наполнения очереди, а
+     * `YearClosed` всегда добавляет поздравление. Единственный вход — приватный
+     * `appendToQueue`, поэтому кейс находит его по имени через рефлексию. Имя метода — принятая
+     * цена запрета менять `ui/shared/src/main` (plan.md, «Риски»): переименование без правки
+     * теста уронит кейс.
+     */
+    @Test
+    fun `empty message list never opens the pause interval`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        component.appendToQueue(emptyList())
+
+        assertEquals(emptyList(), ticker.calls, "an empty list must not pause the ticker")
+        assertFalse(component.paused.value, "an empty list must not open the pause interval")
+        assertNull(component.monthMessage.value)
+
+        // Интервал не открыт: следующее непустое событие работает штатно.
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+        assertTrue(component.paused.value)
+        assertEquals(MonthMessages.HOUSE_TITLE, component.monthMessage.value?.title)
+
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+        assertFalse(component.paused.value)
+        assertNull(component.monthMessage.value)
     }
 
     @Test
@@ -621,6 +660,16 @@ class PartyComponentTest {
 
         assertEquals(TickerCall.PAUSE, ticker.calls.last())
         assertTrue(component.paused.value)
+    }
+
+    /**
+     * Шов к защитной ветке «пустой список»: публичного входа нет, `main` менять запрещено,
+     * поэтому приватный метод вызывается по имени через рефлексию.
+     */
+    private fun PartyComponent.appendToQueue(messages: List<MonthMessage>) {
+        val method = PartyComponent::class.java.getDeclaredMethod("appendToQueue", List::class.java)
+        method.isAccessible = true
+        method.invoke(this, messages)
     }
 
     private fun createComponent(

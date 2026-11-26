@@ -63,7 +63,7 @@ class YearGreetingOverlayTest {
                 )
             }
 
-            onNodeWithTag(MONTH_MESSAGE_OVERLAY_TAG).assertExists()
+            onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertExists()
             onNodeWithTag(YEAR_GREETING_BANNER_TAG, useUnmergedTree = true)
                 .onChildren()
                 .assertCountEquals(2)
@@ -89,7 +89,7 @@ class YearGreetingOverlayTest {
             }
 
             // В оверлее ровно две строки баннера: ни заголовка начисления, ни суммы, ни года.
-            onNodeWithTag(MONTH_MESSAGE_OVERLAY_TAG).assertTextEquals(
+            onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertTextEquals(
                 YearGreeting.BANNER_PREFIX,
                 YearGreeting.BANNER_SUFFIX,
             )
@@ -146,7 +146,7 @@ class YearGreetingOverlayTest {
             )
         }
 
-        onNodeWithTag(MONTH_MESSAGE_OVERLAY_TAG).performClick()
+        onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).performClick()
 
         assertEquals(1, confirmations.value)
     }
@@ -197,7 +197,7 @@ class YearGreetingOverlayTest {
 
             onRoot().performKeyInput { pressKey(Key.Enter) }
 
-            onAllNodesWithTag(MONTH_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+            onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
             onAllNodesWithText(MonthMessages.HOUSE_TITLE).assertCountEquals(0)
             onAllNodesWithText("У Вас на счету:").assertCountEquals(1)
         }

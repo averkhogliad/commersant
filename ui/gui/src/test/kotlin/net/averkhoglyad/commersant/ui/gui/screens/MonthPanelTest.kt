@@ -2,11 +2,7 @@
 
 package net.averkhoglyad.commersant.ui.gui.screens
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -74,7 +70,7 @@ class MonthPanelTest {
             carValue = BigDecimal("3100.00"),
             houseValue = BigDecimal("9200.00"),
             oil = 180.0,
-            land = 75.0,
+            land = 90.0,
             notability = 6500.0,
         ),
     )
@@ -94,7 +90,7 @@ class MonthPanelTest {
             "уровень 3, стоимость 3100",  // машина: уровень и стоимость из снапшота
             "уровень 4, стоимость 9200",  // дом: уровень и стоимость из снапшота
             "180",                        // нефть
-            "75",                         // земля
+            "90",                         // земля
             "11 %",                       // плата за дом
             "8 %",                        // плата за землю
             "4 %",                        // подоходный налог
@@ -111,6 +107,9 @@ class MonthPanelTest {
             "3000",
             "уровень 2, стоимость 2500",
             "уровень 3, стоимость 8000",
+            "200",                        // прежняя нефть
+            "75",                         // прежняя земля
+            "6000",                       // прежняя заметность (BC)
             "7 %",
             "6 %",
             "2 %",
@@ -132,21 +131,25 @@ class MonthPanelTest {
 
     @Test
     fun `open month message does not change panel values`() = runDesktopComposeUiTest {
-        // Сообщение месяца — реальный payload T2; модальный оверлей и его верстка —
-        // зона T4. Здесь сообщение показано соседним узлом над доской: панель не
-        // получает ни сообщение, ни его строки и обязана остаться на снапшоте.
+        // Сообщение месяца — тот же payload, что собирает PartyComponent (контент ядра),
+        // и передаётся через production-параметр PartyScreen(message = …): посторонних
+        // узлов-сиблингов нет. Оверлей блоки панели не трогает — они читают снапшот.
         val message = MonthMessage(
             title = MonthMessages.HOUSE_TITLE,
             line = MonthMessages.chargeLine(BigDecimal("200.00")),
         )
         setContent {
-            Box(modifier = Modifier.fillMaxSize()) {
-                PartyScreen(afterMonth, paused = false, onTogglePause = {})
-                Text(text = message.line)
-            }
+            PartyScreen(
+                session = afterMonth,
+                paused = false,
+                onTogglePause = {},
+                message = message,
+                onConfirmMessage = {},
+            )
         }
 
-        // Сообщение действительно открыто и видно
+        // Сообщение действительно открыто: заголовок и строка начисления видны
+        onNodeWithText(MonthMessages.HOUSE_TITLE).assertExists()
         onNodeWithText(message.line).assertExists()
 
         // Панель показывает ровно снапшот: сообщение не подмешивает ни баланс, ни итоги
@@ -157,7 +160,7 @@ class MonthPanelTest {
             "уровень 3, стоимость 3100",
             "уровень 4, стоимость 9200",
             "180",
-            "75",
+            "90",
             "11 %",
             "8 %",
             "4 %",

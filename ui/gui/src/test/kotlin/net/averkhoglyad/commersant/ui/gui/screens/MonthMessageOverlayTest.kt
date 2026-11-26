@@ -43,7 +43,7 @@ class MonthMessageOverlayTest {
             )
         }
 
-        onAllNodesWithTag(MONTH_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+        onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
         onAllNodesWithText("У Вас на счету:").assertCountEquals(1)
     }
 
@@ -59,7 +59,7 @@ class MonthMessageOverlayTest {
             )
         }
 
-        onNodeWithTag(MONTH_MESSAGE_OVERLAY_TAG).assertExists()
+        onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertExists()
         onNodeWithText("Счет за дом").assertExists()
         onNodeWithText("Вы должны 200").assertExists()
         // Доска остаётся под оверлеем — оверлей не заменяет экран
@@ -78,7 +78,7 @@ class MonthMessageOverlayTest {
             )
         }
 
-        onNodeWithTag(MONTH_MESSAGE_OVERLAY_TAG).assertExists()
+        onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertExists()
         onNodeWithText("Вы должны 350").assertExists()
         onAllNodesWithText("Счет за дом").assertCountEquals(0)
         onAllNodesWithText("Счет за землю").assertCountEquals(0)
@@ -140,7 +140,7 @@ class MonthMessageOverlayTest {
 
         assertEquals(1, pauses.value)
         assertEquals(0, confirmations.value)
-        onNodeWithTag(MONTH_MESSAGE_OVERLAY_TAG).assertExists()
+        onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertExists()
     }
 
     @Test
@@ -167,7 +167,7 @@ class MonthMessageOverlayTest {
 
             onRoot().performKeyInput { pressKey(Key.Enter) }
 
-            onAllNodesWithTag(MONTH_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+            onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
             onAllNodesWithText("Вы должны 75").assertCountEquals(0)
         }
 }

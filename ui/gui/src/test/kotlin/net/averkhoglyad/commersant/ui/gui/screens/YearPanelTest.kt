@@ -2,12 +2,7 @@
 
 package net.averkhoglyad.commersant.ui.gui.screens
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -19,6 +14,8 @@ import java.time.LocalDate
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.content.YearGreeting
+import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
+import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -31,9 +28,9 @@ import kotlin.test.assertEquals
  *
  * Обработка годового события состояние не меняет (`add-year-events-ui`,
  * «Обработка не меняет состояние»): новой вёрстки, новых узлов и отдельных полей
- * «итоги года» не появляется, открытое поздравление панель не трогает. Верстка
- * поздравления — зона T4; здесь поздравление показано соседним узлом над доской,
- * как месячное сообщение в [MonthPanelTest], поэтому тест не зависит от его кода.
+ * «итоги года» не появляется, открытое поздравление панель не трогает. Поздравление
+ * передаётся production-параметром `message` экрана [PartyScreen], как месячное
+ * сообщение в [MonthPanelTest], поэтому тест не зависит от кода оверлея.
  *
  * Локаль тестов фиксирована: название дня недели — слой рендеринга.
  */
@@ -188,22 +185,30 @@ class YearPanelTest {
 
     @Test
     fun `open year greeting does not change panel values`() = runDesktopComposeUiTest {
-        // Поздравление — соседний модальный узел над доской: строки баннера из
-        // контента ядра (T1), верстка оверлея — зона T4. Панель не получает ни
-        // сообщение, ни его строки и обязана остаться на снапшоте.
+        // Поздравление — тот же payload, что собирает PartyComponent: баннер из контента
+        // ядра, переданный production-параметром PartyScreen(message = …). Посторонних
+        // узлов нет; блоки панели читают только снапшот.
+        val greeting = MonthMessage(
+            title = null,
+            line = "",
+            yearGreeting = YearGreetingBanner(
+                prefix = YearGreeting.BANNER_PREFIX,
+                suffix = YearGreeting.BANNER_SUFFIX,
+            ),
+        )
         setContent {
-            Box(modifier = Modifier.fillMaxSize()) {
-                PartyScreen(afterYear, paused = false, onTogglePause = {})
-                Column {
-                    Text(text = YearGreeting.BANNER_PREFIX)
-                    Text(text = YearGreeting.BANNER_SUFFIX)
-                }
-            }
+            PartyScreen(
+                session = afterYear,
+                paused = false,
+                onTogglePause = {},
+                message = greeting,
+                onConfirmMessage = {},
+            )
         }
 
         // Поздравление действительно открыто и видно
-        onAllNodesWithText(YearGreeting.BANNER_PREFIX).assertCountEquals(1)
-        onAllNodesWithText(YearGreeting.BANNER_SUFFIX).assertCountEquals(1)
+        onAllNodesWithText(YearGreeting.BANNER_PREFIX, useUnmergedTree = true).assertCountEquals(1)
+        onAllNodesWithText(YearGreeting.BANNER_SUFFIX, useUnmergedTree = true).assertCountEquals(1)
 
         // Панель показывает ровно снапшот: поздравление не подмешивает ни баланс, ни итоги
         panelValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }

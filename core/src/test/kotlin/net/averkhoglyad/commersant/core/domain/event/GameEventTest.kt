@@ -113,8 +113,11 @@ class GameEventTest {
     fun `year closed payload declares only closed year`() {
         val fields = YearClosed::class.java.declaredFields
 
-        assertEquals(listOf("closedYear"), fields.map { field -> field.name })
-        assertEquals(listOf(Int::class.javaPrimitiveType), fields.map { field -> field.type })
+        assertEquals(setOf("closedYear"), fields.map { field -> field.name }.toSet())
+        assertEquals(
+            Int::class.javaPrimitiveType,
+            fields.singleOrNull { field -> field.name == "closedYear" }?.type,
+        )
     }
 
     @Test

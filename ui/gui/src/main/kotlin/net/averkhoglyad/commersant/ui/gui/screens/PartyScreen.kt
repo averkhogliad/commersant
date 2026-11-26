@@ -41,8 +41,11 @@ import net.averkhoglyad.commersant.core.domain.session.World
 import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
 import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
 
-/** Тег оверлея месячного сообщения: слой поверх доски, не новый экран. */
-internal const val MONTH_MESSAGE_OVERLAY_TAG: String = "month-message-overlay"
+/**
+ * Тег модального оверлея сообщений партии: слой поверх доски для начисления месяца и
+ * годового поздравления, не новый экран.
+ */
+internal const val PARTY_MESSAGE_OVERLAY_TAG: String = "party-message-overlay"
 
 /** Тег двухстрочного годового баннера внутри общего оверлея сообщений. */
 internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
@@ -137,7 +140,7 @@ private fun MonthMessageOverlay(message: MonthMessage, onConfirm: () -> Unit) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
             .clickable(onClick = onConfirm)
-            .testTag(MONTH_MESSAGE_OVERLAY_TAG),
+            .testTag(PARTY_MESSAGE_OVERLAY_TAG),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
