@@ -6,8 +6,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Типы событий смены месяца (change `add-month-events`, R-M4, R-M5b, R-M5c):
- * payload структурирован, денежные поля — `BigDecimal`, текстов и ссылок на UI нет.
+ * Типы событий смены месяца (change `add-month-events`, R-M4, R-M5b, R-M5c) и года
+ * (change `add-year-events`, R-Y4): payload структурирован, денежные поля —
+ * `BigDecimal`, текстов и ссылок на UI нет.
  */
 class GameEventTest {
 
@@ -88,6 +89,34 @@ class GameEventTest {
         assertEquals(monthClosed(), monthClosed().copy())
     }
 
+    private fun yearClosed(): YearClosed = YearClosed(closedYear = 1999)
+
+    @Test
+    fun `year closed is a game event`() {
+        val event: GameEvent = yearClosed()
+
+        assertEquals(YearClosed::class, event::class)
+    }
+
+    @Test
+    fun `year closed carries closed year`() {
+        assertEquals(1999, yearClosed().closedYear)
+    }
+
+    @Test
+    fun `year closed equality is value based`() {
+        assertEquals(yearClosed(), yearClosed())
+        assertEquals(yearClosed(), yearClosed().copy())
+    }
+
+    @Test
+    fun `year closed payload declares only closed year`() {
+        val fields = YearClosed::class.java.declaredFields
+
+        assertEquals(listOf("closedYear"), fields.map { field -> field.name })
+        assertEquals(listOf(Int::class.javaPrimitiveType), fields.map { field -> field.type })
+    }
+
     @Test
     fun `payload types carry no text fields`() {
         val payloadTypes = listOf(
@@ -96,6 +125,7 @@ class GameEventTest {
             BankUpdate::class.java,
             MoneyDelta::class.java,
             PriceUpdate::class.java,
+            YearClosed::class.java,
         )
 
         val textFields = payloadTypes.flatMap { type ->

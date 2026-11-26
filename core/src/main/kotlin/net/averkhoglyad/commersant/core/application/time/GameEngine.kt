@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import net.averkhoglyad.commersant.core.application.loop.TickAccumulator
 import net.averkhoglyad.commersant.core.application.month.MonthClose
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
+import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.time.GameCalendar
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -27,9 +28,12 @@ import net.averkhoglyad.commersant.core.ports.random.RandomSource
  * Месяц закрывается, когда наступившая дата — первое число: тогда [MonthClose] применяет
  * заглушечный месячный расчёт к снапшоту, и только после публикации обновлённого снапшота
  * в [events] отправляется [net.averkhoglyad.commersant.core.domain.event.MonthClosed]
- * (`openspec/changes/add-month-events/specs/game/month/spec.md`). Событие — уведомление
- * at-most-once: оно не воспроизводится позднему подписчику и теряется без подписчика;
- * источник истины — [state].
+ * (`openspec/changes/add-month-events/specs/game/month/spec.md`). Если наступивший день —
+ * 1 января, следом за месяцем публикуется [net.averkhoglyad.commersant.core.domain.event.YearClosed]
+ * с закрывшимся годом: декабрьская граница месяца и граница года совпадают, порядок пары
+ * «месяц, затем год» — контракт потока (`openspec/changes/add-year-events/specs/game/year/spec.md`).
+ * События — уведомления at-most-once: они не воспроизводятся позднему подписчику и теряются
+ * без подписчика; источник истины — [state].
  *
  * [random] — единый источник случайности партии: движок его не создаёт и не
  * переинициализирует, поэтому месячные розыгрыши продолжают последовательность старта.
@@ -103,6 +107,12 @@ class GameEngine(
         current = monthClose.session.copy(date = nextDate)
         mutableState.value = current
         mutableEvents.tryEmit(monthClose.event)
+
+        // Декабрьская граница месяца совпадает с границей года: наступившее 1 января —
+        // единственный признак закрытия года. Пара публикуется согласованно, месяцем вперёд.
+        if (nextDate.monthValue == 1 && nextDate.dayOfMonth == 1) {
+            mutableEvents.tryEmit(YearClosed(closedYear = previousDate.year))
+        }
     }
 
     /**

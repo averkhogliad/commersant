@@ -17,6 +17,7 @@ import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.PriceAsset
 import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
+import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
@@ -387,20 +388,98 @@ class GameEngineTest {
     @Test
     fun `december close publishes closed december and moves to january first`() = runTest {
         val session = moneySession(date = LocalDate.of(1999, 12, 31))
-        val engine = engine(backgroundScope, session, ScriptedRandomSource(1, 1, 1, 500, 500))
+        val random = ScriptedRandomSource(1, 1, 1, 500, 500)
+        val engine = engine(backgroundScope, session, random)
         val events = collectEvents(engine)
 
         engine.advance(3_000)
         runCurrent()
 
         assertEquals(LocalDate.of(2000, 1, 1), engine.state.value.date)
-        assertEquals(1, events.size)
-        val event = events.single() as MonthClosed
-        assertEquals(YearMonth.of(1999, 12), event.closedMonth)
-        assertEquals(3, event.taxes.size)
-        assertEquals(2, event.priceUpdates.size)
+
+        // Пара событий в порядке «месяц, затем год»: порядок проверяется по индексам.
+        assertEquals(2, events.size)
+        assertEquals(listOf(MonthClosed::class, YearClosed::class), events.map { event -> event::class })
+        val monthEvent = events[0] as MonthClosed
+        assertEquals(YearMonth.of(1999, 12), monthEvent.closedMonth)
+        assertEquals(3, monthEvent.taxes.size)
+        assertEquals(2, monthEvent.priceUpdates.size)
+        assertEquals(YearClosed(closedYear = 1999), events[1])
         assertEquals(BigDecimal("262.50"), engine.state.value.monthly.landHistory[0])
         assertEquals(BigDecimal("31.50"), engine.state.value.monthly.oilHistory[0])
+
+        // Годовой переход не добавляет розыгрышей: ровно пять месячных и ни одного лишнего.
+        assertEquals(
+            listOf(1..100_000, 1..100_000, 1..100_000, -500..500, -500..500),
+            random.requestedBounds,
+        )
+        assertEquals(0, random.remaining)
+    }
+
+    @Test
+    fun `december transition publishes month then year with snapshot already closed`() = runTest {
+        val session = moneySession(date = LocalDate.of(1999, 12, 31))
+        val engine = engine(backgroundScope, session, ScriptedRandomSource(10_000, 20_000, 5_000, 500, 500))
+
+        // Коллектор на UnconfinedTestDispatcher возобновляется синхронно внутри tryEmit:
+        // снапшот читается в момент публикации каждого события, а не после возврата из advance.
+        val events = mutableListOf<GameEvent>()
+        val snapshotsAtEvents = mutableListOf<GameSession>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            engine.events.collect { event ->
+                events += event
+                snapshotsAtEvents += engine.state.value
+            }
+        }
+        runCurrent()
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(listOf(MonthClosed::class, YearClosed::class), events.map { event -> event::class })
+
+        // К моменту получения обоих событий снапшот уже содержит 1 января и эффекты декабря.
+        val januaryFirst = LocalDate.of(2000, 1, 1)
+        assertEquals(2, snapshotsAtEvents.size)
+        for (snapshot in snapshotsAtEvents) {
+            assertEquals(januaryFirst, snapshot.date)
+            assertEquals(BigDecimal("650.00"), snapshot.player.balance)
+            assertEquals(BigDecimal("1100.00"), snapshot.player.depositsTotal)
+            assertEquals(BigDecimal("600.00"), snapshot.player.loansTotal)
+            assertEquals(BigDecimal("262.50"), snapshot.world.landPrice)
+            assertEquals(BigDecimal("31.50"), snapshot.world.globalOilPrice)
+            assertEquals(BigDecimal("262.50"), snapshot.monthly.landHistory[0])
+            assertEquals(BigDecimal("31.50"), snapshot.monthly.oilHistory[0])
+        }
+    }
+
+    @Test
+    fun `january close publishes month without year closed`() = runTest {
+        val session = moneySession(date = LocalDate.of(1999, 1, 31))
+        val engine = engine(backgroundScope, session, ScriptedRandomSource(1, 1, 1, 0, 0))
+        val events = collectEvents(engine)
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(LocalDate.of(1999, 2, 1), engine.state.value.date)
+        assertEquals(listOf(MonthClosed::class), events.map { event -> event::class })
+        assertEquals(YearMonth.of(1999, 1), (events.single() as MonthClosed).closedMonth)
+    }
+
+    @Test
+    fun `long delta on december transition publishes exactly one month and year pair`() = runTest {
+        val session = moneySession(date = LocalDate.of(1999, 12, 31))
+        val engine = engine(backgroundScope, session, ScriptedRandomSource(1, 1, 1, 0, 0))
+        val events = collectEvents(engine)
+
+        engine.advance(600_000) // намного больше одних игровых суток
+        runCurrent()
+
+        assertEquals(LocalDate.of(2000, 1, 1), engine.state.value.date)
+        assertEquals(listOf(MonthClosed::class, YearClosed::class), events.map { event -> event::class })
+        assertEquals(YearMonth.of(1999, 12), (events[0] as MonthClosed).closedMonth)
+        assertEquals(YearClosed(closedYear = 1999), events[1])
     }
 
     @Test
@@ -428,8 +507,16 @@ class GameEngineTest {
             val nextDate = previousDate.plusDays(1)
             assertEquals(1, nextDate.dayOfMonth)
             assertEquals(nextDate, engine.state.value.date)
-            assertEquals(1, events.size)
-            assertEquals(YearMonth.from(previousDate), (events.single() as MonthClosed).closedMonth)
+
+            // Январская граница всегда совпадает с декабрьской: только она добавляет событие года.
+            val closesYear = nextDate.monthValue == 1
+            assertEquals(if (closesYear) 2 else 1, events.size)
+            assertEquals(YearMonth.from(previousDate), (events[0] as MonthClosed).closedMonth)
+            if (closesYear) {
+                assertEquals(YearClosed(closedYear = previousDate.year), events[1])
+            } else {
+                assertEquals(listOf(MonthClosed::class), events.map { event -> event::class })
+            }
         }
 
         // Непоследний день месяца границей не является: 27 февраля → 28 февраля.
