@@ -17,3 +17,6 @@ node_modules/
 .veai
 .opencode
 .tasks/
+
+# Dev Loop — runtime state циклов (вне VCS по контракту skills/dev-loop).
+.execution/
