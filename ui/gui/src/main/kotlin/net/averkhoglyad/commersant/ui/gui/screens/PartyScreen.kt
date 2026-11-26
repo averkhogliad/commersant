@@ -1,5 +1,7 @@
 package net.averkhoglyad.commersant.ui.gui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -22,6 +25,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
@@ -34,6 +38,10 @@ import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.World
+import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
+
+/** Тег оверлея месячного сообщения: слой поверх доски, не новый экран. */
+internal const val MONTH_MESSAGE_OVERLAY_TAG: String = "month-message-overlay"
 
 /**
  * Основной игровой экран: шапка даты, индикация ручной паузы и панель показателей.
@@ -44,12 +52,19 @@ import net.averkhoglyad.commersant.core.domain.session.World
  * ([StatusPanel], корпус `docs/original/9` §13). Названия дней недели — слой
  * рендеринга по локали (`DateTimeFormatter`). Space — intent паузы, обработчик
  * клавиатуры единый на экран.
+ *
+ * Месячное сообщение — модальный оверлей поверх доски: заголовок (если канонический
+ * заголовок есть) и готовая строка начисления из [MonthMessage]; верстка не собирает
+ * игровые тексты и не форматирует сумму. Enter подтверждает текущее сообщение
+ * (`design add-month-events-ui` §«Границы»); новых экранов оверлей не создаёт.
  */
 @Composable
 fun PartyScreen(
     session: GameSession,
     paused: Boolean,
     onTogglePause: () -> Unit,
+    message: MonthMessage? = null,
+    onConfirmMessage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
@@ -62,8 +77,12 @@ fun PartyScreen(
                     .focusable()
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            Key.Spacebar -> {
+                        when {
+                            message != null && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                                onConfirmMessage()
+                                true
+                            }
+                            event.key == Key.Spacebar -> {
                                 onTogglePause()
                                 true
                             }
@@ -85,10 +104,56 @@ fun PartyScreen(
                         EconomyBlock(world = session.world, notability = session.player.notability)
                     }
                 }
+                if (message != null) {
+                    MonthMessageOverlay(message = message, onConfirm = onConfirmMessage)
+                }
             }
         }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+/**
+ * Модальный оверлей месячного начисления поверх доски.
+ *
+ * Строки берутся из [MonthMessage] как есть: заголовок показывается только при
+ * наличии канонического заголовка, строка начисления — всегда. Модальность — слой
+ * поверх доски, не новый экран; подтверждение дублируется кликом по оверлею.
+ */
+@Composable
+private fun MonthMessageOverlay(message: MonthMessage, onConfirm: () -> Unit) {
+    val title = message.title
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
+            .clickable(onClick = onConfirm)
+            .testTag(MONTH_MESSAGE_OVERLAY_TAG),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.padding(24.dp),
+            shape = MaterialTheme.shapes.medium,
+            tonalElevation = 6.dp,
+            shadowElevation = 6.dp,
+        ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    text = message.line,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+    }
 }
 
 /** Шапка: дата партии и день недели; смена дня обновляет оба — чтение полей снапшота. */

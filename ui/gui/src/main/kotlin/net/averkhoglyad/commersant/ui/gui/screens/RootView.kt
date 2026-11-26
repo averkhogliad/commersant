@@ -34,6 +34,8 @@ fun RootView(root: RootComponent, modifier: Modifier = Modifier) {
             session = child.component.state.collectAsState().value,
             paused = child.component.paused.collectAsState().value,
             onTogglePause = child.component::togglePause,
+            message = child.component.monthMessage.collectAsState().value,
+            onConfirmMessage = child.component::confirmCurrentMessage,
             modifier = modifier,
         )
     }

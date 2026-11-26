@@ -1,0 +1,418 @@
+package net.averkhoglyad.commersant.ui.shared.startup
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import net.averkhoglyad.commersant.core.application.startup.StartGameConfig
+import net.averkhoglyad.commersant.core.application.startup.startNewGame
+import net.averkhoglyad.commersant.core.application.time.GameEngine
+import net.averkhoglyad.commersant.core.application.time.GameTicker
+import net.averkhoglyad.commersant.core.domain.content.MonthMessages
+import net.averkhoglyad.commersant.core.domain.event.BankUpdate
+import net.averkhoglyad.commersant.core.domain.event.GameEvent
+import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
+import net.averkhoglyad.commersant.core.domain.event.MonthClosed
+import net.averkhoglyad.commersant.core.domain.event.TaxCharge
+import net.averkhoglyad.commersant.core.domain.event.TaxKind
+import net.averkhoglyad.commersant.core.domain.event.YearClosed
+import net.averkhoglyad.commersant.core.domain.session.PlayerName
+import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.time.YearMonth
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/** Подставной тикер: фиксирует intents паузы, их порядок и факт паузы для индикации. */
+private class PartyTestTicker : GameTicker {
+    override val deltas: Flow<Long> = emptyFlow()
+
+    private val mutablePaused = MutableStateFlow(false)
+    override val paused: StateFlow<Boolean> = mutablePaused
+
+    /** Журнал intents в порядке вызова. */
+    val calls: MutableList<TickerCall> = mutableListOf()
+
+    /** Наблюдатель момента pause: проверка порядка «pause → сообщение». */
+    var onPause: () -> Unit = {}
+
+    /** Наблюдатель момента resume: проверка порядка «последнее сообщение → resume». */
+    var onResume: () -> Unit = {}
+
+    override fun pause() {
+        calls += TickerCall.PAUSE
+        mutablePaused.value = true
+        onPause()
+    }
+
+    override fun resume() {
+        calls += TickerCall.RESUME
+        mutablePaused.value = false
+        onResume()
+    }
+}
+
+private enum class TickerCall { PAUSE, RESUME }
+
+class PartyComponentTest {
+
+    @Test
+    fun `starts without a message and keeps the snapshot`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+        val snapshot = component.state.value
+
+        assertNull(component.monthMessage.value)
+        assertSame(snapshot, component.state.value)
+    }
+
+    @Test
+    fun `receives month closed right after construction`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("10.00")),
+            component.monthMessage.value?.line,
+        )
+    }
+
+    @Test
+    fun `shows charges in payload order and clears after the last`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(
+            monthClosed(
+                TaxKind.LAND to "100.00",
+                TaxKind.INCOME to "200.00",
+                TaxKind.HOUSE to "300.00",
+            ),
+        )
+
+        assertEquals(MonthMessages.LAND_TITLE, component.monthMessage.value?.title)
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("100.00")),
+            component.monthMessage.value?.line,
+        )
+
+        component.confirmCurrentMessage()
+
+        assertNull(component.monthMessage.value?.title)
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("200.00")),
+            component.monthMessage.value?.line,
+        )
+
+        component.confirmCurrentMessage()
+
+        assertEquals(MonthMessages.HOUSE_TITLE, component.monthMessage.value?.title)
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("300.00")),
+            component.monthMessage.value?.line,
+        )
+
+        component.confirmCurrentMessage()
+
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `house charge uses the canonical title and an integer amount`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "200.00"))
+
+        assertEquals("Счет за дом", component.monthMessage.value?.title)
+        assertTrue(component.monthMessage.value?.line.orEmpty().contains("200"))
+    }
+
+    @Test
+    fun `income charge has no title and a non-empty line`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(monthClosed(TaxKind.INCOME to "200.00"))
+
+        assertNull(component.monthMessage.value?.title)
+        assertTrue(component.monthMessage.value?.line.orEmpty().isNotBlank())
+    }
+
+    @Test
+    fun `empty charges show nothing`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(monthClosed())
+
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `year closed does not create messages`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `second month is appended behind the open one`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("10.00")),
+            component.monthMessage.value?.line,
+        )
+
+        component.confirmCurrentMessage()
+
+        assertEquals(MonthMessages.HOUSE_TITLE, component.monthMessage.value?.title)
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("20.00")),
+            component.monthMessage.value?.line,
+        )
+
+        component.confirmCurrentMessage()
+
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `confirm without an open message is a no-op`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        component.confirmCurrentMessage()
+
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `event handling does not change the party snapshot`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+        val snapshot = component.state.value
+
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "200.00"))
+        component.confirmCurrentMessage()
+
+        assertSame(snapshot, component.state.value)
+    }
+
+    @Test
+    fun `cancelled party scope stops event handling`() {
+        val events = eventFlow()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val component = createComponent(events, scope = scope)
+
+        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+        assertEquals(
+            MonthMessages.chargeLine(BigDecimal("10.00")),
+            component.monthMessage.value?.line,
+        )
+
+        scope.cancel()
+        component.confirmCurrentMessage()
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+
+        assertNull(component.monthMessage.value)
+    }
+
+    @Test
+    fun `three charges pause once before the first message and resume once after the last`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        lateinit var component: PartyComponent
+        val messagesAtPause = mutableListOf<MonthMessage?>()
+        val messagesAtResume = mutableListOf<MonthMessage?>()
+        ticker.onPause = { messagesAtPause += component.monthMessage.value }
+        ticker.onResume = { messagesAtResume += component.monthMessage.value }
+        component = createComponent(events, ticker)
+
+        events.emitEvent(
+            monthClosed(
+                TaxKind.INCOME to "10.00",
+                TaxKind.HOUSE to "20.00",
+                TaxKind.LAND to "30.00",
+            ),
+        )
+
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+        assertNull(messagesAtPause.single(), "pause() must precede the first message")
+
+        component.confirmCurrentMessage()
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "no pause or resume between messages")
+
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+        assertNull(messagesAtResume.single(), "resume() must follow the last message")
+    }
+
+    @Test
+    fun `party stays paused while any message is open`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00", TaxKind.HOUSE to "20.00"))
+        assertTrue(component.paused.value)
+
+        component.confirmCurrentMessage()
+        assertTrue(component.paused.value)
+
+        component.confirmCurrentMessage()
+        assertFalse(component.paused.value)
+    }
+
+    @Test
+    fun `empty charges neither pause nor resume`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        events.emitEvent(monthClosed())
+
+        assertNull(component.monthMessage.value)
+        assertEquals(emptyList(), ticker.calls)
+        assertFalse(component.paused.value)
+    }
+
+    @Test
+    fun `manual pause set before messages survives until the last message`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        ticker.pause()
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+
+        assertTrue(component.paused.value)
+
+        component.confirmCurrentMessage()
+
+        assertTrue(ticker.calls.none { it == TickerCall.RESUME }, "resume() must not cancel manual pause")
+        assertTrue(component.paused.value)
+    }
+
+    @Test
+    fun `toggle pause during a message only flips the intent`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+        component.togglePause()
+
+        assertTrue(component.paused.value, "ticker stays paused while a message is open")
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+
+        component.confirmCurrentMessage()
+
+        assertTrue(ticker.calls.none { it == TickerCall.RESUME }, "manual intent keeps the pause")
+        assertTrue(component.paused.value)
+
+        component.togglePause()
+
+        assertFalse(component.paused.value, "outside messages toggle works as before")
+    }
+
+    @Test
+    fun `toggle pause outside messages controls the ticker`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        component.togglePause()
+        assertTrue(component.paused.value)
+
+        component.togglePause()
+        assertFalse(component.paused.value)
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+    }
+
+    @Test
+    fun `lost event leaves no pause and the next month works`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        assertNull(component.monthMessage.value)
+        assertEquals(emptyList(), ticker.calls)
+        assertFalse(component.paused.value)
+
+        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+        assertFalse(component.paused.value)
+    }
+
+    private fun createComponent(
+        events: Flow<GameEvent>,
+        ticker: PartyTestTicker = PartyTestTicker(),
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+    ): PartyComponent =
+        PartyComponent(
+            engine = createEngine(),
+            ticker = ticker,
+            scope = scope,
+            events = events,
+        )
+
+    private fun createEngine(): GameEngine =
+        GameEngine(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            session = startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42)),
+            random = SeededRandomSource(seed = 42),
+            ticker = PartyTestTicker(),
+        )
+
+    private fun eventFlow(): MutableSharedFlow<GameEvent> =
+        MutableSharedFlow(extraBufferCapacity = EVENTS_BUFFER_CAPACITY)
+
+    private fun MutableSharedFlow<GameEvent>.emitEvent(event: GameEvent) {
+        check(tryEmit(event)) { "event buffer overflow" }
+    }
+
+    private fun monthClosed(vararg charges: Pair<TaxKind, String>): MonthClosed =
+        MonthClosed(
+            closedMonth = YearMonth.of(1999, 1),
+            taxes = charges.map { (kind, amount) ->
+                TaxCharge(kind = kind, amount = BigDecimal(amount))
+            },
+            bankUpdate = BankUpdate(
+                deposits = MoneyDelta(previous = ZERO, current = ZERO),
+                loans = MoneyDelta(previous = ZERO, current = ZERO),
+            ),
+            priceUpdates = emptyList(),
+        )
+
+    private companion object {
+        /** Размер буфера фиктивного потока: тесты подают не больше десятка событий. */
+        const val EVENTS_BUFFER_CAPACITY = 16
+
+        val ZERO: BigDecimal = BigDecimal("0.00")
+    }
+}

@@ -7,7 +7,9 @@ import com.arkivanov.decompose.router.stack.childStack
 import com.arkivanov.decompose.value.Value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import net.averkhoglyad.commersant.core.application.startup.StartGameConfig
 import net.averkhoglyad.commersant.core.application.startup.startNewGame
 import net.averkhoglyad.commersant.core.application.time.GameEngine
@@ -32,7 +34,9 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
  * ([tickerFactory]) и движок. Между получением движком сессии и активным потоком
  * состояния нет дополнительного ввода игрока.
  *
- * [PartyComponent] поток событий движка не получает: UI-потребление не входит в срез.
+ * Партия получает поток событий движка: для неё создаётся отдельный scope (дочерний к
+ * [engineScope]), в котором [PartyComponent] подписывается на события; scope отменяется,
+ * когда партия покидает стек.
  *
  * Источник: design `add-game-startup` §«FSM запуска».
  */
@@ -50,6 +54,7 @@ class RootComponent(
 
     private var partyEngine: GameEngine? = null
     private var partyTicker: GameTicker? = null
+    private var partyScope: CoroutineScope? = null
 
     private val stack: Value<ChildStack<RootConfiguration, RootChild>> =
         componentContext.childStack(
@@ -94,10 +99,13 @@ class RootComponent(
 
     /**
      * Очистка ресурсов партии: если стек больше не содержит состояние партии,
-     * движок и тикер удерживать не следует (review `add-gui-layout`, minor 4).
+     * движок и тикер удерживать не следует (review `add-gui-layout`, minor 4), а scope
+     * партии отменяется — подписка [PartyComponent] на события прекращается вместе с партией.
      */
     private fun cleanupExitedParty(newStack: List<RootConfiguration>, oldStack: List<RootConfiguration>) {
         if (newStack.none { it == RootConfiguration.Party }) {
+            partyScope?.cancel()
+            partyScope = null
             partyEngine = null
             partyTicker = null
         }
@@ -105,8 +113,9 @@ class RootComponent(
 
     /**
      * Подтверждение имени: непустое имя длиной до [PlayerName.MAX_LENGTH] запускает
-     * операцию старта, точка сборки создаёт один источник случайности, тикер и движок
-     * над готовой сессией и переводит стек в состояние партии.
+     * операцию старта, точка сборки создаёт один источник случайности, тикер, движок
+     * над готовой сессией и scope партии для подписки на события движка, затем переводит
+     * стек в состояние партии.
      */
     fun confirmName(name: String) {
         if (!PlayerName.isValid(name)) {
@@ -118,6 +127,9 @@ class RootComponent(
         val ticker = tickerFactory(engineScope)
         partyEngine = GameEngine(scope = engineScope, session = session, random = random, ticker = ticker)
         partyTicker = ticker
+        partyScope = CoroutineScope(
+            engineScope.coroutineContext + SupervisorJob(engineScope.coroutineContext[Job]),
+        )
 
         navigation.navigate(
             transformer = { stack -> stack + RootConfiguration.Party },
@@ -138,6 +150,8 @@ class RootComponent(
                         ?: error("party engine must be created before Party configuration"),
                     ticker = partyTicker
                         ?: error("party ticker must be created before Party configuration"),
+                    scope = partyScope
+                        ?: error("party scope must be created before Party configuration"),
                 ),
             )
         }
