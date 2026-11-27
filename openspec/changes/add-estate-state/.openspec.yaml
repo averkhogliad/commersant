@@ -1,0 +1,5 @@
+schema: agentic
+created: 2026-11-27
+goal: "Хранение и передача состояния имущества партии (авто, дом, нефть, земля)
+  на уровне движка: модель Estate в GameSession, StateFlow Estate, раздел
+  состояния имущества в payload MonthClosed"
