@@ -8,10 +8,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import net.averkhoglyad.commersant.core.application.bank.BankOperations
 import net.averkhoglyad.commersant.core.application.loop.TickAccumulator
 import net.averkhoglyad.commersant.core.application.month.MonthClose
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
+import net.averkhoglyad.commersant.core.domain.session.BankOperation
+import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.time.GameCalendar
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -38,8 +41,9 @@ import net.averkhoglyad.commersant.core.ports.random.RandomSource
  * [random] — единый источник случайности партии: движок его не создаёт и не
  * переинициализирует, поэтому месячные розыгрыши продолжают последовательность старта.
  *
- * Интенты: [advance] (подача дельты; тесты и программные пути) и [setDayDuration]
- * (смена скорости без перезапуска партии и без сброса накопленного времени).
+ * Интенты: [advance] (подача дельты; тесты и программные пути), [setDayDuration]
+ * (смена скорости без перезапуска партии и без сброса накопленного времени) и [bank]
+ * (банковская операция игрока поверх чистой [BankOperations.apply], без событий).
  */
 class GameEngine(
     scope: CoroutineScope,
@@ -126,5 +130,26 @@ class GameEngine(
         require(dayDurationMillis > 0) { "dayDurationMillis must be > 0, was $dayDurationMillis" }
 
         accumulator = TickAccumulator(dayDurationMillis, initialRemainderMillis = accumulator.remainderMillis)
+    }
+
+    /**
+     * Intent банковской операции игрока (вклад или заём) поверх чистой
+     * [BankOperations.apply] (`openspec/changes/add-bank-mechanics/design.md`,
+     * §«Интеграция операций с движком»).
+     *
+     * При [BankOperationResult.Accepted] снимок [state] обновляется применённой операцией
+     * одним блоком с внутренним [current]; при [BankOperationResult.Rejected] состояние и
+     * поток событий не трогаются. Банковские интенты события не публикуют: единственный
+     * источник истины — [state]. Взаимная синхронизация с [advance] и [setDayDuration] —
+     * тем же монитором экземпляра.
+     */
+    @Synchronized
+    fun bank(operation: BankOperation): BankOperationResult {
+        val outcome = BankOperations.apply(operation, current)
+        if (outcome.result is BankOperationResult.Accepted) {
+            current = outcome.session
+            mutableState.value = current
+        }
+        return outcome.result
     }
 }
