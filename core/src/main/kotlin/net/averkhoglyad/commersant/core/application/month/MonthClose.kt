@@ -15,26 +15,40 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Заглушечный месячный расчёт на границе месяца (требования R-M5, R-M5b, R-M5c, R-M6, R-M7).
+ * Месячный расчёт на границе месяца (требования R-M5, R-M5b, R-M5c, R-M6, R-M7).
  *
  * Расчёт чистый по отношению к снимку: входной [GameSession] не мутируется, результат —
  * [MonthCloseResult] с новым снимком и событием [MonthClosed]. Все эффекты месяца
  * применяются к снимку до публикации события, поэтому снимок остаётся источником истины.
  *
- * Что делает заглушка на каждом закрытии месяца:
+ * Что делает расчёт на каждом закрытии месяца:
  * - начисляет налог, счёт за дом и счёт за землю одним розыгрышем каждый в диапазоне
  *   `0.01..1000.00` и списывает их с баланса (отрицательный баланс допустим);
- * - начисляет проценты по вкладам и кредитам по текущим ставкам ядра `creditInterest` и
- *   `debtInterest`; ставки и месячные массивы вкладов/кредитов не пересчитываются;
- * - меняет цены земли и нефти на `-5%..+5%` и записывает новые цены в истории цен за
- *   наступивший месяц.
+ * - фаза A (change `add-month-recalc`): пересчитывает сезонную стоимость отопления
+ *   `heatingOilCost := globalOilPrice × (1 + R) / K` (коэффициент `K` выбирается по
+ *   закрывшемуся месяцу), а также доли налогов на дом (месяц кратен трём) и на землю
+ *   (месяц кратен четырём);
+ * - начисляет проценты по вкладам и кредитам по текущим (до пересчёта) ставкам ядра
+ *   `creditInterest` и `debtInterest`;
+ * - блок 5 (change `add-month-recalc`): пересчитывает обе ставки по персональной
+ *   заметности игрока `Player.notability`; затем блок 6a ограничивает долговую ставку
+ *   диапазоном `[30..39]` при превышении порога `40`; месячные массивы вкладов/кредитов
+ *   не пересчитываются;
+ * - блок 6c (change `add-month-recalc`): всегда потребляет один `RandomReal`; при
+ *   `R < 0.75` пересчитывает обе цены формулами `UpdatePrices` §10 (земля и нефть одним
+ *   вызовом, сброс за границами `[22.0..500.0]` и `[140.0..180.0]`), при `R ≥ 0.75`
+ *   оставляет цены нетронутыми и публикует пустой `priceUpdates`;
+ * - блок 7: записывает цены наступившего месяца в истории цен текущими значениями
+ *   каждый месяц, независимо от результата блока 6c.
  *
- * Не применяет вероятности, пороги и формулы §9 оригинала (включая `R < 0.75`), не
- * подчиняет счета периодичности оригинала (дом — каждый третий месяц, земля — каждый
- * четвёртый), не трогает отопление, таблицы стоимостей активов и банковские операции.
+ * Не подчиняет счета периодичности оригинала (дом — каждый третий месяц, земля — каждый
+ * четвёртый), не трогает запас нефти игрока, таблицы стоимостей активов и банковские
+ * операции.
  *
  * Источник: `openspec/changes/add-month-events/specs/game/month/spec.md`;
- * design `add-month-events` §«Заглушечный месячный расчёт».
+ * change `add-month-recalc` (фаза A, блоки 5, 6a, 6c, 7), design §«Календарные номера
+ * месяца», §«Порядок фаз и розыгрышей месяца», §«Payload и история при не-обновлении цен»;
+ * RE: `reverse/STATE_7.48.md` §10 (EndOfMonth, `UpdatePrices`).
  */
 object MonthClose {
 
@@ -44,24 +58,89 @@ object MonthClose {
     /** Верхняя граница розыгрыша начисления (исключающая) в копейках: `1000.00`. */
     const val CHARGE_UNTIL_CENTS: Int = 100_001
 
-    /** Минимальное изменение цены за месяц в базисных пунктах: `-5%`. */
-    const val PRICE_CHANGE_MIN_BPS: Int = -500
+    /** Верхняя граница розыгрыша доли налога на дом (исключающая): `nextInt(0, 15)`. */
+    private const val HOUSE_TAX_SHARE_UNTIL: Int = 15
 
-    /** Верхняя граница изменения цены (исключающая) в базисных пунктах: `+5%`. */
-    const val PRICE_CHANGE_UNTIL_BPS: Int = 501
+    /** Прибавка к розыгрышу доли налога на дом: `+ 7`. */
+    private const val HOUSE_TAX_SHARE_MIN: Long = 7L
+
+    /** Верхняя граница розыгрыша доли налога на землю (исключающая): `nextInt(0, 7)`. */
+    private const val LAND_TAX_SHARE_UNTIL: Int = 7
+
+    /** Прибавка к розыгрышу доли налога на землю: `+ 1`. */
+    private const val LAND_TAX_SHARE_MIN: Long = 1L
+
+    /** Прибавка к формуле ставок блока 5: `+ 3`. */
+    private const val BANK_RATE_MIN: Int = 3
+
+    /** Порог clamp-а долговой ставки (включительно): `debtInterest > 40`. */
+    private const val DEBT_RATE_CLAMP_THRESHOLD: Int = 40
+
+    /** Верхняя граница розыгрыша замены долговой ставки (исключающая): `nextInt(0, 10)`. */
+    private const val DEBT_RATE_CLAMP_UNTIL: Int = 10
+
+    /** Прибавка к розыгрышу замены долговой ставки: `+ 30`. */
+    private const val DEBT_RATE_CLAMP_MIN: Int = 30
+
+    /** Порог планового пересчёта цен (блок 6c): при `R < 0.75` цены пересчитываются. */
+    private const val PRICE_RECALC_THRESHOLD: Double = 0.75
+
+    /** Верхняя граница розыгрыша прибавки цены земли (исключающая): `nextInt(1, 201)`. */
+    private const val LAND_PRICE_GAIN_UNTIL: Int = 201
+
+    /** База размерности вычитаемого цены земли: `Random(month × 20)`. */
+    private const val LAND_PRICE_LOSS_MONTH_FACTOR: Int = 20
+
+    /** Верхняя граница розыгрыша сброса цены земли (исключающая): `nextInt(0, 200)`. */
+    private const val LAND_PRICE_RESET_UNTIL: Int = 200
+
+    /** Прибавка к розыгрышу сброса цены земли: `+ 200`. */
+    private const val LAND_PRICE_RESET_MIN: Int = 200
+
+    /** Нижняя граница цены земли; при выходе за неё цена сбрасывается. */
+    private val LAND_PRICE_MIN: BigDecimal = BigDecimal.valueOf(22L)
+
+    /** Верхняя граница цены земли; при выходе за неё цена сбрасывается. */
+    private val LAND_PRICE_MAX: BigDecimal = BigDecimal.valueOf(500L)
+
+    /** База размерности прибавки цены нефти: `Random(month × 2)`. */
+    private const val OIL_PRICE_GAIN_MONTH_FACTOR: Int = 2
+
+    /** Верхняя граница розыгрыша вычитаемого цены нефти (исключающая): `nextInt(1, 21)`. */
+    private const val OIL_PRICE_LOSS_UNTIL: Int = 21
+
+    /** Верхняя граница розыгрыша сброса цены нефти (исключающая): `nextInt(0, 20)`. */
+    private const val OIL_PRICE_RESET_UNTIL: Int = 20
+
+    /** Прибавка к розыгрышу сброса цены нефти: `+ 20`. */
+    private const val OIL_PRICE_RESET_MIN: Int = 20
+
+    /** Нижняя граница мировой цены нефти; при выходе за неё цена сбрасывается. */
+    private val OIL_PRICE_MIN: BigDecimal = BigDecimal.valueOf(140L)
+
+    /** Верхняя граница мировой цены нефти; при выходе за неё цена сбрасывается. */
+    private val OIL_PRICE_MAX: BigDecimal = BigDecimal.valueOf(180L)
+
+    /** Делитель процентов доли: `7 / 100.0 = 0.07`. */
+    private const val PERCENT_DIVISOR: Double = 100.0
+
+    /** Масштаб коэффициента отопления до денежного округления. */
+    private const val HEATING_FACTOR_SCALE: Int = 10
 
     /** Масштаб процентов: ставка ядра — целое число процентов. */
     private val PERCENT: BigDecimal = BigDecimal.valueOf(100L)
 
-    /** Масштаб базисных пунктов: `500` базисных пунктов — это `5%`. */
-    private val BASIS_POINTS: BigDecimal = BigDecimal.valueOf(10_000L)
-
     /**
      * Применяет месячный расчёт к [session] на границе месяца.
      *
-     * @param previousDate последний день закрываемого месяца; из него берётся [MonthClosed.closedMonth]
+     * @param previousDate последний день закрываемого месяца; из него берутся
+     *   [MonthClosed.closedMonth] и номер закрывшегося месяца для фазы A
      * @param nextDate первый день наступившего месяца; его номер выбирает слот истории цен
-     * @param random единый источник случайности партии; за вызов расходуется ровно пять розыгрышей
+     *   и размерности планового пересчёта цен
+     * @param random единый источник случайности партии; фаза A расходует `nextDouble`
+     *   отопления и условные розыгрыши долей налогов после трёх начислений, блок 5 —
+     *   два `nextDouble` после начисления процентов, clamp 6a — условный `nextInt`,
+     *   блок 6c — один `nextDouble` порога и условные розыгрыши `UpdatePrices`
      */
     fun close(
         session: GameSession,
@@ -79,6 +158,11 @@ object MonthClose {
             TaxCharge(kind = TaxKind.LAND, amount = land),
         )
 
+        val closedMonth = YearMonth.from(previousDate)
+        val heatingOilCost = seasonalHeatingCost(session.world.globalOilPrice, closedMonth.monthValue, random)
+        val houseTaxMultiplier = recalculatedHouseTax(session.world.houseTaxMultiplier, closedMonth.monthValue, random)
+        val landTaxMultiplier = recalculatedLandTax(session.world.landTaxMultiplier, closedMonth.monthValue, random)
+
         val balance = MoneyMath.normalize(
             session.player.balance
                 .subtract(income)
@@ -91,10 +175,22 @@ object MonthClose {
         val loansPrevious = session.player.loansTotal
         val loansCurrent = accrue(loansPrevious, session.world.debtInterest)
 
-        val landPrice = updatePrice(session.world.landPrice, random)
-        val oilPrice = updatePrice(session.world.globalOilPrice, random)
+        val nextMonth = nextDate.monthValue
+        val r1 = random.nextDouble()
+        val r2 = random.nextDouble()
+        val bankRate = recalculatedBankRate(session.player.notability, nextMonth, r1, r2)
+        val creditInterest = bankRate
+        val debtInterest = clampedDebtRate(bankRate, random)
 
-        val monthIndex = nextDate.monthValue - 1
+        val priceRecalculation = if (random.nextDouble() < PRICE_RECALC_THRESHOLD) {
+            recalculatePrices(session.world.landPrice, session.world.globalOilPrice, nextMonth, random)
+        } else {
+            null
+        }
+        val landPrice = priceRecalculation?.landPrice ?: session.world.landPrice
+        val oilPrice = priceRecalculation?.oilPrice ?: session.world.globalOilPrice
+
+        val monthIndex = nextMonth - 1
         val landHistory = session.monthly.landHistory.toMutableList()
         landHistory[monthIndex] = landPrice
         val oilHistory = session.monthly.oilHistory.toMutableList()
@@ -104,6 +200,11 @@ object MonthClose {
             world = session.world.copy(
                 landPrice = landPrice,
                 globalOilPrice = oilPrice,
+                heatingOilCost = heatingOilCost,
+                houseTaxMultiplier = houseTaxMultiplier,
+                landTaxMultiplier = landTaxMultiplier,
+                creditInterest = creditInterest,
+                debtInterest = debtInterest,
             ),
             player = session.player.copy(
                 balance = balance,
@@ -117,16 +218,20 @@ object MonthClose {
         )
 
         val event = MonthClosed(
-            closedMonth = YearMonth.from(previousDate),
+            closedMonth = closedMonth,
             taxes = charges,
             bankUpdate = BankUpdate(
                 deposits = MoneyDelta(previous = depositsPrevious, current = depositsCurrent),
                 loans = MoneyDelta(previous = loansPrevious, current = loansCurrent),
             ),
-            priceUpdates = listOf(
-                PriceUpdate(asset = PriceAsset.LAND, previous = session.world.landPrice, current = landPrice),
-                PriceUpdate(asset = PriceAsset.OIL, previous = session.world.globalOilPrice, current = oilPrice),
-            ),
+            priceUpdates = if (priceRecalculation != null) {
+                listOf(
+                    PriceUpdate(asset = PriceAsset.LAND, previous = session.world.landPrice, current = landPrice),
+                    PriceUpdate(asset = PriceAsset.OIL, previous = session.world.globalOilPrice, current = oilPrice),
+                )
+            } else {
+                emptyList()
+            },
         )
 
         return MonthCloseResult(session = updatedSession, event = event)
@@ -136,19 +241,128 @@ object MonthClose {
     private fun charge(random: RandomSource): BigDecimal =
         MoneyMath.ofCents(random.nextInt(fromInclusive = CHARGE_MIN_CENTS, untilExclusive = CHARGE_UNTIL_CENTS))
 
+    /**
+     * Сезонная стоимость отопления: `globalOilPrice × (1 + R) / K`, денежное округление
+     * scale 2. [closedMonth] — номер закрывшегося месяца: `K = 2` для `{1, 2, 11, 12}`,
+     * `K = 3` для `{3, 10}`, иначе `K = 4`.
+     */
+    private fun seasonalHeatingCost(
+        globalOilPrice: BigDecimal,
+        closedMonth: Int,
+        random: RandomSource,
+    ): BigDecimal {
+        val seasonalFactor = BigDecimal.valueOf(1.0 + random.nextDouble())
+            .divide(BigDecimal.valueOf(heatingDivisor(closedMonth).toLong()), HEATING_FACTOR_SCALE, MoneyMath.ROUNDING)
+        return MoneyMath.multiplyBy(globalOilPrice, seasonalFactor)
+    }
+
+    /** Делитель сезонного коэффициента отопления по номеру закрывшегося месяца. */
+    private fun heatingDivisor(closedMonth: Int): Int = when (closedMonth) {
+        1, 2, 11, 12 -> 2
+        3, 10 -> 3
+        else -> 4
+    }
+
+    /**
+     * Доля налога на дом: при месяце, кратном трём, — `(nextInt(0, 15) + 7) / 100.0`,
+     * иначе прежнее значение без розыгрыша.
+     */
+    private fun recalculatedHouseTax(
+        current: Double,
+        closedMonth: Int,
+        random: RandomSource,
+    ): Double = if (closedMonth % 3 == 0) {
+        (random.nextInt(fromInclusive = 0, untilExclusive = HOUSE_TAX_SHARE_UNTIL) + HOUSE_TAX_SHARE_MIN) / PERCENT_DIVISOR
+    } else {
+        current
+    }
+
+    /**
+     * Доля налога на землю: при месяце, кратном четырём, — `(nextInt(0, 7) + 1) / 100.0`,
+     * иначе прежнее значение без розыгрыша.
+     */
+    private fun recalculatedLandTax(
+        current: Double,
+        closedMonth: Int,
+        random: RandomSource,
+    ): Double = if (closedMonth % 4 == 0) {
+        (random.nextInt(fromInclusive = 0, untilExclusive = LAND_TAX_SHARE_UNTIL) + LAND_TAX_SHARE_MIN) / PERCENT_DIVISOR
+    } else {
+        current
+    }
+
+    /**
+     * Ставка блока 5: `trunc(notability × (1/10 + R2/8.0 + R1/(nextMonth + 2))) + 3`,
+     * где `trunc` — усечение вниз положительного результата (`toInt`), `nextMonth` —
+     * номер наступившего месяца. Формула назначается обеим ставкам; долговая затем
+     * проходит clamp блока 6a.
+     */
+    internal fun recalculatedBankRate(
+        notability: Double,
+        nextMonth: Int,
+        r1: Double,
+        r2: Double,
+    ): Int = (notability * (1.0 / 10.0 + r2 / 8.0 + r1 / (nextMonth + 2))).toInt() + BANK_RATE_MIN
+
+    /**
+     * Clamp блока 6a: если ставка больше `40` (то есть `41` и выше), долговая ставка
+     * заменяется на `nextInt(0, 10) + 30` из диапазона `[30..39]`, иначе остаётся прежней.
+     * Кредитная ставка clamp-ом не меняется.
+     */
+    private fun clampedDebtRate(rate: Int, random: RandomSource): Int =
+        if (rate > DEBT_RATE_CLAMP_THRESHOLD) {
+            random.nextInt(fromInclusive = 0, untilExclusive = DEBT_RATE_CLAMP_UNTIL) + DEBT_RATE_CLAMP_MIN
+        } else {
+            rate
+        }
+
     /** Проценты по сумме: `amount + round(amount × percent / 100)`, `HALF_UP`, scale 2. */
     private fun accrue(amount: BigDecimal, percent: Int): BigDecimal {
         val accrued = MoneyMath.multiplyBy(amount, BigDecimal.valueOf(percent.toLong()).divide(PERCENT))
         return MoneyMath.normalize(amount.add(accrued))
     }
 
-    /** Новая цена: `old × (1 + bps / 10000)`, `HALF_UP` до scale 2, не ниже `0.01`. */
-    private fun updatePrice(price: BigDecimal, random: RandomSource): BigDecimal {
-        val basisPoints = random.nextInt(
-            fromInclusive = PRICE_CHANGE_MIN_BPS,
-            untilExclusive = PRICE_CHANGE_UNTIL_BPS,
-        )
-        val factor = BigDecimal.ONE.add(BigDecimal.valueOf(basisPoints.toLong()).divide(BASIS_POINTS))
-        return MoneyMath.min(MoneyMath.normalize(price.multiply(factor)))
+    /**
+     * Плановый пересчёт цен (`UpdatePrices` §10, блок 6c) одним вызовом.
+     *
+     * Земля: `landPrice += nextInt(1, 201) − nextInt(1, month×20 + 1)`; при выходе за
+     * `[22.0..500.0]` цена заменяется на `nextInt(0, 200) + 200` из `[200..399]`.
+     * Нефть: `globalOilPrice += nextInt(1, month×2 + 1) − nextInt(1, 21)`; при выходе за
+     * `[140.0..180.0]` цена заменяется на `nextInt(0, 20) + 20` из `[20..39]`.
+     * [month] — номер наступившего месяца. Границы условий сброса включительно: цена,
+     * равная границе, сбросом не заменяется. Розыгрыш сброса потребляется только при
+     * выходе за границы; порядок «сначала земля, затем нефть».
+     */
+    private fun recalculatePrices(
+        landPrice: BigDecimal,
+        oilPrice: BigDecimal,
+        month: Int,
+        random: RandomSource,
+    ): PriceRecalculation {
+        val landDelta = random.nextInt(fromInclusive = 1, untilExclusive = LAND_PRICE_GAIN_UNTIL) -
+            random.nextInt(fromInclusive = 1, untilExclusive = month * LAND_PRICE_LOSS_MONTH_FACTOR + 1)
+        val recalculatedLand = MoneyMath.normalize(landPrice.add(BigDecimal.valueOf(landDelta.toLong())))
+        val newLandPrice = if (recalculatedLand < LAND_PRICE_MIN || recalculatedLand > LAND_PRICE_MAX) {
+            MoneyMath.of(random.nextInt(fromInclusive = 0, untilExclusive = LAND_PRICE_RESET_UNTIL) + LAND_PRICE_RESET_MIN)
+        } else {
+            recalculatedLand
+        }
+
+        val oilDelta = random.nextInt(fromInclusive = 1, untilExclusive = month * OIL_PRICE_GAIN_MONTH_FACTOR + 1) -
+            random.nextInt(fromInclusive = 1, untilExclusive = OIL_PRICE_LOSS_UNTIL)
+        val recalculatedOil = MoneyMath.normalize(oilPrice.add(BigDecimal.valueOf(oilDelta.toLong())))
+        val newOilPrice = if (recalculatedOil < OIL_PRICE_MIN || recalculatedOil > OIL_PRICE_MAX) {
+            MoneyMath.of(random.nextInt(fromInclusive = 0, untilExclusive = OIL_PRICE_RESET_UNTIL) + OIL_PRICE_RESET_MIN)
+        } else {
+            recalculatedOil
+        }
+
+        return PriceRecalculation(landPrice = newLandPrice, oilPrice = newOilPrice)
     }
+
+    /** Результат планового пересчёта цен: новые цена земли и мировая цена нефти. */
+    private data class PriceRecalculation(
+        val landPrice: BigDecimal,
+        val oilPrice: BigDecimal,
+    )
 }

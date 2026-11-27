@@ -14,8 +14,6 @@ import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
-import net.averkhoglyad.commersant.core.domain.event.PriceAsset
-import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
 import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
@@ -40,21 +38,32 @@ import kotlin.test.assertEquals
  * Файл отдельный от `GameEngineTest.kt`: здесь доказывается поведение события в потоке
  * (at-most-once, отсутствие replay, неизменность снапшота при потреблении) и отсутствие
  * годовых эффектов/полей оригинала. Собственный счётный стаб [CountingRandomSource]
- * фиксирует, что годовой переход не добавляет розыгрышей сверх пяти месячных.
+ * фиксирует, что годовой переход не добавляет розыгрышей сверх месячных.
  */
 private class CountingRandomSource(vararg values: Int) : RandomSource {
 
-    private val queue = ArrayDeque(values.toList())
+    private val intQueue = ArrayDeque(values.toList())
+    private val doubleQueue = ArrayDeque<Double>()
 
-    /** Диапазоны всех запрошенных розыгрышей в порядке вызова. */
+    /** Диапазоны всех запрошенных `nextInt` в порядке вызова. */
     val requestedBounds = mutableListOf<IntRange>()
 
-    /** Число розыгрышей, запрошенных у источника. */
+    /** Число целых розыгрышей, запрошенных у источника. */
     val drawCount: Int get() = requestedBounds.size
+
+    /** Число дробных розыгрышей, запрошенных у источника. */
+    val doubleCount: Int get() = doublesRequested
+
+    private var doublesRequested: Int = 0
+
+    /** Добавляет скриптованные значения `nextDouble` (сезонное отопление фазы A). */
+    fun withDoubles(vararg values: Double): CountingRandomSource = apply {
+        doubleQueue.addAll(values.toList())
+    }
 
     override fun nextInt(fromInclusive: Int, untilExclusive: Int): Int {
         requestedBounds += fromInclusive until untilExclusive
-        val value = queue.removeFirstOrNull()
+        val value = intQueue.removeFirstOrNull()
             ?: error("unexpected nextInt($fromInclusive, $untilExclusive): no scripted values left")
         check(value in fromInclusive until untilExclusive) {
             "scripted value $value is out of requested range [$fromInclusive, $untilExclusive)"
@@ -62,10 +71,14 @@ private class CountingRandomSource(vararg values: Int) : RandomSource {
         return value
     }
 
-    override fun nextDouble(): Double = error("year transition must not draw doubles")
+    override fun nextDouble(): Double {
+        doublesRequested += 1
+        return doubleQueue.removeFirstOrNull()
+            ?: error("unexpected nextDouble(): no scripted values left")
+    }
 
     /** Число неиспользованных розыгрышей; ненулевое значение означает лишний вызов. */
-    val remaining: Int get() = queue.size
+    val remaining: Int get() = intQueue.size + doubleQueue.size
 }
 
 /** Подставной тикер: в тестах дельты подаются прямыми вызовами [GameEngine.advance]. */
@@ -127,8 +140,8 @@ private fun moneySession(
  *
  * Арифметика эталона: баланс уменьшен на сумму начислений (передаётся через [balance]),
  * вклады выросли на 10 % (1000.00 → 1100.00), кредиты — на 20 % (500.00 → 600.00),
- * цены земли и нефти заменены новыми значениями и записаны в слот наступившего месяца
- * (`date.monthValue - 1`).
+ * порог блока 6c не пройден — цены земли и нефти не изменены и записаны текущими
+ * значениями в слот наступившего месяца (`date.monthValue - 1`).
  */
 private fun expectedAfterDecemberClose(
     date: LocalDate,
@@ -137,6 +150,7 @@ private fun expectedAfterDecemberClose(
     oilPrice: String,
     depositsTotal: String = "1100.00",
     loansTotal: String = "600.00",
+    heatingOilCost: String = "22.50",
 ): GameSession {
     val base = moneySession(date = date)
     val monthIndex = date.monthValue - 1
@@ -144,6 +158,10 @@ private fun expectedAfterDecemberClose(
         world = base.world.copy(
             landPrice = BigDecimal(landPrice),
             globalOilPrice = BigDecimal(oilPrice),
+            heatingOilCost = BigDecimal(heatingOilCost),
+            // Блок 5: 8000 × (0.1 + 0 + 0.5/3) → 2136; clamp 6a заменяет долговую на 30.
+            creditInterest = 2136,
+            debtInterest = 30,
         ),
         player = base.player.copy(
             balance = BigDecimal(balance),
@@ -173,10 +191,7 @@ private fun expectedDecemberMonthClosed(): MonthClosed = MonthClosed(
         deposits = MoneyDelta(previous = BigDecimal("1000.00"), current = BigDecimal("1100.00")),
         loans = MoneyDelta(previous = BigDecimal("500.00"), current = BigDecimal("600.00")),
     ),
-    priceUpdates = listOf(
-        PriceUpdate(asset = PriceAsset.LAND, previous = BigDecimal("250.00"), current = BigDecimal("262.50")),
-        PriceUpdate(asset = PriceAsset.OIL, previous = BigDecimal("30.00"), current = BigDecimal("31.50")),
-    ),
+    priceUpdates = emptyList(),
 )
 
 private fun TestScope.collectEvents(engine: GameEngine): MutableList<GameEvent> {
@@ -229,7 +244,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 500, 500),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
         )
 
         engine.advance(DAY_MILLIS)
@@ -237,14 +252,14 @@ class YearClosedEngineTest {
 
         assertEquals(JAN_1_2000, engine.state.value.date)
         assertEquals(BigDecimal("650.00"), engine.state.value.player.balance)
-        assertEquals(BigDecimal("262.50"), engine.state.value.world.landPrice)
-        assertEquals(BigDecimal("31.50"), engine.state.value.world.globalOilPrice)
+        assertEquals(BigDecimal("250.00"), engine.state.value.world.landPrice)
+        assertEquals(BigDecimal("30.00"), engine.state.value.world.globalOilPrice)
         assertEquals(
             expectedAfterDecemberClose(
                 date = JAN_1_2000,
                 balance = "650.00",
-                landPrice = "262.50",
-                oilPrice = "31.50",
+                landPrice = "250.00",
+                oilPrice = "30.00",
             ),
             engine.state.value,
         )
@@ -255,7 +270,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 500, 500),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
         )
 
         engine.advance(DAY_MILLIS) // декабрь закрыт без подписчика
@@ -275,7 +290,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             session,
-            CountingRandomSource(10_000, 20_000, 5_000, 500, 500),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
         )
 
         // Коллекторы на UnconfinedTestDispatcher возобновляются синхронно внутри tryEmit:
@@ -303,8 +318,8 @@ class YearClosedEngineTest {
         val expected = expectedAfterDecemberClose(
             date = JAN_1_2000,
             balance = "650.00",
-            landPrice = "262.50",
-            oilPrice = "31.50",
+            landPrice = "250.00",
+            oilPrice = "30.00",
         )
         val observed = snapshotAtYearClosed ?: error("year closed was not received")
         assertEquals(expected, observed)
@@ -325,7 +340,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 500, 500),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
         )
 
         engine.advance(DAY_MILLIS)
@@ -333,13 +348,13 @@ class YearClosedEngineTest {
 
         // Снапшот целиком сверяется с эталоном из входов и арифметики MonthClose:
         // 1000.00 − (100.00 + 200.00 + 50.00) = 650.00; вклады +10 %, кредиты +20 %;
-        // земля 250.00 × 1.05 = 262.50; нефть 30.00 × 1.05 = 31.50; история — слот января.
+        // порог блока 6c не пройден — цены 250.00 и 30.00 нетронуты; история — слот января.
         assertEquals(
             expectedAfterDecemberClose(
                 date = JAN_1_2000,
                 balance = "650.00",
-                landPrice = "262.50",
-                oilPrice = "31.50",
+                landPrice = "250.00",
+                oilPrice = "30.00",
             ),
             engine.state.value,
         )
@@ -389,7 +404,7 @@ class YearClosedEngineTest {
             val engine = engine(
                 backgroundScope,
                 moneySession(date = previousDate),
-                CountingRandomSource(1, 1, 1, 0, 0),
+                CountingRandomSource(1, 1, 1, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
             )
             val events = collectEvents(engine)
 
@@ -424,7 +439,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 500, 500),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
         )
         val events = collectEvents(engine)
 
@@ -464,7 +479,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 500, 500),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
         )
         engine.advance(DAY_MILLIS)
         runCurrent()
@@ -486,7 +501,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 500, 500),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
         )
         val events = collectEvents(engine)
 
@@ -506,21 +521,22 @@ class YearClosedEngineTest {
         )
     }
 
-    // R-Y6: годовой переход не добавляет розыгрышей RandomSource сверх пяти месячных
+    // R-Y6: годовой переход не добавляет розыгрышей RandomSource сверх месячных
 
     @Test
-    fun `year transition adds no random draws beyond the five of december close`() = runTest {
-        val random = CountingRandomSource(10_000, 20_000, 5_000, 500, 500)
+    fun `year transition adds no random draws beyond the december close`() = runTest {
+        val random = CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75)
         val engine = engine(backgroundScope, moneySession(date = DEC_31_1999), random)
 
         engine.advance(DAY_MILLIS)
         runCurrent()
 
         assertEquals(
-            listOf(1..100_000, 1..100_000, 1..100_000, -500..500, -500..500),
+            listOf(1..100_000, 1..100_000, 1..100_000, 0..14, 0..6, 0..9),
             random.requestedBounds,
         )
-        assertEquals(5, random.drawCount)
+        assertEquals(6, random.drawCount)
+        assertEquals(4, random.doubleCount)
         assertEquals(0, random.remaining)
     }
 }
