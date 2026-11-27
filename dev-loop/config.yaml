@@ -5,4 +5,5 @@ planning:
 
 providers:
   openspec:
-    version: ">=2.0 <3.0"   # пин openspec CLI; фактически установлен 2.1.1
+    version: ">=2.0 <3.0"   # пин openspec CLI
+    schema: agentic         # схема воркфлоу для изменений openspec
