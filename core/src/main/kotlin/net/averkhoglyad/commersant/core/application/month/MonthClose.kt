@@ -8,6 +8,7 @@ import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
 import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
+import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import java.math.BigDecimal
@@ -28,10 +29,10 @@ import java.time.YearMonth
  *   `heatingOilCost := globalOilPrice × (1 + R) / K` (коэффициент `K` выбирается по
  *   закрывшемуся месяцу), а также доли налогов на дом (месяц кратен трём) и на землю
  *   (месяц кратен четырём);
- * - начисляет проценты по вкладам и кредитам по текущим (до пересчёта) ставкам ядра
- *   `creditInterest` и `debtInterest`; суммы читаются из единого банковского состояния
- *   сессии (`GameSession.bank`) и записываются в него же, ставки, сроки и месячные
- *   массивы банка не пересчитываются;
+ * - блок 4 (change `add-bank-accrual`): начисляет проценты по месячным слотам вкладов
+ *   и кредитов единого банковского состояния (`GameSession.bank`) и пересуммирует
+ *   итоговые суммы из начисленных слотов; ставки слотов, сроки и мировые ставки
+ *   не пересчитываются (`reverse/STATE_7.48.md` §10, блок 4, `0B4C..0E7E`);
  * - блок 5 (change `add-month-recalc`): пересчитывает обе ставки по персональной
  *   заметности игрока `Player.notability`; затем блок 6a ограничивает долговую ставку
  *   диапазоном `[30..39]` при превышении порога `40`;
@@ -49,7 +50,9 @@ import java.time.YearMonth
  * Источник: `openspec/changes/add-month-events/specs/game/month/spec.md`;
  * change `add-month-recalc` (фаза A, блоки 5, 6a, 6c, 7), design §«Календарные номера
  * месяца», §«Порядок фаз и розыгрышей месяца», §«Payload и история при не-обновлении цен»;
- * RE: `reverse/STATE_7.48.md` §10 (EndOfMonth, `UpdatePrices`).
+ * change `add-bank-accrual` (блок 4 по слотам), дельта `game/month` «Начисление процентов
+ * банка по слотам», design §«Формула и порядок блока 4»;
+ * RE: `reverse/STATE_7.48.md` §10 (EndOfMonth, `UpdatePrices`), §15 (связка ставок).
  */
 object MonthClose {
 
@@ -128,7 +131,7 @@ object MonthClose {
     /** Масштаб коэффициента отопления до денежного округления. */
     private const val HEATING_FACTOR_SCALE: Int = 10
 
-    /** Масштаб процентов: ставка ядра — целое число процентов. */
+    /** Делитель процентов ставки слота: `rate / 100`. */
     private val PERCENT: BigDecimal = BigDecimal.valueOf(100L)
 
     /**
@@ -172,9 +175,10 @@ object MonthClose {
         )
 
         val depositsPrevious = session.bank.depositsTotal
-        val depositsCurrent = accrue(depositsPrevious, session.world.creditInterest)
         val loansPrevious = session.bank.loansTotal
-        val loansCurrent = accrue(loansPrevious, session.world.debtInterest)
+        val accruedBank = accrueSlots(session.bank)
+        val depositsCurrent = accruedBank.depositsTotal
+        val loansCurrent = accruedBank.loansTotal
 
         val nextMonth = nextDate.monthValue
         val r1 = random.nextDouble()
@@ -210,10 +214,7 @@ object MonthClose {
             player = session.player.copy(
                 balance = balance,
             ),
-            bank = session.bank.copy(
-                depositsTotal = depositsCurrent,
-                loansTotal = loansCurrent,
-            ),
+            bank = accruedBank,
             monthly = session.monthly.copy(
                 landHistory = landHistory,
                 oilHistory = oilHistory,
@@ -319,10 +320,63 @@ object MonthClose {
             rate
         }
 
-    /** Проценты по сумме: `amount + round(amount × percent / 100)`, `HALF_UP`, scale 2. */
-    private fun accrue(amount: BigDecimal, percent: Int): BigDecimal {
-        val accrued = MoneyMath.multiplyBy(amount, BigDecimal.valueOf(percent.toLong()).divide(PERCENT))
-        return MoneyMath.normalize(amount.add(accrued))
+    /**
+     * Блок 4 (`reverse/STATE_7.48.md` §10, `0B4C..0E7E`): начисление процентов по
+     * месячным слотам вкладов и кредитов.
+     *
+     * Воспроизводит последовательность оригинала: итоговые суммы `loans_sum[P]` /
+     * `deposits_sum[P]` сначала обнуляются (`0B53..0B5B` / `0B72..0B7C`), затем одним
+     * проходом `m = 1..12` (`0B8E`/`0B95`/`0E77`/`0E7E`) для каждого месяца начисляется
+     * сначала кредитный слот, потом вкладной:
+     * - `loans[m][P] > 0`: `loans[m][P] += loans[m][P] × loan_rate[m][P] / 100.0`
+     *   (ставка `430Ch + M×5 + P` @`0BE7`; запись `@0C8C`), затем
+     *   `loans_sum[P] += loans[m][P]` (@`0CFC`);
+     * - `deposits[m][P] > 0`: `deposits[m][P] += deposits[m][P] × deposit_rate[m][P] / 100.0`
+     *   (ставка `4348h + M×5 + P` @`0D56`; запись `@0DFB`), затем
+     *   `deposits_sum[P] += deposits[m][P]` (@`0E6B`).
+     *
+     * Итоги накапливаются внутри прохода из уже начисленных (нормированных) слотов,
+     * поэтому они всегда равны сумме слотов и расходящиеся сохранённые итоги
+     * исправляются. Нулевые слоты пропускаются полностью (`ja` по нулю): ни записи,
+     * ни прибавления к итогу. Слот со ставкой `0` начисляет `+0` и входит в итог;
+     * участвуют только слоты строго больше нуля.
+     *
+     * Ставки слотов связаны с мировыми ставками на момент открытия операции (§15:
+     * `loan_rate := credit_interest`, `deposit_rate := debt_interest`); начисление
+     * читает сохранённые ставки как есть и мировые ставки не пересчитывает.
+     *
+     * Арифметика: `BigDecimal.valueOf(rate)` даёт точное десятичное представление `Double`;
+     * деление на 100 точное (без округления); умножение — [MoneyMath.multiplyBy];
+     * слот записывается с одним округлением `HALF_UP` до scale 2 (граница записи
+     * слота); итоги суммируются из уже нормированных слотов.
+     */
+    private fun accrueSlots(bank: BankState): BankState {
+        val loans = bank.loans.toMutableList()
+        val deposits = bank.deposits.toMutableList()
+        var loansTotal = BigDecimal.ZERO
+        var depositsTotal = BigDecimal.ZERO
+        for (month in 0 until BankState.MONTHS_COUNT) {
+            if (loans[month] > BigDecimal.ZERO) {
+                loans[month] = accrueSlot(loans[month], bank.loanRates[month])
+                loansTotal += loans[month]
+            }
+            if (deposits[month] > BigDecimal.ZERO) {
+                deposits[month] = accrueSlot(deposits[month], bank.depositRates[month])
+                depositsTotal += deposits[month]
+            }
+        }
+        return bank.copy(
+            depositsTotal = MoneyMath.normalize(depositsTotal),
+            loansTotal = MoneyMath.normalize(loansTotal),
+            deposits = deposits,
+            loans = loans,
+        )
+    }
+
+    /** Слот с процентами по ставке [rate] (в процентах): `slot + slot × rate / 100`. */
+    private fun accrueSlot(slot: BigDecimal, rate: Double): BigDecimal {
+        val interest = MoneyMath.multiplyBy(slot, BigDecimal.valueOf(rate).divide(PERCENT))
+        return MoneyMath.normalize(slot.add(interest))
     }
 
     /**

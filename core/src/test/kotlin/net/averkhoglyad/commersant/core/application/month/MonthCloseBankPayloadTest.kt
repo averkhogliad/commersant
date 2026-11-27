@@ -28,12 +28,18 @@ class MonthCloseBankPayloadTest {
     @Test
     fun `ordinary month close declares payout fields as null and keeps deposits and loans`() {
         val base = TestGameSessions.assembled()
+        // Ненулевые слоты месяца 1 (индекс 0) и их ставки: начисление блока 4 идёт
+        // по слотам, поэтому одних итогов фикстуре недостаточно.
         val session = base.copy(
             world = base.world.copy(creditInterest = 10, debtInterest = 20),
             player = base.player.copy(notability = 10.0),
             bank = base.bank.copy(
                 depositsTotal = BigDecimal("1000.00"),
                 loansTotal = BigDecimal("500.00"),
+                deposits = base.bank.deposits.toMutableList().also { it[0] = BigDecimal("1000.00") },
+                loans = base.bank.loans.toMutableList().also { it[0] = BigDecimal("500.00") },
+                depositRates = base.bank.depositRates.toMutableList().also { it[0] = 10.0 },
+                loanRates = base.bank.loanRates.toMutableList().also { it[0] = 20.0 },
             ),
         )
 
@@ -46,6 +52,8 @@ class MonthCloseBankPayloadTest {
 
         assertNull(bankUpdate.depositPayout)
         assertNull(bankUpdate.loanRepayment)
+        // RE-формула блока 4: слот вклада 1000.00 + 1000.00 × 10 / 100 = 1100.00,
+        // слот кредита 500.00 + 500.00 × 20 / 100 = 600.00; итоги — пересумма слотов.
         assertEquals(
             BankUpdate(
                 deposits = MoneyDelta(BigDecimal("1000.00"), BigDecimal("1100.00")),

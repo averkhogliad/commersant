@@ -79,6 +79,9 @@ private val APRIL_30 = LocalDate.of(1999, 4, 30)
 private val MAY_1 = LocalDate.of(1999, 5, 1)
 private val MAY_2 = LocalDate.of(1999, 5, 2)
 
+/** Индекс месячного слота банка фикстуры: месяц 1 (`m − 1`). */
+private const val FIXTURE_BANK_SLOT = 0
+
 private fun engine(
     scope: CoroutineScope,
     session: GameSession,
@@ -86,12 +89,23 @@ private fun engine(
     config: GameTimeConfig = GameTimeConfig(),
 ) = GameEngine(scope = scope, session = session, random = random, config = config, ticker = TickerStub())
 
-/** Сессия с наблюдаемыми денежными величинами для проверки эффектов месячного расчёта. */
+/**
+ * Сессия с наблюдаемыми денежными величинами для проверки эффектов месячного расчёта.
+ *
+ * Банк несёт один ненулевой месячный слот (месяц 1, индекс 0): вклад [depositSlot]
+ * со ставкой [depositSlotRate] и кредит [loanSlot] со ставкой [loanSlotRate].
+ * Значения по умолчанию после начисления блока 4 дают `1000.00 × 10 % → 1100.00`
+ * и `500.00 × 20 % → 600.00`; итоговые суммы — пересумма начисленных слотов.
+ */
 private fun moneySession(
     date: LocalDate = APRIL_30,
     balance: String = "1000.00",
     depositsTotal: String = "1000.00",
     loansTotal: String = "500.00",
+    depositSlot: String = "1000.00",
+    depositSlotRate: Double = 10.0,
+    loanSlot: String = "500.00",
+    loanSlotRate: Double = 20.0,
     landPrice: String = "250.00",
     oilPrice: String = "30.00",
     creditInterest: Int = 10,
@@ -111,6 +125,10 @@ private fun moneySession(
         bank = base.bank.copy(
             depositsTotal = BigDecimal(depositsTotal),
             loansTotal = BigDecimal(loansTotal),
+            deposits = base.bank.deposits.toMutableList().also { it[FIXTURE_BANK_SLOT] = BigDecimal(depositSlot) },
+            loans = base.bank.loans.toMutableList().also { it[FIXTURE_BANK_SLOT] = BigDecimal(loanSlot) },
+            depositRates = base.bank.depositRates.toMutableList().also { it[FIXTURE_BANK_SLOT] = depositSlotRate },
+            loanRates = base.bank.loanRates.toMutableList().also { it[FIXTURE_BANK_SLOT] = loanSlotRate },
         ),
     )
 }
@@ -344,6 +362,8 @@ class GameEngineTest {
             listOf(BigDecimal("100.00"), BigDecimal("200.00"), BigDecimal("50.00")),
             event.taxes.map { charge -> charge.amount },
         )
+        // Блок 4 по RE-формуле: слот вклада 1000.00 × 10 % / 100 = 100.00 → 1100.00,
+        // слот кредита 500.00 × 20 % / 100 = 100.00 → 600.00; итоги — пересумма слотов.
         assertEquals(
             BankUpdate(
                 deposits = MoneyDelta(BigDecimal("1000.00"), BigDecimal("1100.00")),
@@ -628,7 +648,8 @@ class GameEngineTest {
         val mayIndex = MAY_1.monthValue - 1
 
         // Эталон строится из входов кейса и известной арифметики месяца, без чтения состояния
-        // движка: баланс 1000.00 − (100.00 + 200.00 + 50.00), проценты по вкладам и кредитам,
+        // движка: баланс 1000.00 − (100.00 + 200.00 + 50.00); слот вклада 1000.00 × 10 %
+        // → 1100.00, слот кредита 500.00 × 20 % → 600.00, итоги — пересумма этих слотов;
         // отопление 30.00 × 1.5 / 4 = 11.25, порог блока 6c не пройден — цены нетронуты,
         // текущие цены записаны в слот наступившего месяца.
         val closed = moneySession(
@@ -636,6 +657,8 @@ class GameEngineTest {
             balance = "650.00",
             depositsTotal = "1100.00",
             loansTotal = "600.00",
+            depositSlot = "1100.00",
+            loanSlot = "600.00",
             landPrice = "250.00",
             oilPrice = "30.00",
         )
@@ -718,6 +741,62 @@ class GameEngineTest {
     }
 
     @Test
+    fun `slot state does not shift the fixed seed month closed sequence`() = runTest {
+        val slotted = closeTwoMonths(seed = 42)
+        val zeroSlots = closeTwoMonths(seed = 42) {
+            moneySession(depositsTotal = "0.00", loansTotal = "0.00", depositSlot = "0.00", loanSlot = "0.00")
+        }
+
+        // Начисление блока 4 не расходует розыгрыши: при одном сиде месяц, налоги, цены
+        // и мир совпадают дословно; различается только банковское обновление — по слотам.
+        assertEquals(
+            slotted.second.map { event -> event.closedMonth to event.taxes },
+            zeroSlots.second.map { event -> event.closedMonth to event.taxes },
+        )
+        assertEquals(
+            slotted.second.map { event -> event.priceUpdates },
+            zeroSlots.second.map { event -> event.priceUpdates },
+        )
+        assertEquals(slotted.first.world, zeroSlots.first.world)
+        assertEquals(slotted.first.player.balance, zeroSlots.first.player.balance)
+        assertEquals(
+            listOf(MoneyDelta(BigDecimal("1000.00"), BigDecimal("1100.00"))),
+            slotted.second.map { event -> event.bankUpdate.deposits },
+        )
+        assertEquals(
+            listOf(MoneyDelta(BigDecimal("0.00"), BigDecimal("0.00"))),
+            zeroSlots.second.map { event -> event.bankUpdate.deposits },
+        )
+    }
+
+    @Test
+    fun `slot accrual requests no random draws for non-zero and zero slots`() = runTest {
+        val slottedRandom = ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 20, 10, 5, 2)
+            .withDoubles(0.5, 0.5, 0.0, 0.0)
+        val zeroRandom = ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 20, 10, 5, 2)
+            .withDoubles(0.5, 0.5, 0.0, 0.0)
+
+        engine(backgroundScope, moneySession(oilPrice = "160.00"), slottedRandom).advance(3_000)
+        engine(
+            backgroundScope,
+            moneySession(
+                oilPrice = "160.00",
+                depositsTotal = "0.00",
+                loansTotal = "0.00",
+                depositSlot = "0.00",
+                loanSlot = "0.00",
+            ),
+            zeroRandom,
+        ).advance(3_000)
+        runCurrent()
+
+        // Ненулевые и нулевые слоты проходят одинаковые розыгрыши в одинаковом порядке.
+        assertEquals(slottedRandom.requestedBounds, zeroRandom.requestedBounds)
+        assertEquals(0, slottedRandom.remaining)
+        assertEquals(0, zeroRandom.remaining)
+    }
+
+    @Test
     fun `month calculation continues the random stream consumed by start`() = runTest {
         val startDraws = 3
 
@@ -743,10 +822,13 @@ class GameEngineTest {
         )
     }
 
-    private fun TestScope.closeTwoMonths(seed: Long): Pair<GameSession, List<MonthClosed>> {
+    private fun TestScope.closeTwoMonths(
+        seed: Long,
+        session: () -> GameSession = { moneySession() },
+    ): Pair<GameSession, List<MonthClosed>> {
         val random = SeededRandomSource(seed)
         repeat(3) { random.nextInt(fromInclusive = 0, untilExclusive = 100) }
-        val engine = engine(this, moneySession(), random)
+        val engine = engine(this, session(), random)
         val events = mutableListOf<MonthClosed>()
         backgroundScope.launch { engine.events.collect { event -> events += event as MonthClosed } }
         runCurrent()

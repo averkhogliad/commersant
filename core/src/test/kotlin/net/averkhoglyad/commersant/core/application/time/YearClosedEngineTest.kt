@@ -94,6 +94,9 @@ private val JAN_1_2000: LocalDate = LocalDate.of(2000, 1, 1)
 private val DEC_31_2000: LocalDate = LocalDate.of(2000, 12, 31)
 private const val DAY_MILLIS: Long = 3_000
 
+/** Индекс месячного слота банка фикстуры: месяц 1 (`m − 1`). */
+private const val FIXTURE_BANK_SLOT = 0
+
 private fun engine(
     scope: CoroutineScope,
     session: GameSession,
@@ -107,12 +110,23 @@ private fun engine(
     ticker = EngineTickerStub(),
 )
 
-/** Сессия с наблюдаемыми денежными величинами для проверки эффектов декабря. */
+/**
+ * Сессия с наблюдаемыми денежными величинами для проверки эффектов декабря.
+ *
+ * Банк несёт один ненулевой месячный слот (месяц 1, индекс 0): вклад [depositSlot]
+ * со ставкой [depositSlotRate] и кредит [loanSlot] со ставкой [loanSlotRate].
+ * Значения по умолчанию после начисления блока 4 дают `1000.00 × 10 % → 1100.00`
+ * и `500.00 × 20 % → 600.00`; итоговые суммы — пересумма начисленных слотов.
+ */
 private fun moneySession(
     date: LocalDate = DEC_31_1999,
     balance: String = "1000.00",
     depositsTotal: String = "1000.00",
     loansTotal: String = "500.00",
+    depositSlot: String = "1000.00",
+    depositSlotRate: Double = 10.0,
+    loanSlot: String = "500.00",
+    loanSlotRate: Double = 20.0,
     landPrice: String = "250.00",
     oilPrice: String = "30.00",
     creditInterest: Int = 10,
@@ -132,6 +146,10 @@ private fun moneySession(
         bank = base.bank.copy(
             depositsTotal = BigDecimal(depositsTotal),
             loansTotal = BigDecimal(loansTotal),
+            deposits = base.bank.deposits.toMutableList().also { it[FIXTURE_BANK_SLOT] = BigDecimal(depositSlot) },
+            loans = base.bank.loans.toMutableList().also { it[FIXTURE_BANK_SLOT] = BigDecimal(loanSlot) },
+            depositRates = base.bank.depositRates.toMutableList().also { it[FIXTURE_BANK_SLOT] = depositSlotRate },
+            loanRates = base.bank.loanRates.toMutableList().also { it[FIXTURE_BANK_SLOT] = loanSlotRate },
         ),
     )
 }
@@ -140,10 +158,12 @@ private fun moneySession(
  * Эталон снапшота после декабрьского закрытия месяца, собранный из входов кейса и
  * известной арифметики `MonthClose`, без чтения состояния движка.
  *
- * Арифметика эталона: баланс уменьшен на сумму начислений (передаётся через [balance]),
- * вклады выросли на 10 % (1000.00 → 1100.00), кредиты — на 20 % (500.00 → 600.00),
- * порог блока 6c не пройден — цены земли и нефти не изменены и записаны текущими
- * значениями в слот наступившего месяца (`date.monthValue - 1`).
+ * Арифметика эталона: баланс уменьшен на сумму начислений (передаётся через [balance]);
+ * блок 4 начисляет единственный слот фикстуры — вклад `1000.00 × 10 % / 100` → `1100.00`,
+ * кредит `500.00 × 20 % / 100` → `600.00`, итоги равны пересумме начисленных слотов
+ * (поэтому слоты эталона берутся равными [depositsTotal]/[loansTotal]); порог блока 6c
+ * не пройден — цены земли и нефти не изменены и записаны текущими значениями в слот
+ * наступившего месяца (`date.monthValue - 1`).
  */
 private fun expectedAfterDecemberClose(
     date: LocalDate,
@@ -154,7 +174,11 @@ private fun expectedAfterDecemberClose(
     loansTotal: String = "600.00",
     heatingOilCost: String = "22.50",
 ): GameSession {
-    val base = moneySession(date = date)
+    val base = moneySession(
+        date = date,
+        depositSlot = depositsTotal,
+        loanSlot = loansTotal,
+    )
     val monthIndex = date.monthValue - 1
     return base.copy(
         world = base.world.copy(
@@ -183,7 +207,12 @@ private fun expectedAfterDecemberClose(
     )
 }
 
-/** Эталон payload декабря: те же входы и арифметика `MonthClose`, без чтения события движка. */
+/**
+ * Эталон payload декабря: те же входы и арифметика `MonthClose`, без чтения события движка.
+ *
+ * Блок 4 по RE-формуле: слот вклада `1000.00 × 10 % / 100 = 100.00` → `1100.00`,
+ * слот кредита `500.00 × 20 % / 100 = 100.00` → `600.00`; итоги — пересумма слотов.
+ */
 private fun expectedDecemberMonthClosed(): MonthClosed = MonthClosed(
     closedMonth = YearMonth.of(1999, 12),
     taxes = listOf(
@@ -351,8 +380,9 @@ class YearClosedEngineTest {
         runCurrent()
 
         // Снапшот целиком сверяется с эталоном из входов и арифметики MonthClose:
-        // 1000.00 − (100.00 + 200.00 + 50.00) = 650.00; вклады +10 %, кредиты +20 %;
-        // порог блока 6c не пройден — цены 250.00 и 30.00 нетронуты; история — слот января.
+        // 1000.00 − (100.00 + 200.00 + 50.00) = 650.00; слот вклада 1000.00 × 10 %
+        // → 1100.00, слот кредита 500.00 × 20 % → 600.00; порог блока 6c не пройден —
+        // цены 250.00 и 30.00 нетронуты; история — слот января.
         assertEquals(
             expectedAfterDecemberClose(
                 date = JAN_1_2000,

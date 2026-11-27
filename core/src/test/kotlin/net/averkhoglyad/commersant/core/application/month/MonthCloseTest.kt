@@ -173,6 +173,47 @@ private fun close(
 
 private fun MonthCloseResult.chargeAmounts(): List<BigDecimal> = event.taxes.map { charge -> charge.amount }
 
+/**
+ * Сессия с заданными месячными слотами банка: [depositSlots] и [loanSlots] —
+ * отображения «индекс месяца `0..11` — пара `сумма` / `ставка слота`». Прочие поля
+ * банка и снимка берутся из [session]; заданные слоты заменяют нулевые записи.
+ */
+private fun sessionWithSlots(
+    depositSlots: Map<Int, Pair<String, Double>> = emptyMap(),
+    loanSlots: Map<Int, Pair<String, Double>> = emptyMap(),
+    balance: String = "1000.00",
+    depositsTotal: String = "0.00",
+    loansTotal: String = "0.00",
+): GameSession {
+    val base = session(balance = balance, depositsTotal = depositsTotal, loansTotal = loansTotal)
+    val deposits = base.bank.deposits.toMutableList()
+    val depositRates = base.bank.depositRates.toMutableList()
+    depositSlots.forEach { (index, slot) ->
+        deposits[index] = BigDecimal(slot.first)
+        depositRates[index] = slot.second
+    }
+    val loans = base.bank.loans.toMutableList()
+    val loanRates = base.bank.loanRates.toMutableList()
+    loanSlots.forEach { (index, slot) ->
+        loans[index] = BigDecimal(slot.first)
+        loanRates[index] = slot.second
+    }
+    return base.copy(
+        bank = base.bank.copy(
+            deposits = deposits,
+            depositRates = depositRates,
+            loans = loans,
+            loanRates = loanRates,
+        ),
+    )
+}
+
+/** Ожидание RE-формулы блока 4: слот `slot + slot × rate / 100`, `HALF_UP` scale 2. */
+private fun accruedSlot(slot: BigDecimal, rate: Double): BigDecimal {
+    val factor = BigDecimal.valueOf(rate).divide(BigDecimal.valueOf(100L))
+    return MoneyMath.normalize(slot.add(MoneyMath.multiplyBy(slot, factor)))
+}
+
 class MonthCloseTest {
 
     // R-M5, R-M5b: начисления месяца — по одному розыгрышу каждое, диапазон 0.01..1000.00
@@ -327,20 +368,22 @@ class MonthCloseTest {
         assertEquals(3, result.event.taxes.size)
     }
 
-    // R-M6: проценты по текущим ставкам ядра, без влияния на баланс
+    // R-M6, блок 4 (change add-bank-accrual): проценты по слотам, без влияния на баланс
 
     @Test
-    fun `deposits and loans accrue by core interest rates`() {
-        val original = session(
+    fun `deposits and loans accrue by stored slot rates`() {
+        val original = sessionWithSlots(
+            depositSlots = mapOf(0 to ("1000.00" to 10.0)),
+            loanSlots = mapOf(0 to ("500.00" to 20.0)),
             balance = "1000.00",
             depositsTotal = "1000.00",
             loansTotal = "500.00",
-            creditInterest = 10,
-            debtInterest = 20,
         )
 
         val result = close(original, monthRandom(closedMonth = 5))
 
+        assertEquals(BigDecimal("1100.00"), result.session.bank.deposits[0])
+        assertEquals(BigDecimal("600.00"), result.session.bank.loans[0])
         assertEquals(BigDecimal("1100.00"), result.session.bank.depositsTotal)
         assertEquals(BigDecimal("600.00"), result.session.bank.loansTotal)
         assertEquals(
@@ -350,6 +393,115 @@ class MonthCloseTest {
             ),
             result.event.bankUpdate,
         )
+        assertEquals(BigDecimal("999.97"), result.session.player.balance)
+    }
+
+    @Test
+    fun `several non-zero slots are summed into totals`() {
+        val original = sessionWithSlots(
+            depositSlots = mapOf(0 to ("100.00" to 10.0), 11 to ("200.00" to 20.0)),
+        )
+
+        val result = close(original, monthRandom(closedMonth = 5))
+
+        assertEquals(BigDecimal("110.00"), result.session.bank.deposits[0])
+        assertEquals(BigDecimal("240.00"), result.session.bank.deposits[11])
+        assertEquals(BigDecimal("350.00"), result.session.bank.depositsTotal)
+        assertEquals(BigDecimal("0.00"), result.session.bank.loansTotal)
+    }
+
+    @Test
+    fun `zero slots repair stale totals and publish zero bank update`() {
+        val original = sessionWithSlots(depositsTotal = "1000.00", loansTotal = "500.00")
+
+        val result = close(original, monthRandom(closedMonth = 5))
+
+        assertEquals(BigDecimal("0.00"), result.session.bank.depositsTotal)
+        assertEquals(BigDecimal("0.00"), result.session.bank.loansTotal)
+        assertEquals(
+            BankUpdate(
+                deposits = MoneyDelta(BigDecimal("1000.00"), BigDecimal("0.00")),
+                loans = MoneyDelta(BigDecimal("500.00"), BigDecimal("0.00")),
+            ),
+            result.event.bankUpdate,
+        )
+    }
+
+    @Test
+    fun `zero rate slot stays unchanged and enters the total`() {
+        val original = sessionWithSlots(depositSlots = mapOf(3 to ("300.00" to 0.0)))
+
+        val result = close(original, monthRandom(closedMonth = 5))
+
+        assertEquals(BigDecimal("300.00"), result.session.bank.deposits[3])
+        assertEquals(BigDecimal("300.00"), result.session.bank.depositsTotal)
+    }
+
+    @Test
+    fun `non-positive slots are skipped and not counted`() {
+        val original = sessionWithSlots(
+            depositSlots = mapOf(0 to ("-100.00" to 10.0)),
+            loanSlots = mapOf(1 to ("0.00" to 20.0)),
+        )
+
+        val result = close(original, monthRandom(closedMonth = 5))
+
+        assertEquals(BigDecimal("-100.00"), result.session.bank.deposits[0])
+        assertEquals(BigDecimal("0.00"), result.session.bank.depositsTotal)
+        assertEquals(BigDecimal("0.00"), result.session.bank.loansTotal)
+    }
+
+    @Test
+    fun `slot accrual rounds once at the slot write with half up`() {
+        val original = sessionWithSlots(depositSlots = mapOf(0 to ("333.33" to 1.5)))
+
+        val result = close(original, monthRandom(closedMonth = 5))
+
+        // 333.33 × 1.5 / 100 = 4.99995 → 5.00 (HALF_UP, scale 2); слот 338.33.
+        assertEquals(BigDecimal("338.33"), result.session.bank.deposits[0])
+        assertEquals(BigDecimal("338.33"), result.session.bank.depositsTotal)
+    }
+
+    @Test
+    fun `accrual reads stored slot rates instead of world rates`() {
+        val base = sessionWithSlots(
+            depositSlots = mapOf(0 to ("1000.00" to 10.0)),
+            loanSlots = mapOf(0 to ("500.00" to 20.0)),
+        )
+        // Ставка вклада слота = debtInterest, кредита = creditInterest (§15); значения
+        // мировых ставок намеренно не совпадают со ставками слотов и зеркальны им:
+        // заглушечное начисление по мировым ставкам дало бы 1350.00 и 725.00.
+        val original = base.copy(world = base.world.copy(creditInterest = 35, debtInterest = 45))
+
+        val result = close(original, monthRandom(closedMonth = 5))
+
+        assertEquals(BigDecimal("1100.00"), result.session.bank.depositsTotal)
+        assertEquals(BigDecimal("600.00"), result.session.bank.loansTotal)
+    }
+
+    @Test
+    fun `accrual changes only slot sums and totals`() {
+        val base = sessionWithSlots(
+            depositSlots = mapOf(0 to ("1000.00" to 10.0)),
+            loanSlots = mapOf(2 to ("500.00" to 20.0)),
+            depositsTotal = "1000.00",
+            loansTotal = "500.00",
+        )
+        val original = base.copy(
+            bank = base.bank.copy(
+                depositMaturity = List(12) { 30.0 + it },
+                loanDue = List(12) { 40.0 + it },
+            ),
+        )
+
+        val result = close(original, monthRandom(closedMonth = 5))
+
+        assertEquals(original.bank.loanRates, result.session.bank.loanRates)
+        assertEquals(original.bank.depositRates, result.session.bank.depositRates)
+        assertEquals(original.bank.depositMaturity, result.session.bank.depositMaturity)
+        assertEquals(original.bank.loanDue, result.session.bank.loanDue)
+        assertEquals(BigDecimal("0.00"), result.session.bank.deposits[1])
+        assertEquals(BigDecimal("0.00"), result.session.bank.loans[0])
         assertEquals(BigDecimal("999.97"), result.session.player.balance)
     }
 
@@ -371,7 +523,7 @@ class MonthCloseTest {
     }
 
     @Test
-    fun `rates are recalculated while monthly bank arrays stay unchanged`() {
+    fun `rates are recalculated while slot rates and terms stay unchanged`() {
         val base = session(depositsTotal = "1000.00", loansTotal = "500.00")
         val original = base.copy(
             bank = base.bank.copy(
@@ -390,8 +542,15 @@ class MonthCloseTest {
         // clamp 6a заменяет долговую (1303 > 40) на nextInt(0, 10) + 30 = 30.
         assertEquals(1303, result.session.world.creditInterest)
         assertEquals(30, result.session.world.debtInterest)
-        assertEquals(original.bank.deposits, result.session.bank.deposits)
-        assertEquals(original.bank.loans, result.session.bank.loans)
+        // Блок 4 начисляет суммы слотов по сохранённым ставкам, а ставки и сроки не трогает.
+        assertEquals(
+            List(12) { accruedSlot(MoneyMath.of(100 + it), 2.5 + it) },
+            result.session.bank.deposits,
+        )
+        assertEquals(
+            List(12) { accruedSlot(MoneyMath.of(200 + it), 1.5 + it) },
+            result.session.bank.loans,
+        )
         assertEquals(original.bank.loanRates, result.session.bank.loanRates)
         assertEquals(original.bank.depositRates, result.session.bank.depositRates)
         assertEquals(original.bank.loanDue, result.session.bank.loanDue)
@@ -1053,13 +1212,12 @@ class MonthCloseTest {
 
     @Test
     fun `interest accrues at rates before recalculation`() {
-        val original = session(
+        val original = sessionWithSlots(
+            depositSlots = mapOf(0 to ("1000.00" to 10.0)),
+            loanSlots = mapOf(0 to ("500.00" to 20.0)),
             depositsTotal = "1000.00",
             loansTotal = "500.00",
-            creditInterest = 10,
-            debtInterest = 20,
-            notability = 9000.0,
-        )
+        ).let { base -> base.copy(player = base.player.copy(notability = 9000.0)) }
 
         val result = close(
             original,
@@ -1068,7 +1226,8 @@ class MonthCloseTest {
             nextDate = MAY_1,
         )
 
-        // Блок 4 начисляет по ставкам до пересчёта (10% и 20%), а не по 1545/30.
+        // Блок 4 начисляет по сохранённым ставкам слотов (10% и 20%), а не по 1545/30
+        // пересчёта блока 5.
         assertEquals(BigDecimal("1100.00"), result.session.bank.depositsTotal)
         assertEquals(BigDecimal("600.00"), result.session.bank.loansTotal)
         assertEquals(
