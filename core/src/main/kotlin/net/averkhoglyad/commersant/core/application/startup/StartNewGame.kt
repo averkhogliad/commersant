@@ -2,6 +2,7 @@ package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
 import net.averkhoglyad.commersant.core.domain.session.Player
@@ -28,9 +29,11 @@ data class StartGameConfig(
  * Операция «старт партии»: случайный разбор мира по эталону оригинала.
  *
  * Шаги выполняются в порядке `InitEconomyForAllPlayers` (AC-S3..S9): мир, заметность и
- * отопление, месячные структуры, глобальные параметры, активы и паспорт игрока.
- * Порядок розыгрышей детерминирован составом операции: при фиксированном источнике
- * случайности результат воспроизводим.
+ * отопление, месячные структуры и единое банковское состояние, глобальные параметры,
+ * активы и паспорт игрока. Порядок розыгрышей детерминирован составом операции: при
+ * фиксированном источнике случайности результат воспроизводим. Банковское состояние
+ * создаётся нулями без обращений к источнику случайности (`reverse/STATE_7.48.md`
+ * §8.1.0; `docs/original/2 §10.4`).
  *
  * `UpdatePrices()` на старте не вызывается: эталон §10.6 расходится с задачами среза.
  *
@@ -54,6 +57,7 @@ fun startNewGame(
     val heatingOilCost = heatingOilCost(roll = random.nextDouble(), notability = notability)
 
     val monthly = initMonthlyStructures(random)
+    val bank = zeroBankState()
 
     val incomeTaxRate = (random.nextInt(fromInclusive = 0, untilExclusive = 3) + 1).toDouble()
     val creditInterest = random.nextInt(fromInclusive = 0, untilExclusive = 10) + 8
@@ -107,8 +111,6 @@ fun startNewGame(
             balance = balance,
             oil = oil,
             land = land,
-            depositsTotal = MoneyMath.of(0),
-            loansTotal = MoneyMath.of(0),
             carLevel = carLevel,
             houseLevel = houseLevel,
             carValue = prices.carValue(carLevel),
@@ -116,6 +118,7 @@ fun startNewGame(
             birthday = LocalDate.of(config.startDate.year, birthdayMonth, birthdayDay),
             mafiaPercent = 0,
         ),
+        bank = bank,
         monthly = monthly,
         prices = prices,
     )
@@ -156,11 +159,10 @@ private fun initialBalance(roll: Int, land: Double, landPrice: BigDecimal): BigD
     )
 
 /**
- * Месячные истории цен и обнулённые финансовые массивы.
+ * Месячные истории цен.
  *
  * Розыгрыши перемежаются по месяцам, как в эталоне: сначала цена земли, затем цена нефти.
- * Истории цен и суммы вкладов/кредитов — денежные величины; сроки и ставки — не-денежные
- * `Double`.
+ * Истории цен — денежные величины со scale 2.
  */
 private fun initMonthlyStructures(random: RandomSource): MonthlyStructures {
     val landHistory = ArrayList<BigDecimal>(MonthlyStructures.MONTHS_COUNT)
@@ -171,18 +173,33 @@ private fun initMonthlyStructures(random: RandomSource): MonthlyStructures {
         oilHistory += MoneyMath.of(random.nextInt(fromInclusive = 0, untilExclusive = 20) + 20)
     }
 
-    val zeros = List(MonthlyStructures.MONTHS_COUNT) { 0.0 }
-    val moneyZeros = List(MonthlyStructures.MONTHS_COUNT) { MoneyMath.of(0) }
-
     return MonthlyStructures(
         landHistory = landHistory,
         oilHistory = oilHistory,
-        loanDue = zeros,
-        depositMaturity = zeros,
+    )
+}
+
+/**
+ * Единое банковское состояние на старте: нулевые суммы и нулевые месячные массивы.
+ *
+ * Эталон §10 обнуляет банковские величины в цикле по месяцам
+ * (`reverse/STATE_7.48.md` §8.1.0; `docs/original/2 §10.4`), розыгрышей здесь нет:
+ * создание состояния не добавляет и не переставляет обращения к [RandomSource].
+ * Суммы — денежные `BigDecimal` со scale 2, ставки и сроки — не-денежные `Double`.
+ */
+private fun zeroBankState(): BankState {
+    val moneyZeros = List(BankState.MONTHS_COUNT) { MoneyMath.of(0) }
+    val nonMoneyZeros = List(BankState.MONTHS_COUNT) { 0.0 }
+
+    return BankState(
+        depositsTotal = MoneyMath.of(0),
+        loansTotal = MoneyMath.of(0),
         deposits = moneyZeros,
         loans = moneyZeros,
-        loanRates = zeros,
-        depositRates = zeros,
+        loanRates = nonMoneyZeros,
+        depositRates = nonMoneyZeros,
+        depositMaturity = nonMoneyZeros,
+        loanDue = nonMoneyZeros,
     )
 }
 

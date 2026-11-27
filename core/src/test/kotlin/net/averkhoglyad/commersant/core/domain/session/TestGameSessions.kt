@@ -7,7 +7,7 @@ import java.time.LocalDate
 /**
  * Тестовый фиксатор сборной сессии.
  *
- * Минимальное состояние сессии (игрок, мир, даты) для модульных тестов движка,
+ * Минимальное состояние сессии (игрок, мир, даты, банк) для модульных тестов движка,
  * без розыгрышей: сборная сессия. Денежные величины — `BigDecimal` со scale 2,
  * не-денежные — прежних типов (`openspec/changes/add-month-events/specs/game/money/spec.md`).
  * Источник: design `add-game-time` §«Минимальное состояние сессии с запасом».
@@ -36,8 +36,6 @@ object TestGameSessions {
             balance = MoneyMath.of(100_000),
             oil = 200.0,
             land = 75.0,
-            depositsTotal = MoneyMath.of(0),
-            loansTotal = MoneyMath.of(0),
             carLevel = 3,
             houseLevel = 3,
             carValue = MoneyMath.of(20_000),
@@ -45,15 +43,19 @@ object TestGameSessions {
             birthday = LocalDate.of(1975, 3, 15),
             mafiaPercent = 0,
         ),
-        monthly = MonthlyStructures(
-            landHistory = List(MonthlyStructures.MONTHS_COUNT) { MoneyMath.of(250 + it) },
-            oilHistory = List(MonthlyStructures.MONTHS_COUNT) { MoneyMath.of(25 + it) },
-            loanDue = zeros(),
-            depositMaturity = zeros(),
+        bank = BankState(
+            depositsTotal = MoneyMath.of(0),
+            loansTotal = MoneyMath.of(0),
             deposits = moneyZeros(),
             loans = moneyZeros(),
             loanRates = zeros(),
             depositRates = zeros(),
+            depositMaturity = zeros(),
+            loanDue = zeros(),
+        ),
+        monthly = MonthlyStructures(
+            landHistory = List(MonthlyStructures.MONTHS_COUNT) { MoneyMath.of(250 + it) },
+            oilHistory = List(MonthlyStructures.MONTHS_COUNT) { MoneyMath.of(25 + it) },
         ),
         prices = AssetPrices(
             carByLevel = List(AssetPrices.LEVELS_COUNT) { MoneyMath.of((it + 1) * 5_000) },

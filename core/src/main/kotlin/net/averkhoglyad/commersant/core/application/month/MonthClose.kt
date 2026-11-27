@@ -29,11 +29,12 @@ import java.time.YearMonth
  *   закрывшемуся месяцу), а также доли налогов на дом (месяц кратен трём) и на землю
  *   (месяц кратен четырём);
  * - начисляет проценты по вкладам и кредитам по текущим (до пересчёта) ставкам ядра
- *   `creditInterest` и `debtInterest`;
+ *   `creditInterest` и `debtInterest`; суммы читаются из единого банковского состояния
+ *   сессии (`GameSession.bank`) и записываются в него же, ставки, сроки и месячные
+ *   массивы банка не пересчитываются;
  * - блок 5 (change `add-month-recalc`): пересчитывает обе ставки по персональной
  *   заметности игрока `Player.notability`; затем блок 6a ограничивает долговую ставку
- *   диапазоном `[30..39]` при превышении порога `40`; месячные массивы вкладов/кредитов
- *   не пересчитываются;
+ *   диапазоном `[30..39]` при превышении порога `40`;
  * - блок 6c (change `add-month-recalc`): всегда потребляет один `RandomReal`; при
  *   `R < 0.75` пересчитывает обе цены формулами `UpdatePrices` §10 (земля и нефть одним
  *   вызовом, сброс за границами `[22.0..500.0]` и `[140.0..180.0]`), при `R ≥ 0.75`
@@ -170,9 +171,9 @@ object MonthClose {
                 .subtract(land),
         )
 
-        val depositsPrevious = session.player.depositsTotal
+        val depositsPrevious = session.bank.depositsTotal
         val depositsCurrent = accrue(depositsPrevious, session.world.creditInterest)
-        val loansPrevious = session.player.loansTotal
+        val loansPrevious = session.bank.loansTotal
         val loansCurrent = accrue(loansPrevious, session.world.debtInterest)
 
         val nextMonth = nextDate.monthValue
@@ -208,6 +209,8 @@ object MonthClose {
             ),
             player = session.player.copy(
                 balance = balance,
+            ),
+            bank = session.bank.copy(
                 depositsTotal = depositsCurrent,
                 loansTotal = loansCurrent,
             ),

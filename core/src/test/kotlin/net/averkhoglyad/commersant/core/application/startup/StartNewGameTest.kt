@@ -2,6 +2,7 @@ package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
@@ -55,7 +56,9 @@ class StartNewGameTest {
 
     @Test
     fun `initialises monthly structures with price histories and zeroed finances`() {
-        val monthly = newSession(seed = 42).monthly
+        val session = newSession(seed = 42)
+        val monthly = session.monthly
+        val bank = session.bank
 
         assertEquals(MonthlyStructures.MONTHS_COUNT, monthly.landHistory.size)
         assertEquals(MonthlyStructures.MONTHS_COUNT, monthly.oilHistory.size)
@@ -63,19 +66,19 @@ class StartNewGameTest {
         monthly.oilHistory.forEach { assertInRange(it, 20, 39) }
 
         val nonMoneyZeros = listOf(
-            monthly.loanDue,
-            monthly.depositMaturity,
-            monthly.loanRates,
-            monthly.depositRates,
+            bank.loanDue,
+            bank.depositMaturity,
+            bank.loanRates,
+            bank.depositRates,
         )
         nonMoneyZeros.forEach { values ->
-            assertEquals(MonthlyStructures.MONTHS_COUNT, values.size)
+            assertEquals(BankState.MONTHS_COUNT, values.size)
             assertTrue(values.all { it == 0.0 })
         }
 
-        val moneyZeros = listOf(monthly.deposits, monthly.loans)
+        val moneyZeros = listOf(bank.deposits, bank.loans)
         moneyZeros.forEach { values ->
-            assertEquals(MonthlyStructures.MONTHS_COUNT, values.size)
+            assertEquals(BankState.MONTHS_COUNT, values.size)
             values.forEach { value ->
                 assertEquals(MoneyMath.of(0), value)
                 assertEquals(MoneyMath.MONEY_SCALE, value.scale())
@@ -107,10 +110,10 @@ class StartNewGameTest {
         assertInRange(player.balance, 30_000, 79_500)
         assertInRange(player.carLevel.toDouble(), 1.0, 7.0)
         assertInRange(player.houseLevel.toDouble(), 1.0, 7.0)
-        assertEquals(MoneyMath.of(0), player.depositsTotal)
-        assertEquals(MoneyMath.of(0), player.loansTotal)
-        assertEquals(MoneyMath.MONEY_SCALE, player.depositsTotal.scale())
-        assertEquals(MoneyMath.MONEY_SCALE, player.loansTotal.scale())
+        assertEquals(MoneyMath.of(0), session.bank.depositsTotal)
+        assertEquals(MoneyMath.of(0), session.bank.loansTotal)
+        assertEquals(MoneyMath.MONEY_SCALE, session.bank.depositsTotal.scale())
+        assertEquals(MoneyMath.MONEY_SCALE, session.bank.loansTotal.scale())
         assertEquals(0, player.mafiaPercent)
 
         val balanceRoll = player.balance
@@ -143,10 +146,10 @@ class StartNewGameTest {
             player.balance,
             player.carValue,
             player.houseValue,
-            player.depositsTotal,
-            player.loansTotal,
+            session.bank.depositsTotal,
+            session.bank.loansTotal,
         ) + session.monthly.landHistory + session.monthly.oilHistory +
-            session.monthly.deposits + session.monthly.loans +
+            session.bank.deposits + session.bank.loans +
             session.prices.carByLevel + session.prices.houseByLevel
 
         moneyValues.forEach { value ->
@@ -156,10 +159,10 @@ class StartNewGameTest {
 
     @Test
     fun `normalises zero and negative bank amounts to money scale`() {
-        val player = newSession(seed = 42).player
+        val bank = newSession(seed = 42).bank
 
-        assertEquals(BigDecimal("0.00"), player.depositsTotal)
-        assertEquals(BigDecimal("0.00"), player.loansTotal)
+        assertEquals(BigDecimal("0.00"), bank.depositsTotal)
+        assertEquals(BigDecimal("0.00"), bank.loansTotal)
 
         val negative = MoneyMath.normalize(BigDecimal("-1200.005"))
 
@@ -262,6 +265,69 @@ class StartNewGameTest {
         assertEquals(name, startNewGame(name, StartGameConfig(), SeededRandomSource(42)).player.name)
     }
 
+    @Test
+    fun `initialises zero bank state without extra random draws`() {
+        val random = RecordingRandomSource(seed = 42)
+
+        val bank = startNewGame(PlayerName.DEFAULT, StartGameConfig(), random).bank
+
+        assertEquals(MoneyMath.of(0), bank.depositsTotal)
+        assertEquals(MoneyMath.of(0), bank.loansTotal)
+        assertEquals(MoneyMath.MONEY_SCALE, bank.depositsTotal.scale())
+        assertEquals(MoneyMath.MONEY_SCALE, bank.loansTotal.scale())
+
+        (bank.deposits + bank.loans).forEach { value ->
+            assertEquals(MoneyMath.of(0), value)
+            assertEquals(MoneyMath.MONEY_SCALE, value.scale())
+        }
+        (bank.loanRates + bank.depositRates + bank.depositMaturity + bank.loanDue).forEach { value ->
+            assertEquals(0.0, value)
+        }
+
+        val monthlySizes = listOf(
+            bank.deposits.size,
+            bank.loans.size,
+            bank.loanRates.size,
+            bank.depositRates.size,
+            bank.depositMaturity.size,
+            bank.loanDue.size,
+        )
+        assertEquals(List(6) { BankState.MONTHS_COUNT }, monthlySizes)
+
+        // Создание банковского состояния не добавило целочисленных розыгрышей:
+        // стартовый сценарий эталона — 40 обращений `nextInt` (мир 4, истории цен 24,
+        // глобальные параметры 5, активы 5, паспорт 2).
+        assertEquals(START_INT_DRAWS, random.intCalls.size)
+    }
+
+    @Test
+    fun `reproduces bank state and full session for the same seed`() {
+        val first = newSession(seed = 42)
+        val second = newSession(seed = 42)
+
+        assertEquals(first.bank, second.bank)
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun `keeps reference start values of world parameters and price histories`() {
+        val session = newSession(seed = 42)
+
+        assertEquals(16, session.world.creditInterest)
+        assertEquals(15, session.world.debtInterest)
+        assertEquals(BigDecimal("341.00"), session.world.landPrice)
+        assertEquals(BigDecimal("22.00"), session.world.globalOilPrice)
+        assertEquals(3.0, session.world.incomeTaxRate)
+        assertEquals(
+            listOf(269, 252, 279, 258, 344, 226, 369, 210, 350, 345, 316, 216).map { MoneyMath.of(it) },
+            session.monthly.landHistory,
+        )
+        assertEquals(
+            listOf(27, 27, 23, 38, 20, 33, 27, 31, 39, 22, 36, 21).map { MoneyMath.of(it) },
+            session.monthly.oilHistory,
+        )
+    }
+
     private fun newSession(seed: Long): GameSession =
         startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed))
 
@@ -277,6 +343,9 @@ class StartNewGameTest {
         assertTrue(value >= min && value <= max, "$value is out of [$min..$max]")
     }
 }
+
+/** Целочисленных розыгрышей в стартовом сценарии эталона (`reverse/STATE_7.48.md` §8.1.0). */
+private const val START_INT_DRAWS: Int = 40
 
 private class RecordingRandomSource(seed: Long) : RandomSource {
 

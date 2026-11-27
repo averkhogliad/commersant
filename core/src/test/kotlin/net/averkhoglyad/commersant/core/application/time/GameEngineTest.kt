@@ -107,6 +107,8 @@ private fun moneySession(
         ),
         player = base.player.copy(
             balance = BigDecimal(balance),
+        ),
+        bank = base.bank.copy(
             depositsTotal = BigDecimal(depositsTotal),
             loansTotal = BigDecimal(loansTotal),
         ),
@@ -361,8 +363,8 @@ class GameEngineTest {
         val observed = stateAtEvent ?: error("event was not received")
         assertEquals(MAY_1, observed.date)
         assertEquals(BigDecimal("650.00"), observed.player.balance)
-        assertEquals(BigDecimal("1100.00"), observed.player.depositsTotal)
-        assertEquals(BigDecimal("600.00"), observed.player.loansTotal)
+        assertEquals(BigDecimal("1100.00"), observed.bank.depositsTotal)
+        assertEquals(BigDecimal("600.00"), observed.bank.loansTotal)
         assertEquals(BigDecimal("260.00"), observed.world.landPrice)
         assertEquals(BigDecimal("163.00"), observed.world.globalOilPrice)
         assertEquals(BigDecimal("260.00"), observed.monthly.landHistory[MAY_1.monthValue - 1])
@@ -474,8 +476,8 @@ class GameEngineTest {
         for (snapshot in snapshotsAtEvents) {
             assertEquals(januaryFirst, snapshot.date)
             assertEquals(BigDecimal("650.00"), snapshot.player.balance)
-            assertEquals(BigDecimal("1100.00"), snapshot.player.depositsTotal)
-            assertEquals(BigDecimal("600.00"), snapshot.player.loansTotal)
+            assertEquals(BigDecimal("1100.00"), snapshot.bank.depositsTotal)
+            assertEquals(BigDecimal("600.00"), snapshot.bank.loansTotal)
             assertEquals(BigDecimal("259.00"), snapshot.world.landPrice)
             assertEquals(BigDecimal("161.00"), snapshot.world.globalOilPrice)
             assertEquals(BigDecimal("259.00"), snapshot.monthly.landHistory[0])
@@ -686,8 +688,8 @@ class GameEngineTest {
         val observed = snapshotAtEvent ?: error("event was not received")
         assertEquals(MAY_1, observed.date)
         assertEquals(BigDecimal("650.00"), observed.player.balance)
-        assertEquals(BigDecimal("1100.00"), observed.player.depositsTotal)
-        assertEquals(BigDecimal("600.00"), observed.player.loansTotal)
+        assertEquals(BigDecimal("1100.00"), observed.bank.depositsTotal)
+        assertEquals(BigDecimal("600.00"), observed.bank.loansTotal)
         assertEquals(BigDecimal("250.00"), observed.world.landPrice)
         assertEquals(BigDecimal("30.00"), observed.world.globalOilPrice)
         assertEquals(expected, observed)

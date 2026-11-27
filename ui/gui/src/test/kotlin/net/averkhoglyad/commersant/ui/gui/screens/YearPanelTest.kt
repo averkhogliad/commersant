@@ -70,8 +70,6 @@ class YearPanelTest {
         ),
         player = TestSessions.startOfDay.player.copy(
             balance = BigDecimal("61000.00"),
-            depositsTotal = BigDecimal("1750.00"),
-            loansTotal = BigDecimal("4200.00"),
             carLevel = 4,
             houseLevel = 5,
             carValue = BigDecimal("3700.00"),
@@ -79,6 +77,10 @@ class YearPanelTest {
             oil = 210.0,
             land = 90.0,
             notability = 7200.0,
+        ),
+        bank = TestSessions.startOfDay.bank.copy(
+            depositsTotal = BigDecimal("1750.00"),
+            loansTotal = BigDecimal("4200.00"),
         ),
     )
 

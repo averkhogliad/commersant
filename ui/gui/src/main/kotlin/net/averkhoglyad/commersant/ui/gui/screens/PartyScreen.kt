@@ -35,6 +35,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToLong
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
+import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.World
@@ -108,7 +109,7 @@ fun PartyScreen(
                             .fillMaxWidth()
                             .padding(16.dp),
                     ) {
-                        FinanceBlock(player = session.player)
+                        FinanceBlock(player = session.player, bank = session.bank)
                         AssetsBlock(player = session.player)
                         EconomyBlock(world = session.world, notability = session.player.notability)
                     }
@@ -226,13 +227,16 @@ private fun PauseIndicator(paused: Boolean) {
     }
 }
 
-/** Финансы: баланс, обязательства банка и обязательства игрока — поля снапшота. */
+/**
+ * Финансы: баланс — поле паспорта игрока, суммы вкладов и кредитов — банковское
+ * состояние снапшота ([BankState]) — подписи и формат прежние.
+ */
 @Composable
-private fun FinanceBlock(player: Player) {
+private fun FinanceBlock(player: Player, bank: BankState) {
     PanelBlock {
         PanelRow(label = StatusPanel.ON_ACCOUNT, value = formatAmount(player.balance))
-        PanelRow(label = StatusPanel.OWED_TO_YOU, value = formatAmount(player.depositsTotal))
-        PanelRow(label = StatusPanel.YOU_OWE, value = formatAmount(player.loansTotal))
+        PanelRow(label = StatusPanel.OWED_TO_YOU, value = formatAmount(bank.depositsTotal))
+        PanelRow(label = StatusPanel.YOU_OWE, value = formatAmount(bank.loansTotal))
     }
 }
 

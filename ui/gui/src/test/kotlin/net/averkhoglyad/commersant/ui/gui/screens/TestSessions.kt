@@ -3,6 +3,7 @@ package net.averkhoglyad.commersant.ui.gui.screens
 import java.math.BigDecimal
 import java.time.LocalDate
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
 import net.averkhoglyad.commersant.core.domain.session.Player
@@ -14,7 +15,9 @@ import net.averkhoglyad.commersant.core.domain.session.World
  *
  * Денежные величины — [BigDecimal] со scale 2
  * (`openspec/changes/add-month-events/specs/game/money/spec.md`); не-денежные —
- * прежних типов (`Double`, `Int`, списки сроков и ставок).
+ * прежних типов (`Double`, `Int`, ставки и сроки банка — списки `Double`).
+ * Банковские суммы вкладов и кредитов — в отдельном состоянии
+ * [net.averkhoglyad.commersant.core.domain.session.BankState] снапшота.
  */
 object TestSessions {
 
@@ -42,8 +45,6 @@ object TestSessions {
             balance = BigDecimal("50000.00"),
             oil = 200.0,
             land = 75.0,
-            depositsTotal = BigDecimal("1200.00"),
-            loansTotal = BigDecimal("3000.00"),
             carLevel = 2,
             houseLevel = 3,
             carValue = BigDecimal("2500.00"),
@@ -51,15 +52,19 @@ object TestSessions {
             birthday = LocalDate.of(1970, 7, 15),
             mafiaPercent = 0,
         ),
-        monthly = MonthlyStructures(
-            landHistory = List(MONTHS) { BigDecimal("250.00") },
-            oilHistory = List(MONTHS) { BigDecimal("30.00") },
-            loanDue = List(MONTHS) { 0.0 },
-            depositMaturity = List(MONTHS) { 0.0 },
+        bank = BankState(
+            depositsTotal = BigDecimal("1200.00"),
+            loansTotal = BigDecimal("3000.00"),
             deposits = List(MONTHS) { BigDecimal("0.00") },
             loans = List(MONTHS) { BigDecimal("0.00") },
             loanRates = List(MONTHS) { 0.0 },
             depositRates = List(MONTHS) { 0.0 },
+            depositMaturity = List(MONTHS) { 0.0 },
+            loanDue = List(MONTHS) { 0.0 },
+        ),
+        monthly = MonthlyStructures(
+            landHistory = List(MONTHS) { BigDecimal("250.00") },
+            oilHistory = List(MONTHS) { BigDecimal("30.00") },
         ),
         prices = AssetPrices(
             carByLevel = List(LEVELS) { BigDecimal("0.00") },

@@ -128,6 +128,8 @@ private fun moneySession(
         ),
         player = base.player.copy(
             balance = BigDecimal(balance),
+        ),
+        bank = base.bank.copy(
             depositsTotal = BigDecimal(depositsTotal),
             loansTotal = BigDecimal(loansTotal),
         ),
@@ -165,6 +167,8 @@ private fun expectedAfterDecemberClose(
         ),
         player = base.player.copy(
             balance = BigDecimal(balance),
+        ),
+        bank = base.bank.copy(
             depositsTotal = BigDecimal(depositsTotal),
             loansTotal = BigDecimal(loansTotal),
         ),

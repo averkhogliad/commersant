@@ -95,6 +95,8 @@ private fun session(
         player = base.player.copy(
             notability = notability,
             balance = BigDecimal(balance),
+        ),
+        bank = base.bank.copy(
             depositsTotal = BigDecimal(depositsTotal),
             loansTotal = BigDecimal(loansTotal),
         ),
@@ -339,8 +341,8 @@ class MonthCloseTest {
 
         val result = close(original, monthRandom(closedMonth = 5))
 
-        assertEquals(BigDecimal("1100.00"), result.session.player.depositsTotal)
-        assertEquals(BigDecimal("600.00"), result.session.player.loansTotal)
+        assertEquals(BigDecimal("1100.00"), result.session.bank.depositsTotal)
+        assertEquals(BigDecimal("600.00"), result.session.bank.loansTotal)
         assertEquals(
             BankUpdate(
                 deposits = MoneyDelta(BigDecimal("1000.00"), BigDecimal("1100.00")),
@@ -357,8 +359,8 @@ class MonthCloseTest {
 
         val result = close(original, monthRandom(closedMonth = 5))
 
-        assertEquals(BigDecimal("0.00"), result.session.player.depositsTotal)
-        assertEquals(BigDecimal("0.00"), result.session.player.loansTotal)
+        assertEquals(BigDecimal("0.00"), result.session.bank.depositsTotal)
+        assertEquals(BigDecimal("0.00"), result.session.bank.loansTotal)
         assertEquals(
             BankUpdate(
                 deposits = MoneyDelta(BigDecimal("0.00"), BigDecimal("0.00")),
@@ -372,7 +374,7 @@ class MonthCloseTest {
     fun `rates are recalculated while monthly bank arrays stay unchanged`() {
         val base = session(depositsTotal = "1000.00", loansTotal = "500.00")
         val original = base.copy(
-            monthly = base.monthly.copy(
+            bank = base.bank.copy(
                 deposits = List(12) { MoneyMath.of(100 + it) },
                 loans = List(12) { MoneyMath.of(200 + it) },
                 loanRates = List(12) { 1.5 + it },
@@ -388,12 +390,12 @@ class MonthCloseTest {
         // clamp 6a заменяет долговую (1303 > 40) на nextInt(0, 10) + 30 = 30.
         assertEquals(1303, result.session.world.creditInterest)
         assertEquals(30, result.session.world.debtInterest)
-        assertEquals(original.monthly.deposits, result.session.monthly.deposits)
-        assertEquals(original.monthly.loans, result.session.monthly.loans)
-        assertEquals(original.monthly.loanRates, result.session.monthly.loanRates)
-        assertEquals(original.monthly.depositRates, result.session.monthly.depositRates)
-        assertEquals(original.monthly.loanDue, result.session.monthly.loanDue)
-        assertEquals(original.monthly.depositMaturity, result.session.monthly.depositMaturity)
+        assertEquals(original.bank.deposits, result.session.bank.deposits)
+        assertEquals(original.bank.loans, result.session.bank.loans)
+        assertEquals(original.bank.loanRates, result.session.bank.loanRates)
+        assertEquals(original.bank.depositRates, result.session.bank.depositRates)
+        assertEquals(original.bank.loanDue, result.session.bank.loanDue)
+        assertEquals(original.bank.depositMaturity, result.session.bank.depositMaturity)
     }
 
     // Блок 6c: условный плановый пересчёт цен формулами UpdatePrices §10
@@ -1067,8 +1069,8 @@ class MonthCloseTest {
         )
 
         // Блок 4 начисляет по ставкам до пересчёта (10% и 20%), а не по 1545/30.
-        assertEquals(BigDecimal("1100.00"), result.session.player.depositsTotal)
-        assertEquals(BigDecimal("600.00"), result.session.player.loansTotal)
+        assertEquals(BigDecimal("1100.00"), result.session.bank.depositsTotal)
+        assertEquals(BigDecimal("600.00"), result.session.bank.loansTotal)
         assertEquals(
             BankUpdate(
                 deposits = MoneyDelta(BigDecimal("1000.00"), BigDecimal("1100.00")),
