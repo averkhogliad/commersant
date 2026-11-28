@@ -41,8 +41,21 @@ private const val DAY_MILLIS: Long = 3_000
 /** Сумма вклада, применяемого перед каждым закрытием месяца. */
 private val DEPOSIT_AMOUNT: BigDecimal = BigDecimal("1000.00")
 
-/** Сумма заёма, применяемого перед каждым закрытием месяца. */
-private val LOAN_AMOUNT: BigDecimal = BigDecimal("500.00")
+/**
+ * Сумма заёма, применяемого перед каждым закрытием месяца.
+ *
+ * Сумма мала осознанно: ставка слота кредита — мировая кредитная ставка ядра на момент
+ * операции (`BankOperations`), а заметность фикстуры (`8000`) уводит её в тысячи процентов,
+ * поэтому слот заёма за срок в два закрытия растёт на порядки. При сумме `500.00` погашение
+ * третьего закрытия (≈`225000`) уводит баланс в минус, и следующий `OpenDeposit(1000.00)`
+ * получает `INSUFFICIENT_FUNDS`; при `20.00` все скриптованные операции остаются `Accepted`
+ * на всём окне пяти закрытий, а события срока (выплата вклада и погашение кредита) реально
+ * наступают и проверяются ниже.
+ */
+private val LOAN_AMOUNT: BigDecimal = BigDecimal("20.00")
+
+/** Нулевая денежная сумма scale 2 для сверок без событий срока. */
+private val ZERO_MONEY: BigDecimal = MoneyMath.of(0)
 
 // Границы и пороги месячного расчёта (MonthClose держит их приватными; здесь они
 // повторяют текущий инвариант, закреплённый `MonthDrawOrderTest`).
@@ -215,6 +228,13 @@ private fun MonthClosed.rngDerived(): RngDerivedPayload = RngDerivedPayload(
  * `GameEngine.bank`; партия идёт по настоящему `SeededRandomSource(FIXED_SEED)`,
  * поэтому сравнение с партией без операций доказывает, что интенты не расходуют
  * розыгрыши и не сдвигают поток.
+ *
+ * Финансирование последовательности: суммы операций выбраны так, чтобы каждая
+ * операция была `Accepted` на всём окне, — баланс фикстуры (`100000.00`) покрывает
+ * вклады, а малый заём не даёт погашению с процентами превысить баланс (см.
+ * [LOAN_AMOUNT]). Сроки при этом наступают: вклад закрывается на третьем закрытии
+ * после операции, кредит — на втором, поэтому события срока попадают в окно
+ * прогона и проверяются вызывающим тестом.
  */
 private fun TestScope.playFixedSeedGame(
     startDate: LocalDate,
@@ -391,6 +411,75 @@ private fun GameRun.assertDrawInvariant() {
 }
 
 /**
+ * Номера закрытий, на которых наступает срок слота, открытого перед закрытием своего
+ * месяца: срок [termMonths] тикает на каждом закрытии, поэтому слот месяца `m` закрывается
+ * на закрытии `m + termMonths − 1`. Закрытия за пределами окна не учитываются.
+ */
+private fun termEventCloses(months: Int, termMonths: Double): Set<Int> =
+    (1..months)
+        .map { month -> month + termMonths.toInt() - 1 }
+        .filter { closeNumber -> closeNumber <= months }
+        .toSet()
+
+/**
+ * Индекс месячного слота, срок которого наступает на закрытии [closeNumber]; `null` —
+ * на этом закрытии срок этого вида не наступает. Месяц слота — месяц операции, то есть
+ * месяц последнего дня перед закрытием, отстоящий от текущего на `termMonths − 1` закрытий.
+ */
+private fun termClosingSlot(
+    run: GameRun,
+    closeNumber: Int,
+    termMonths: Double,
+    eventCloses: Set<Int>,
+): Int? {
+    if (closeNumber !in eventCloses) {
+        return null
+    }
+    val openedBeforeClose = closeNumber - (termMonths.toInt() - 1)
+    return run.snapshotsBeforeClose[openedBeforeClose - 1].date.monthValue - 1
+}
+
+/**
+ * Сумма слотов вида, закрытых сроком на этом закрытии: итог после начисления процентов
+ * (`MoneyDelta.current`) минус итог снапшота после закрытия (слот обнулён). Ноль — событий
+ * срока не было.
+ */
+private fun closedTermAmount(accruedTotal: BigDecimal, totalAfterClose: BigDecimal): BigDecimal =
+    MoneyMath.normalize(accruedTotal.subtract(totalAfterClose))
+
+/**
+ * Событие срока одного вида на закрытии: при наступившем сроке слот обнулён, срок сброшен,
+ * а сумма закрытия списана/начислена; при ненаступившем — движений нет и поле payload
+ * остаётся без значения.
+ *
+ * Значение поля `depositPayout`/`loanRepayment` заполняет отдельная задача цикла
+ * (`add-bank-payouts`, tasks 3.1 — заполнение декларированных payload-полей); до её
+ * внедрения поле объявлено, но без значения. Фикстура не фиксирует момент заполнения:
+ * при наличии значения оно обязано быть ровно суммой закрытых слотов.
+ */
+private fun assertTermEvent(
+    event: MonthClosed,
+    kind: String,
+    closed: BigDecimal,
+    payload: BigDecimal?,
+    slotAfter: BigDecimal?,
+    termAfter: Double?,
+) {
+    val month = event.closedMonth
+    if (slotAfter == null || termAfter == null) {
+        assertEquals(ZERO_MONEY, closed, "$month: no $kind slot reaches its term on this close")
+        assertNull(payload, "$month: without a $kind term event the declared payload field stays unset")
+        return
+    }
+    assertTrue(closed.signum() > 0, "$month: the $kind slot must close by maturity")
+    assertEquals(ZERO_MONEY, slotAfter, "$month: the closed $kind slot is reset to zero")
+    assertEquals(0.0, termAfter, "$month: the closed $kind term is reset")
+    if (payload != null) {
+        assertEquals(closed, payload, "$month: the $kind payload carries the closed slot sum")
+    }
+}
+
+/**
  * Инвариант единого потока случайности на фиксированном сиде
  * (`openspec/changes/add-bank-mechanics/specs/game/bank-operations/spec.md`,
  * «Последовательность розыгрышей не смещается»; delta `game/month`, «Декларация
@@ -401,7 +490,10 @@ private fun GameRun.assertDrawInvariant() {
  * журналу обращений с теми же значениями. Сравниваются RNG-производные части:
  * начисления и цены payload, цены/ставки/отопление/истории снимка. Баланс и суммы
  * вкладов/кредитов намеренно различаются — операции меняют банковское состояние,
- * и это их назначение; инвариант к ним не относится.
+ * и это их назначение; инвариант к ним не относится. В партии с операциями в окне
+ * прогона наступают сроки вкладов и кредитов: события срока проверяются по
+ * банковскому состоянию снапшотов (обнуление слота и срока, движение баланса),
+ * в партии без операций слотов нет и payload-поля срока остаются без значений.
  */
 class BankFixedSeedInvariantTest {
 
@@ -438,12 +530,55 @@ class BankFixedSeedInvariantTest {
             )
         }
 
-        // Декларированные поля выплаты и погашения не заполняются в обеих партиях.
-        for (run in listOf(reference, withBank)) {
-            run.events.forEach { event ->
-                assertNull(event.bankUpdate.depositPayout, "${event.closedMonth}: depositPayout is declared as null")
-                assertNull(event.bankUpdate.loanRepayment, "${event.closedMonth}: loanRepayment is declared as null")
-            }
+        // Декларированные поля срока в партии без операций не заполняются: слотов нет.
+        for (event in reference.events) {
+            assertNull(event.bankUpdate.depositPayout, "${event.closedMonth}: the reference run has no deposit slots")
+            assertNull(event.bankUpdate.loanRepayment, "${event.closedMonth}: the reference run has no loan slots")
+        }
+
+        // События срока партии с операциями: слот месяца `m` закрывается на закрытии
+        // `m + term − 1` (BankOperations: вклад — срок 3, кредит — срок 2), поэтому выплата
+        // приходится на третье, четвёртое и пятое закрытия, погашение — на второе..пятое.
+        val depositEventCloses = termEventCloses(months, BankOperations.DEPOSIT_TERM_MONTHS)
+        val loanEventCloses = termEventCloses(months, BankOperations.LOAN_TERM_MONTHS)
+        withBank.events.forEachIndexed { index, event ->
+            val closeNumber = index + 1
+            val before = withBank.snapshotsBeforeClose[index]
+            val after = withBank.snapshotsAfterClose[index]
+            val depositClosed = closedTermAmount(event.bankUpdate.deposits.current, after.bank.depositsTotal)
+            val loanClosed = closedTermAmount(event.bankUpdate.loans.current, after.bank.loansTotal)
+            val depositSlot = termClosingSlot(withBank, closeNumber, BankOperations.DEPOSIT_TERM_MONTHS, depositEventCloses)
+            val loanSlot = termClosingSlot(withBank, closeNumber, BankOperations.LOAN_TERM_MONTHS, loanEventCloses)
+
+            assertTermEvent(
+                event = event,
+                kind = "deposit",
+                closed = depositClosed,
+                payload = event.bankUpdate.depositPayout,
+                slotAfter = depositSlot?.let { slot -> after.bank.deposits[slot] },
+                termAfter = depositSlot?.let { slot -> after.bank.depositMaturity[slot] },
+            )
+            assertTermEvent(
+                event = event,
+                kind = "loan",
+                closed = loanClosed,
+                payload = event.bankUpdate.loanRepayment,
+                slotAfter = loanSlot?.let { slot -> after.bank.loans[slot] },
+                termAfter = loanSlot?.let { slot -> after.bank.loanDue[slot] },
+            )
+
+            // Движение баланса закрытия: начисления списаны, выплата начислена, погашение списано.
+            val taxes = event.taxes.fold(ZERO_MONEY) { total, charge -> total.add(charge.amount) }
+            assertEquals(
+                MoneyMath.normalize(
+                    before.player.balance
+                        .subtract(taxes)
+                        .add(depositClosed)
+                        .subtract(loanClosed),
+                ),
+                after.player.balance,
+                "${event.closedMonth}: the close moves the balance by taxes, payout and repayment only",
+            )
         }
 
         // Обе партии закрывают месяцы ровно по текущему сценарию розыгрышей.

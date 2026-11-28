@@ -2,6 +2,7 @@ package net.averkhoglyad.commersant.core.application.month
 
 import net.averkhoglyad.commersant.core.domain.event.PriceAsset
 import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
+import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -138,6 +139,80 @@ private fun close(
     previousDate = previousDate,
     nextDate = nextDate,
     random = random,
+)
+
+/** Слот банка теста: индекс месяца `0..11`, сумма, срок и ставка начисления. */
+private data class TermSlot(
+    val index: Int,
+    val sum: String,
+    val term: Double,
+    val rate: Double = 0.0,
+)
+
+/** Сессия закрытия мая с заданными слотами вкладов и кредитов. */
+private fun maySessionWithTerms(
+    depositSlots: List<TermSlot> = emptyList(),
+    loanSlots: List<TermSlot> = emptyList(),
+): GameSession {
+    val base = maySession()
+    val deposits = base.bank.deposits.toMutableList()
+    val depositMaturity = base.bank.depositMaturity.toMutableList()
+    val depositRates = base.bank.depositRates.toMutableList()
+    depositSlots.forEach { slot ->
+        deposits[slot.index] = BigDecimal(slot.sum)
+        depositMaturity[slot.index] = slot.term
+        depositRates[slot.index] = slot.rate
+    }
+    val loans = base.bank.loans.toMutableList()
+    val loanDue = base.bank.loanDue.toMutableList()
+    val loanRates = base.bank.loanRates.toMutableList()
+    loanSlots.forEach { slot ->
+        loans[slot.index] = BigDecimal(slot.sum)
+        loanDue[slot.index] = slot.term
+        loanRates[slot.index] = slot.rate
+    }
+    return base.copy(
+        bank = base.bank.copy(
+            depositsTotal = totalOf(deposits),
+            loansTotal = totalOf(loans),
+            deposits = deposits,
+            loans = loans,
+            depositMaturity = depositMaturity,
+            loanDue = loanDue,
+            depositRates = depositRates,
+            loanRates = loanRates,
+        ),
+    )
+}
+
+/** Денежная сумма списка слотов с единственной нормировкой scale 2. */
+private fun totalOf(slots: List<BigDecimal>): BigDecimal =
+    MoneyMath.normalize(slots.fold(BigDecimal.ZERO) { total, slot -> total.add(slot) })
+
+/**
+ * Скрипт закрытия мая без условных ветвей: три начисления, отопление, `R1`/`R2`
+ * блока 5 и порог 6c (`0.75` — пересчёта цен нет). Ровно семь розыгрышей в
+ * фиксированном порядке.
+ */
+private fun maySevenDrawScript(): List<Draw> = listOf(
+    numbers(1, 100_001, 1), // начисление налога
+    numbers(1, 100_001, 2), // счёт за дом
+    numbers(1, 100_001, 3), // счёт за землю
+    real(0.5), // отопление: закрылся май, K = 4
+    real(0.0), // R1 блока 5
+    real(0.0), // R2 блока 5
+    real(0.75), // порог 6c: R >= 0.75 — пересчёта нет
+)
+
+/** Ожидаемый журнал семи розыгрышей мая без условных ветвей. */
+private val MAY_SEVEN_DRAW_ORDER = listOf(
+    "int(1,100001)",
+    "int(1,100001)",
+    "int(1,100001)",
+    "double",
+    "double",
+    "double",
+    "double",
 )
 
 /**
@@ -298,5 +373,58 @@ class MonthDrawOrderTest {
         assertEquals(1465, result.session.world.creditInterest)
         assertEquals(30, result.session.world.debtInterest)
         assertEquals(emptyList(), result.event.priceUpdates)
+    }
+
+    @Test
+    fun `may with active terms and maturity events consumes the same seven draws`() {
+        // Контрольная партия без сроков: закрытие мая тратит ровно семь розыгрышей
+        // в прежнем порядке. Партия со сроками в том же закрытии тикает два срока и
+        // закрывает два слота (выплата вклада и погашение кредита) — ни тик, ни
+        // закрытия не добавляют обращений к источнику случайности.
+        val referenceRandom = OrderScriptedRandomSource(maySevenDrawScript())
+        close(maySession(), referenceRandom, MAY_31, JUNE_1)
+
+        val termsRandom = OrderScriptedRandomSource(maySevenDrawScript())
+        val sessionWithTerms = maySessionWithTerms(
+            depositSlots = listOf(
+                TermSlot(index = 0, sum = "400.00", term = 1.0, rate = 10.0),
+                TermSlot(index = 3, sum = "100.00", term = 3.0),
+            ),
+            loanSlots = listOf(
+                TermSlot(index = 0, sum = "300.00", term = 1.0, rate = 10.0),
+                TermSlot(index = 5, sum = "50.00", term = 4.0),
+            ),
+        )
+        val result = close(sessionWithTerms, termsRandom, MAY_31, JUNE_1)
+
+        // Журнал партии со сроками совпадает с контрольным: те же семь обращений,
+        // тот же порядок и те же границы. Лишних розыгрышей нет.
+        assertEquals(referenceRandom.calls, termsRandom.calls)
+        assertEquals(MAY_SEVEN_DRAW_ORDER, termsRandom.calls)
+        assertEquals(7, termsRandom.calls.size)
+        assertEquals(0, referenceRandom.remaining)
+        assertEquals(0, termsRandom.remaining)
+
+        // Тик: сроки достигших нуля слотов обнулены, остальные уменьшены на единицу;
+        // нулевые сроки не тронуты.
+        assertEquals(0.0, result.session.bank.depositMaturity[0], 0.0)
+        assertEquals(2.0, result.session.bank.depositMaturity[3], 0.0)
+        assertEquals(0.0, result.session.bank.loanDue[0], 0.0)
+        assertEquals(3.0, result.session.bank.loanDue[5], 0.0)
+        assertEquals(0.0, result.session.bank.depositMaturity[1], 0.0)
+        assertEquals(0.0, result.session.bank.loanDue[1], 0.0)
+
+        // Закрытия этого же закрытия: выплата и погашение с начислением того же
+        // закрытия (ставки слотов 10%), без обращений к случайности.
+        assertEquals(BigDecimal("440.00"), result.event.bankUpdate.depositPayout)
+        assertEquals(BigDecimal("330.00"), result.event.bankUpdate.loanRepayment)
+        assertEquals(BigDecimal("0.00"), result.session.bank.deposits[0])
+        assertEquals(BigDecimal("0.00"), result.session.bank.loans[0])
+        assertEquals(BigDecimal("100.00"), result.session.bank.deposits[3])
+        assertEquals(BigDecimal("50.00"), result.session.bank.loans[5])
+        assertEquals(BigDecimal("100.00"), result.session.bank.depositsTotal)
+        assertEquals(BigDecimal("50.00"), result.session.bank.loansTotal)
+        // 100000.00 − 0.06 начислений + 440.00 выплаты − 330.00 погашения.
+        assertEquals(BigDecimal("100109.94"), result.session.player.balance)
     }
 }

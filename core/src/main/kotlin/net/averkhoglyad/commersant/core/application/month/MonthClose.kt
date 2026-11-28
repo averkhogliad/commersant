@@ -41,7 +41,16 @@ import java.time.YearMonth
  *   вызовом, сброс за границами `[22.0..500.0]` и `[140.0..180.0]`), при `R ≥ 0.75`
  *   оставляет цены нетронутыми и публикует пустой `priceUpdates`;
  * - блок 7: записывает цены наступившего месяца в истории цен текущими значениями
- *   каждый месяц, независимо от результата блока 6c.
+ *   каждый месяц, независимо от результата блока 6c;
+ * - обработка сроков (change `add-bank-payouts`): после истории цен тикает сроки
+ *   вкладов и кредитов по всем 12 слотам, выплачивает вклады и погашает кредиты,
+ *   достигшие срока: сумма слота вклада начисляется на баланс, сумма слота кредита
+ *   списывается с баланса (отрицательный баланс допустим), итоговые суммы вкладов
+ *   и кредитов уменьшаются на слот, месячный слот и срок обнуляются. Обращений
+ *   к источнику случайности нет;
+ * - payload события (change `add-bank-payouts`): поля `depositPayout`/`loanRepayment`
+ *   получают суммарные выплату и погашение этого закрытия; без событий срока оба поля
+ *   остаются `null` (значения по умолчанию декларации).
  *
  * Не подчиняет счета периодичности оригинала (дом — каждый третий месяц, земля — каждый
  * четвёртый), не трогает запас нефти игрока, таблицы стоимостей активов и банковские
@@ -52,7 +61,10 @@ import java.time.YearMonth
  * месяца», §«Порядок фаз и розыгрышей месяца», §«Payload и история при не-обновлении цен»;
  * change `add-bank-accrual` (блок 4 по слотам), дельта `game/month` «Начисление процентов
  * банка по слотам», design §«Формула и порядок блока 4»;
- * RE: `reverse/STATE_7.48.md` §10 (EndOfMonth, `UpdatePrices`), §15 (связка ставок).
+ * change `add-bank-payouts` (обработка сроков, выплата вклада), design §«Размещение
+ * обработки сроков внутри месячного расчёта», §«Правила выплаты и погашения»;
+ * RE: `reverse/STATE_7.48.md` §9 (фазы 8 и 10 дневного цикла), §10 (EndOfMonth,
+ * `UpdatePrices`), §15 (связка ставок).
  */
 object MonthClose {
 
@@ -201,6 +213,8 @@ object MonthClose {
         val oilHistory = session.monthly.oilHistory.toMutableList()
         oilHistory[monthIndex] = oilPrice
 
+        val settled = settleBankTerms(accruedBank, balance)
+
         val updatedSession = session.copy(
             world = session.world.copy(
                 landPrice = landPrice,
@@ -212,9 +226,9 @@ object MonthClose {
                 debtInterest = debtInterest,
             ),
             player = session.player.copy(
-                balance = balance,
+                balance = settled.balance,
             ),
-            bank = accruedBank,
+            bank = settled.bank,
             monthly = session.monthly.copy(
                 landHistory = landHistory,
                 oilHistory = oilHistory,
@@ -227,6 +241,8 @@ object MonthClose {
             bankUpdate = BankUpdate(
                 deposits = MoneyDelta(previous = depositsPrevious, current = depositsCurrent),
                 loans = MoneyDelta(previous = loansPrevious, current = loansCurrent),
+                depositPayout = settled.depositPayout,
+                loanRepayment = settled.loanRepayment,
             ),
             priceUpdates = if (priceRecalculation != null) {
                 listOf(
@@ -378,6 +394,109 @@ object MonthClose {
         val interest = MoneyMath.multiplyBy(slot, BigDecimal.valueOf(rate).divide(PERCENT))
         return MoneyMath.normalize(slot.add(interest))
     }
+
+    /**
+     * Тик сроков, выплата вкладов и погашение кредитов, достигших срока
+     * (change `add-bank-payouts`).
+     *
+     * Выполняется после начисления процентов и истории цен, до сборки снапшота и payload:
+     * 1. срок каждого ненулевого `depositMaturity[i]` / `loanDue[i]` уменьшается на
+     *    единицу по всем 12 слотам ([tickedTerm]); слоты с нулевым сроком не тикаются;
+     * 2. вклад, срок которого тиком обнулился, выплачивается: сумма слота начисляется
+     *    на баланс (`balance + slot`), итоговая сумма вкладов уменьшается ровно на слот,
+     *    месячный слот и срок обнуляются (`reverse/STATE_7.48.md` §9, фаза 10:
+     *    `balance += deposits[m][P]; deposits_sum -= deposits[m][P]`);
+     * 3. кредит, срок которого тиком обнулился, погашается: сумма слота списывается
+     *    с баланса (`balance − slot`, отрицательный баланс допускается — банкротство
+     *    не выполняется), итоговая сумма кредитов уменьшается ровно на слот, месячный
+     *    слот и срок обнуляются (design §«Правила выплаты и погашения»).
+     *
+     * Сумма выплаты и погашения — слот целиком, включая проценты того же закрытия
+     * (начисление блока 4 уже применено). Источник случайности не используется. Слот
+     * с ненулевым сроком и нулевой суммой (невозможное состояние механики) закрывается
+     * без денежного движения.
+     *
+     * Суммы выплаты и погашения собираются по всем слотам вида, закрывшимся этим
+     * закрытием: в декларации payload на каждый вид приходится одно поле, поэтому в него
+     * попадает суммарная величина всех событий срока закрытия (design §«Заполнение
+     * payload-полей и совместимость консюмеров», drift D3 плана цикла). Вид без событий
+     * срока возвращается как `null` — соответствующее поле payload остаётся без значения.
+     *
+     * Решение design по `loansTotal`: постановка называет уменьшение итоговой суммы
+     * только для вклада; для кредита оно принимается по симметрии с вкладом
+     * и семантикой «общая сумма активных обязательств». Без уменьшения `loansTotal`
+     * перестаёт совпадать с суммой активных слотов, что искажает начисления следующих
+     * закрытий и прежний состав payload (design §«Правила выплаты и погашения»,
+     * обоснование).
+     */
+    private fun settleBankTerms(bank: BankState, balance: BigDecimal): BankTermsSettlement {
+        val depositMaturity = bank.depositMaturity.toMutableList()
+        val loanDue = bank.loanDue.toMutableList()
+        for (month in 0 until BankState.MONTHS_COUNT) {
+            depositMaturity[month] = tickedTerm(depositMaturity[month])
+            loanDue[month] = tickedTerm(loanDue[month])
+        }
+
+        val deposits = bank.deposits.toMutableList()
+        var depositsTotal = bank.depositsTotal
+        val loans = bank.loans.toMutableList()
+        var loansTotal = bank.loansTotal
+        var settledBalance = balance
+        var depositPayout: BigDecimal? = null
+        var loanRepayment: BigDecimal? = null
+        for (month in 0 until BankState.MONTHS_COUNT) {
+            val reachedTerm = bank.depositMaturity[month] > 0.0 && depositMaturity[month] == 0.0
+            if (reachedTerm && deposits[month] > BigDecimal.ZERO) {
+                val closingSum = deposits[month]
+                settledBalance = MoneyMath.normalize(settledBalance.add(closingSum))
+                depositsTotal = MoneyMath.normalize(depositsTotal.subtract(closingSum))
+                depositPayout = sumOfTermEvents(depositPayout, closingSum)
+                deposits[month] = MoneyMath.of(0)
+            }
+        }
+        for (month in 0 until BankState.MONTHS_COUNT) {
+            val reachedTerm = bank.loanDue[month] > 0.0 && loanDue[month] == 0.0
+            if (reachedTerm && loans[month] > BigDecimal.ZERO) {
+                val closingSum = loans[month]
+                settledBalance = MoneyMath.normalize(settledBalance.subtract(closingSum))
+                loansTotal = MoneyMath.normalize(loansTotal.subtract(closingSum))
+                loanRepayment = sumOfTermEvents(loanRepayment, closingSum)
+                loans[month] = MoneyMath.of(0)
+            }
+        }
+
+        return BankTermsSettlement(
+            bank = bank.copy(
+                depositsTotal = depositsTotal,
+                loansTotal = loansTotal,
+                deposits = deposits,
+                loans = loans,
+                depositMaturity = depositMaturity,
+                loanDue = loanDue,
+            ),
+            balance = settledBalance,
+            depositPayout = depositPayout,
+            loanRepayment = loanRepayment,
+        )
+    }
+
+    /** Сумма событий срока одного вида: накопленное значение плюс закрывшийся слот. */
+    private fun sumOfTermEvents(accumulated: BigDecimal?, closingSum: BigDecimal): BigDecimal =
+        MoneyMath.normalize((accumulated ?: BigDecimal.ZERO).add(closingSum))
+
+    /** Срок после месячного тика: положительный уменьшается на единицу, нулевой не меняется. */
+    private fun tickedTerm(term: Double): Double = if (term > 0.0) term - 1.0 else term
+
+    /**
+     * Результат обработки сроков: банк после тика/выплат, новый баланс игрока и суммарные
+     * выплата/погашение закрытия (`null` — событий срока этого вида не было).
+     */
+    private data class BankTermsSettlement(
+        val bank: BankState,
+        val balance: BigDecimal,
+        val depositPayout: BigDecimal?,
+        val loanRepayment: BigDecimal?,
+    )
 
     /**
      * Плановый пересчёт цен (`UpdatePrices` §10, блок 6c) одним вызовом.

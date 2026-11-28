@@ -498,8 +498,10 @@ class MonthCloseTest {
 
         assertEquals(original.bank.loanRates, result.session.bank.loanRates)
         assertEquals(original.bank.depositRates, result.session.bank.depositRates)
-        assertEquals(original.bank.depositMaturity, result.session.bank.depositMaturity)
-        assertEquals(original.bank.loanDue, result.session.bank.loanDue)
+        // Обработка сроков (add-bank-payouts) тикает все ненулевые сроки на −1: слоты
+        // и итоги меняет только начисление, сроки — отдельная фаза закрытия.
+        assertEquals(List(12) { 29.0 + it }, result.session.bank.depositMaturity)
+        assertEquals(List(12) { 39.0 + it }, result.session.bank.loanDue)
         assertEquals(BigDecimal("0.00"), result.session.bank.deposits[1])
         assertEquals(BigDecimal("0.00"), result.session.bank.loans[0])
         assertEquals(BigDecimal("999.97"), result.session.player.balance)
@@ -523,7 +525,7 @@ class MonthCloseTest {
     }
 
     @Test
-    fun `rates are recalculated while slot rates and terms stay unchanged`() {
+    fun `rates are recalculated while slot rates stay unchanged and terms tick`() {
         val base = session(depositsTotal = "1000.00", loansTotal = "500.00")
         val original = base.copy(
             bank = base.bank.copy(
@@ -553,8 +555,10 @@ class MonthCloseTest {
         )
         assertEquals(original.bank.loanRates, result.session.bank.loanRates)
         assertEquals(original.bank.depositRates, result.session.bank.depositRates)
-        assertEquals(original.bank.loanDue, result.session.bank.loanDue)
-        assertEquals(original.bank.depositMaturity, result.session.bank.depositMaturity)
+        // Обработка сроков (add-bank-payouts) тикает все ненулевые сроки на −1, ставки
+        // слотов остаются прежними.
+        assertEquals(List(12) { 9.0 + it }, result.session.bank.loanDue)
+        assertEquals(List(12) { 19.0 + it }, result.session.bank.depositMaturity)
     }
 
     // Блок 6c: условный плановый пересчёт цен формулами UpdatePrices §10

@@ -2,6 +2,8 @@ package net.averkhoglyad.commersant.core.application.month
 
 import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
+import net.averkhoglyad.commersant.core.domain.event.TaxKind
+import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import java.math.BigDecimal
@@ -22,6 +24,64 @@ private object FixedRandomSource : RandomSource {
 
     override fun nextDouble(): Double = 0.9
 }
+
+/** Источник случайности с журналом обращений: проверка негативного скоупа T3. */
+private class RecordingRandomSource : RandomSource {
+
+    val intBounds = mutableListOf<IntRange>()
+    val doubles = mutableListOf<Double>()
+
+    override fun nextInt(fromInclusive: Int, untilExclusive: Int): Int {
+        intBounds += fromInclusive until untilExclusive
+        return fromInclusive
+    }
+
+    override fun nextDouble(): Double {
+        doubles += 0.9
+        return 0.9
+    }
+}
+
+private val MAY_31 = LocalDate.of(1999, 5, 31)
+private val JUNE_1 = LocalDate.of(1999, 6, 1)
+
+/** Сессия с балансом `1000.00` и заданными слотами вкладов/кредитов. */
+private fun session(
+    depositSlots: Map<Int, Pair<String, Double>> = emptyMap(),
+    loanSlots: Map<Int, Pair<String, Double>> = emptyMap(),
+): GameSession {
+    val base = TestGameSessions.assembled()
+    val deposits = base.bank.deposits.toMutableList()
+    val depositMaturity = base.bank.depositMaturity.toMutableList()
+    depositSlots.forEach { (index, slot) ->
+        deposits[index] = BigDecimal(slot.first)
+        depositMaturity[index] = slot.second
+    }
+    val loans = base.bank.loans.toMutableList()
+    val loanDue = base.bank.loanDue.toMutableList()
+    loanSlots.forEach { (index, slot) ->
+        loans[index] = BigDecimal(slot.first)
+        loanDue[index] = slot.second
+    }
+    return base.copy(
+        player = base.player.copy(balance = BigDecimal("1000.00")),
+        bank = base.bank.copy(
+            depositsTotal = deposits.fold(BigDecimal.ZERO) { total, sum -> total.add(sum) },
+            loansTotal = loans.fold(BigDecimal.ZERO) { total, sum -> total.add(sum) },
+            deposits = deposits,
+            loans = loans,
+            depositMaturity = depositMaturity,
+            loanDue = loanDue,
+        ),
+    )
+}
+
+private fun close(session: GameSession, random: RandomSource = FixedRandomSource) = MonthClose.close(
+    session = session,
+    previousDate = MAY_31,
+    nextDate = JUNE_1,
+    random = random,
+)
 
 class MonthCloseBankPayloadTest {
 
@@ -61,5 +121,98 @@ class MonthCloseBankPayloadTest {
             ),
             bankUpdate,
         )
+    }
+
+    // T3, критерий 1: выплата заполняет поле суммы выплаты, поле погашения без значения.
+
+    @Test
+    fun `deposit term event fills deposit payout and leaves loan repayment unset`() {
+        val result = close(session(depositSlots = mapOf(0 to ("200.00" to 1.0))))
+
+        val update = result.event.bankUpdate
+
+        assertEquals(BigDecimal("200.00"), update.depositPayout)
+        assertNull(update.loanRepayment)
+        // Прежний состав payload: вклады до/после начисления (ставка слота нулевая),
+        // кредиты без изменений, три начисления, ценовых обновлений нет.
+        assertEquals(MoneyDelta(BigDecimal("200.00"), BigDecimal("200.00")), update.deposits)
+        assertEquals(MoneyDelta(BigDecimal("0.00"), BigDecimal("0.00")), update.loans)
+        assertEquals(listOf(TaxKind.INCOME, TaxKind.HOUSE, TaxKind.LAND), result.event.taxes.map { it.kind })
+        assertEquals(0, result.event.priceUpdates.size)
+        // 1000.00 − 0.03 начислений + 200.00 выплаты.
+        assertEquals(BigDecimal("1199.97"), result.session.player.balance)
+    }
+
+    // T3, критерий 2: погашение заполняет поле суммы погашения, поле выплаты без значения.
+
+    @Test
+    fun `loan term event fills loan repayment and leaves deposit payout unset`() {
+        val result = close(session(loanSlots = mapOf(2 to ("300.00" to 1.0))))
+
+        val update = result.event.bankUpdate
+
+        assertEquals(BigDecimal("300.00"), update.loanRepayment)
+        assertNull(update.depositPayout)
+        assertEquals(MoneyDelta(BigDecimal("300.00"), BigDecimal("300.00")), update.loans)
+        assertEquals(MoneyDelta(BigDecimal("0.00"), BigDecimal("0.00")), update.deposits)
+        // 1000.00 − 0.03 начислений − 300.00 погашения.
+        assertEquals(BigDecimal("699.97"), result.session.player.balance)
+    }
+
+    // T3, критерий 4 (D3): несколько слотов одного вида в одном закрытии — сумма выплат.
+
+    @Test
+    fun `several deposit slots closing in one close carry the summed payout`() {
+        val result = close(
+            session(
+                depositSlots = mapOf(
+                    0 to ("100.00" to 1.0),
+                    6 to ("100.00" to 1.0),
+                ),
+            ),
+        )
+
+        assertEquals(BigDecimal("200.00"), result.event.bankUpdate.depositPayout)
+        assertNull(result.event.bankUpdate.loanRepayment)
+        assertEquals(BigDecimal("0.00"), result.session.bank.depositsTotal)
+        // 1000.00 − 0.03 начислений + 100.00 + 100.00 одной суммарной выплаты.
+        assertEquals(BigDecimal("1199.97"), result.session.player.balance)
+    }
+
+    // T3: события срока обоих видов в одном закрытии заполняют каждое своё поле.
+
+    @Test
+    fun `deposit payout and loan repayment in one close fill their own fields`() {
+        val result = close(
+            session(
+                depositSlots = mapOf(0 to ("200.00" to 1.0)),
+                loanSlots = mapOf(1 to ("300.00" to 1.0)),
+            ),
+        )
+
+        assertEquals(BigDecimal("200.00"), result.event.bankUpdate.depositPayout)
+        assertEquals(BigDecimal("300.00"), result.event.bankUpdate.loanRepayment)
+        // 1000.00 − 0.03 начислений + 200.00 выплаты − 300.00 погашения.
+        assertEquals(BigDecimal("899.97"), result.session.player.balance)
+    }
+
+    // T3, negative scope: заполнение полей не меняет розыгрыши, начисления и цены.
+
+    @Test
+    fun `filling payout fields does not change draws taxes or price block`() {
+        val withPayoutRandom = RecordingRandomSource()
+        val withoutPayoutRandom = RecordingRandomSource()
+
+        val withPayoutResult = close(
+            session(depositSlots = mapOf(0 to ("200.00" to 1.0))),
+            withPayoutRandom,
+        )
+        val withoutPayoutResult = close(session(), withoutPayoutRandom)
+
+        assertEquals(withoutPayoutRandom.intBounds, withPayoutRandom.intBounds)
+        assertEquals(withoutPayoutRandom.doubles, withPayoutRandom.doubles)
+        assertEquals(withoutPayoutResult.event.taxes, withPayoutResult.event.taxes)
+        assertEquals(withoutPayoutResult.event.priceUpdates, withPayoutResult.event.priceUpdates)
+        assertEquals(withoutPayoutResult.session.world, withPayoutResult.session.world)
     }
 }
