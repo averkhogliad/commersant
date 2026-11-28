@@ -1,0 +1,5 @@
+schema: agentic
+created: 2026-11-28
+goal: Устранить MINOR-дефекты тестовой инфраструктуры и KDoc, зафиксированные
+  гейтами циклов estate и estate-trade
+skip_specs: true
