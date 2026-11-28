@@ -51,6 +51,9 @@ import java.time.YearMonth
  * - payload события (change `add-bank-payouts`): поля `depositPayout`/`loanRepayment`
  *   получают суммарные выплату и погашение этого закрытия; без событий срока оба поля
  *   остаются `null` (значения по умолчанию декларации).
+ * - раздел имущества в payload (change `add-estate-state`): `estate` берётся из входного
+ *   снимка (`session.estate`) — имущество расчётом не меняется, розыгрышей раздел
+ *   не расходует.
  *
  * Не подчиняет счета периодичности оригинала (дом — каждый третий месяц, земля — каждый
  * четвёртый), не трогает запас нефти игрока, таблицы стоимостей активов и банковские
@@ -237,6 +240,7 @@ object MonthClose {
 
         val event = MonthClosed(
             closedMonth = closedMonth,
+            estate = session.estate,
             taxes = charges,
             bankUpdate = BankUpdate(
                 deposits = MoneyDelta(previous = depositsPrevious, current = depositsCurrent),

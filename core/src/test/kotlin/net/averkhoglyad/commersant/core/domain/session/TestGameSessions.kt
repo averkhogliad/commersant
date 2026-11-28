@@ -7,8 +7,8 @@ import java.time.LocalDate
 /**
  * Тестовый фиксатор сборной сессии.
  *
- * Минимальное состояние сессии (игрок, мир, даты, банк) для модульных тестов движка,
- * без розыгрышей: сборная сессия. Денежные величины — `BigDecimal` со scale 2,
+ * Минимальное состояние сессии (игрок, имущество, мир, даты, банк) для модульных тестов
+ * движка, без розыгрышей: сборная сессия. Денежные величины — `BigDecimal` со scale 2,
  * не-денежные — прежних типов (`openspec/changes/add-month-events/specs/game/money/spec.md`).
  * Источник: design `add-game-time` §«Минимальное состояние сессии с запасом».
  */
@@ -34,14 +34,16 @@ object TestGameSessions {
             name = "Аркадий",
             notability = 8_000.0,
             balance = MoneyMath.of(100_000),
-            oil = 200.0,
-            land = 75.0,
-            carLevel = 3,
-            houseLevel = 3,
-            carValue = MoneyMath.of(20_000),
-            houseValue = MoneyMath.of(10_000),
             birthday = LocalDate.of(1975, 3, 15),
             mafiaPercent = 0,
+        ),
+        estate = Estate(
+            carLevel = 3,
+            carValue = MoneyMath.of(20_000),
+            houseLevel = 3,
+            houseValue = MoneyMath.of(10_000),
+            oil = 200.0,
+            land = 75.0,
         ),
         bank = BankState(
             depositsTotal = MoneyMath.of(0),

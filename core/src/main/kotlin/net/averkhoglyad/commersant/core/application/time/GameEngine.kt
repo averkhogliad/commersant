@@ -15,6 +15,7 @@ import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
+import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.time.GameCalendar
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -27,6 +28,10 @@ import net.averkhoglyad.commersant.core.ports.random.RandomSource
  * Смена дня — [GameCalendar.nextDay]: дату и день недели гарантирует `LocalDate`.
  * Публикация — полный иммутабельный снапшот [state]: наблюдаемые поля меняются только
  * при смене дня и по intents, накопитель времени суток в снапшот не входит.
+ * Рядом со снапшотом публикуется поток состояния имущества [estate]: он обновляется вместе
+ * со снапшотом в той же смене дня и всегда равен полю [GameSession.estate] актуального
+ * снапшота; источник истины — по-прежнему [state]
+ * (`openspec/changes/add-estate-state/specs/game/estate/spec.md`).
  *
  * Месяц закрывается, когда наступившая дата — первое число: тогда [MonthClose] применяет
  * заглушечный месячный расчёт к снапшоту, и только после публикации обновлённого снапшота
@@ -62,6 +67,7 @@ class GameEngine(
     private var current: GameSession = session
 
     private val mutableState = MutableStateFlow(session)
+    private val mutableEstate = MutableStateFlow(session.estate)
     private val mutableEvents = MutableSharedFlow<GameEvent>(
         replay = 0,
         extraBufferCapacity = EVENTS_BUFFER_CAPACITY,
@@ -70,6 +76,16 @@ class GameEngine(
 
     /** Полный иммутабельный снапшот состояния партии. */
     val state: StateFlow<GameSession> = mutableState
+
+    /**
+     * Поток состояния имущества рядом со снапшотом.
+     *
+     * Новый подписчик получает текущее значение при подключении; значение всегда равно
+     * полю [GameSession.estate] актуального [state]. Имущество обновляется движком вместе
+     * со снапшотом в одном синхронизированном блоке смены дня; отдельных розыгрышей
+     * источник случайности на него не расходует.
+     */
+    val estate: StateFlow<Estate> = mutableEstate
 
     /** Поток событий движка; at-most-once, без воспроизведения позднему подписчику. */
     val events: Flow<GameEvent> = mutableEvents.asSharedFlow()
@@ -97,6 +113,7 @@ class GameEngine(
         if (nextDate.dayOfMonth != 1) {
             current = current.copy(date = nextDate)
             mutableState.value = current
+            mutableEstate.value = current.estate
             return
         }
 
@@ -110,6 +127,7 @@ class GameEngine(
         // Снапшот обновляется до события: подписчик в обработчике видит уже применённые эффекты.
         current = monthClose.session.copy(date = nextDate)
         mutableState.value = current
+        mutableEstate.value = current.estate
         mutableEvents.tryEmit(monthClose.event)
 
         // Декабрьская граница месяца совпадает с границей года: наступившее 1 января —

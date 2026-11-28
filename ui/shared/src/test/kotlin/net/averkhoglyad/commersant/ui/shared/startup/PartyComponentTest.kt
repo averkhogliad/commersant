@@ -22,6 +22,7 @@ import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
+import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import org.junit.jupiter.api.Test
@@ -702,6 +703,14 @@ class PartyComponentTest {
     private fun monthClosed(vararg charges: Pair<TaxKind, String>): MonthClosed =
         MonthClosed(
             closedMonth = YearMonth.of(1999, 1),
+            estate = Estate(
+                carLevel = 1,
+                carValue = BigDecimal("1000.00"),
+                houseLevel = 1,
+                houseValue = BigDecimal("2000.00"),
+                oil = 150.0,
+                land = 50.0,
+            ),
             taxes = charges.map { (kind, amount) ->
                 TaxCharge(kind = kind, amount = BigDecimal(amount))
             },

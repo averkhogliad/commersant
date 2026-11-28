@@ -5,6 +5,7 @@ import java.time.LocalDate
 /**
  * Иммутабельный снимок партии после стартовой инициализации.
  *
+ * Имущество партии — самостоятельное поле [estate] ([Estate]).
  * Банковское состояние вкладов и кредитов — самостоятельное поле [bank] ([BankState]),
  * рядом с паспортом [player] и месячными структурами [monthly].
  *
@@ -15,6 +16,7 @@ data class GameSession(
     val date: LocalDate,
     val world: World,
     val player: Player,
+    val estate: Estate,
     val bank: BankState,
     val monthly: MonthlyStructures,
     val prices: AssetPrices,

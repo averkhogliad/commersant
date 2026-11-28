@@ -3,8 +3,10 @@ package net.averkhoglyad.commersant.core.application.startup
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.BankState
+import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
+import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.domain.session.World
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -51,7 +53,7 @@ class StartNewGameTest {
         assertEquals(9, world.debtInterest)
         assertEquals(50, world.carPayoutRoll)
         assertEquals(51, world.insurancePercent)
-        assertEquals(52.0, session.player.land)
+        assertEquals(52.0, session.estate.land)
     }
 
     @Test
@@ -99,17 +101,18 @@ class StartNewGameTest {
     }
 
     @Test
-    fun `initialises player assets within reference ranges`() {
+    fun `initialises estate and player finances within reference ranges`() {
         val session = newSession(seed = 42)
         val player = session.player
+        val estate = session.estate
         val world = session.world
 
         assertEquals(PlayerName.DEFAULT, player.name)
-        assertInRange(player.land, 50.0, 99.0)
-        assertInRange(player.oil, 150.0, 299.0)
+        assertInRange(estate.land, 50.0, 99.0)
+        assertInRange(estate.oil, 150.0, 299.0)
         assertInRange(player.balance, 30_000, 79_500)
-        assertInRange(player.carLevel.toDouble(), 1.0, 7.0)
-        assertInRange(player.houseLevel.toDouble(), 1.0, 7.0)
+        assertInRange(estate.carLevel.toDouble(), 1.0, 7.0)
+        assertInRange(estate.houseLevel.toDouble(), 1.0, 7.0)
         assertEquals(MoneyMath.of(0), session.bank.depositsTotal)
         assertEquals(MoneyMath.of(0), session.bank.loansTotal)
         assertEquals(MoneyMath.MONEY_SCALE, session.bank.depositsTotal.scale())
@@ -117,35 +120,70 @@ class StartNewGameTest {
         assertEquals(0, player.mafiaPercent)
 
         val balanceRoll = player.balance
-            .subtract(BigDecimal.valueOf(player.land).multiply(world.landPrice))
+            .subtract(BigDecimal.valueOf(estate.land).multiply(world.landPrice))
             .subtract(MoneyMath.of(20_000))
         assertInRange(balanceRoll, 0, 19_999)
     }
 
     @Test
-    fun `takes car and house values from generated level tables`() {
+    fun `takes estate car and house values from generated level tables`() {
         val session = newSession(seed = 42)
-        val player = session.player
+        val estate = session.estate
 
-        assertEquals(session.prices.carValue(player.carLevel), player.carValue)
-        assertEquals(session.prices.houseValue(player.houseLevel), player.houseValue)
-        assertTrue(player.carValue > BigDecimal.ZERO)
-        assertTrue(player.houseValue > BigDecimal.ZERO)
+        assertEquals(session.prices.carValue(estate.carLevel), estate.carValue)
+        assertEquals(session.prices.houseValue(estate.houseLevel), estate.houseValue)
+        assertTrue(estate.carValue > BigDecimal.ZERO)
+        assertTrue(estate.houseValue > BigDecimal.ZERO)
+        assertEquals(MoneyMath.MONEY_SCALE, estate.carValue.scale())
+        assertEquals(MoneyMath.MONEY_SCALE, estate.houseValue.scale())
+    }
+
+    @Test
+    fun `estate declares only the numeric state fields`() {
+        // Карта «имя → тип»: фиксирует состав модели имущества и отсутствие текстовых
+        // полей или ссылок на UI, не завися от порядка объявления (прецедент —
+        // `GameEventTest`, проверка `YearClosed`).
+        assertEquals(
+            mapOf<String, Class<*>>(
+                "carLevel" to Int::class.javaPrimitiveType!!,
+                "carValue" to BigDecimal::class.java,
+                "houseLevel" to Int::class.javaPrimitiveType!!,
+                "houseValue" to BigDecimal::class.java,
+                "oil" to Double::class.javaPrimitiveType!!,
+                "land" to Double::class.javaPrimitiveType!!,
+            ),
+            Estate::class.java.declaredFields.associate { field -> field.name to field.type },
+        )
+    }
+
+    @Test
+    fun `player declares only passport and finance fields`() {
+        // Имущество в игроке не дублируется: состав модели фиксируется целиком.
+        assertEquals(
+            mapOf<String, Class<*>>(
+                "name" to String::class.java,
+                "notability" to Double::class.javaPrimitiveType!!,
+                "balance" to BigDecimal::class.java,
+                "birthday" to LocalDate::class.java,
+                "mafiaPercent" to Int::class.javaPrimitiveType!!,
+            ),
+            Player::class.java.declaredFields.associate { field -> field.name to field.type },
+        )
     }
 
     @Test
     fun `normalises every migrated money value to money scale`() {
         val session = newSession(seed = 42)
         val world = session.world
-        val player = session.player
+        val estate = session.estate
 
         val moneyValues = listOf(
             world.landPrice,
             world.globalOilPrice,
             world.heatingOilCost,
-            player.balance,
-            player.carValue,
-            player.houseValue,
+            session.player.balance,
+            estate.carValue,
+            estate.houseValue,
             session.bank.depositsTotal,
             session.bank.loansTotal,
         ) + session.monthly.landHistory + session.monthly.oilHistory +
@@ -197,8 +235,8 @@ class StartNewGameTest {
 
         val threshold = maxOf(
             minOf((session.player.notability / 20.0).toInt() + 6, AssetPrices.LEVELS_COUNT),
-            session.player.carLevel,
-            session.player.houseLevel,
+            session.estate.carLevel,
+            session.estate.houseLevel,
         )
         val levelDraws = (1..threshold).sumOf { if (it < 8) 4 else 5 }
         val notabilityAndHeatingDraws = 2

@@ -19,6 +19,7 @@ import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
+import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -820,6 +821,123 @@ class GameEngineTest {
             expectedCharges,
             (events.single() as MonthClosed).taxes.map { charge -> charge.amount },
         )
+    }
+
+    // R-E1, R-E2: поток состояния имущества рядом со снапшотом
+
+    @Test
+    fun `engine exposes the estate flow next to the snapshot and starts from the session estate`() = runTest {
+        val session = TestGameSessions.assembled()
+        val engine = engine(backgroundScope, session)
+
+        assertEquals(session, engine.state.value)
+        assertEquals(session.estate, engine.estate.value)
+    }
+
+    @Test
+    fun `new estate subscriber receives the current value on connect without an advance`() = runTest {
+        val session = TestGameSessions.assembled(date = MAY_1)
+        val engine = engine(backgroundScope, session, ScriptedRandomSource())
+
+        engine.advance(3_000) // 1 мая → 2 мая: обычная смена дня, розыгрышей нет
+        val current = engine.estate.value
+
+        val received = mutableListOf<Estate>()
+        backgroundScope.launch { engine.estate.collect { estate -> received += estate } }
+        runCurrent()
+
+        assertEquals(listOf(current), received)
+        assertEquals(session.estate, received.single())
+        assertEquals(engine.state.value.estate, received.single())
+    }
+
+    @Test
+    fun `ordinary day change keeps the estate flow equal to the snapshot estate`() = runTest {
+        val session = TestGameSessions.assembled(date = MAY_1)
+        val engine = engine(backgroundScope, session, ScriptedRandomSource())
+
+        val emissions = mutableListOf<Estate>()
+        backgroundScope.launch { engine.estate.collect { estate -> emissions += estate } }
+        runCurrent()
+        assertEquals(listOf(session.estate), emissions)
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(MAY_2, engine.state.value.date)
+        assertEquals(engine.state.value.estate, engine.estate.value)
+        assertEquals(session.estate, engine.estate.value)
+        // Имущество геймплеем не меняется: StateFlow схлопывает равное значение, повторной эмиссии нет.
+        assertEquals(listOf(session.estate), emissions)
+    }
+
+    @Test
+    fun `month close keeps the estate flow equal to the snapshot estate at event time`() = runTest {
+        val session = moneySession()
+        val engine = engine(
+            backgroundScope,
+            session,
+            ScriptedRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+        )
+
+        // Коллектор на UnconfinedTestDispatcher: обработчик читает поток имущества внутри
+        // tryEmit, то есть в момент публикации события, а не после возврата из advance.
+        val events = mutableListOf<GameEvent>()
+        val estatesAtEvent = mutableListOf<Estate>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            engine.events.collect { event ->
+                events += event
+                estatesAtEvent += engine.estate.value
+            }
+        }
+        runCurrent()
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(1, events.size)
+        assertEquals(listOf(session.estate), estatesAtEvent)
+        assertEquals(MAY_1, engine.state.value.date)
+        assertEquals(engine.state.value.estate, engine.estate.value)
+        assertEquals(session.estate, engine.estate.value)
+    }
+
+    @Test
+    fun `year close keeps the estate flow equal to the snapshot estate and publishes month then year`() = runTest {
+        val session = moneySession(date = LocalDate.of(1999, 12, 31))
+        val engine = engine(
+            backgroundScope,
+            session,
+            ScriptedRandomSource(1, 1, 1, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+        )
+        val events = collectEvents(engine)
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(LocalDate.of(2000, 1, 1), engine.state.value.date)
+        assertEquals(listOf(MonthClosed::class, YearClosed::class), events.map { event -> event::class })
+        assertEquals(engine.state.value.estate, engine.estate.value)
+        assertEquals(session.estate, engine.estate.value)
+    }
+
+    @Test
+    fun `estate flow requests no random draws and keeps the snapshot as the source of truth`() = runTest {
+        val session = TestGameSessions.assembled(date = MAY_1)
+        val random = ScriptedRandomSource() // любой незаскриптованный розыгрыш — ошибка
+        val engine = engine(backgroundScope, session, random)
+
+        val received = mutableListOf<Estate>()
+        backgroundScope.launch { engine.estate.collect { estate -> received += estate } }
+        runCurrent()
+
+        engine.advance(3_000)
+        runCurrent()
+
+        assertEquals(listOf(session.estate), received)
+        assertEquals(session.copy(date = MAY_2), engine.state.value)
+        assertEquals(engine.state.value.estate, received.single())
+        assertEquals(0, random.remaining)
     }
 
     private fun TestScope.closeTwoMonths(

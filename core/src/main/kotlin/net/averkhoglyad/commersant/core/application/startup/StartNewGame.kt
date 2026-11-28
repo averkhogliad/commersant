@@ -3,6 +3,7 @@ package net.averkhoglyad.commersant.core.application.startup
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.BankState
+import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
 import net.averkhoglyad.commersant.core.domain.session.Player
@@ -30,10 +31,10 @@ data class StartGameConfig(
  *
  * Шаги выполняются в порядке `InitEconomyForAllPlayers` (AC-S3..S9): мир, заметность и
  * отопление, месячные структуры и единое банковское состояние, глобальные параметры,
- * активы и паспорт игрока. Порядок розыгрышей детерминирован составом операции: при
- * фиксированном источнике случайности результат воспроизводим. Банковское состояние
- * создаётся нулями без обращений к источнику случайности (`reverse/STATE_7.48.md`
- * §8.1.0; `docs/original/2 §10.4`).
+ * имущество, активы и паспорт игрока. Порядок розыгрышей детерминирован составом
+ * операции: при фиксированном источнике случайности результат воспроизводим. Банковское
+ * состояние создаётся нулями без обращений к источнику случайности
+ * (`reverse/STATE_7.48.md` §8.1.0; `docs/original/2 §10.4`).
  *
  * `UpdatePrices()` на старте не вызывается: эталон §10.6 расходится с задачами среза.
  *
@@ -109,14 +110,16 @@ fun startNewGame(
             name = name,
             notability = notability,
             balance = balance,
-            oil = oil,
-            land = land,
-            carLevel = carLevel,
-            houseLevel = houseLevel,
-            carValue = prices.carValue(carLevel),
-            houseValue = prices.houseValue(houseLevel),
             birthday = LocalDate.of(config.startDate.year, birthdayMonth, birthdayDay),
             mafiaPercent = 0,
+        ),
+        estate = Estate(
+            carLevel = carLevel,
+            carValue = prices.carValue(carLevel),
+            houseLevel = houseLevel,
+            houseValue = prices.houseValue(houseLevel),
+            oil = oil,
+            land = land,
         ),
         bank = bank,
         monthly = monthly,

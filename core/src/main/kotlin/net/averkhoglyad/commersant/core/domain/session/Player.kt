@@ -6,9 +6,12 @@ import java.time.LocalDate
 /**
  * Снимок игрока после стартовой инициализации.
  *
- * `notability`, `oil` и `land` — не-денежные величины (`Double`); баланс и стоимости
- * активов — денежные `BigDecimal` со scale 2
- * (`openspec/changes/add-month-events/specs/game/money/spec.md`).
+ * `notability` — не-денежная величина (`Double`); баланс — денежная `BigDecimal` со
+ * scale 2 (`openspec/changes/add-month-events/specs/game/money/spec.md`).
+ *
+ * Имущество партии паспорту игрока не принадлежит: уровни и стоимости авто и дома,
+ * запасы нефти и земли хранятся в самостоятельном поле сессии [GameSession.estate]
+ * ([Estate], `openspec/changes/add-estate-state/specs/game/estate/spec.md`).
  *
  * Банковские суммы вкладов и кредитов паспорту игрока не принадлежат: они хранятся в
  * едином банковском состоянии партии [BankState] (`GameSession.bank`).
@@ -21,16 +24,6 @@ data class Player(
     /** Персональная заметность, `[5556..11112)`. */
     val notability: Double,
     val balance: BigDecimal,
-    /** Запас нефти, `[150..299]`. */
-    val oil: Double,
-    /** Запас земли, `[50..99]`. */
-    val land: Double,
-    /** Уровень авто, `[1..7]`. */
-    val carLevel: Int,
-    /** Уровень дома, `[1..7]`. */
-    val houseLevel: Int,
-    val carValue: BigDecimal,
-    val houseValue: BigDecimal,
     /** День рождения по честному календарю. */
     val birthday: LocalDate,
     /** Процент мафии; на старте `0`. */

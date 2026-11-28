@@ -63,13 +63,15 @@ class MonthPanelTest {
         ),
         player = TestSessions.startOfDay.player.copy(
             balance = BigDecimal("46000.00"),
+            notability = 6500.0,
+        ),
+        estate = TestSessions.startOfDay.estate.copy(
             carLevel = 3,
-            houseLevel = 4,
             carValue = BigDecimal("3100.00"),
+            houseLevel = 4,
             houseValue = BigDecimal("9200.00"),
             oil = 180.0,
             land = 90.0,
-            notability = 6500.0,
         ),
         bank = TestSessions.startOfDay.bank.copy(
             depositsTotal = BigDecimal("1236.00"),

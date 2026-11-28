@@ -36,6 +36,7 @@ import java.util.Locale
 import kotlin.math.roundToLong
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.BankState
+import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.World
@@ -110,7 +111,7 @@ fun PartyScreen(
                             .padding(16.dp),
                     ) {
                         FinanceBlock(player = session.player, bank = session.bank)
-                        AssetsBlock(player = session.player)
+                        AssetsBlock(estate = session.estate)
                         EconomyBlock(world = session.world, notability = session.player.notability)
                     }
                 }
@@ -240,14 +241,14 @@ private fun FinanceBlock(player: Player, bank: BankState) {
     }
 }
 
-/** Активы: машина, дом, нефть, земля и стоимости — поля снапшота. */
+/** Активы: машина, дом, нефть, земля и стоимости — отдельное поле снапшота [Estate]. */
 @Composable
-private fun AssetsBlock(player: Player) {
+private fun AssetsBlock(estate: Estate) {
     PanelBlock {
-        PanelRow(label = StatusPanel.CAR, value = "уровень ${player.carLevel}, стоимость ${formatAmount(player.carValue)}")
-        PanelRow(label = StatusPanel.HOUSE, value = "уровень ${player.houseLevel}, стоимость ${formatAmount(player.houseValue)}")
-        PanelRow(label = StatusPanel.OIL, value = formatAmount(player.oil))
-        PanelRow(label = StatusPanel.LAND, value = formatAmount(player.land))
+        PanelRow(label = StatusPanel.CAR, value = "уровень ${estate.carLevel}, стоимость ${formatAmount(estate.carValue)}")
+        PanelRow(label = StatusPanel.HOUSE, value = "уровень ${estate.houseLevel}, стоимость ${formatAmount(estate.houseValue)}")
+        PanelRow(label = StatusPanel.OIL, value = formatAmount(estate.oil))
+        PanelRow(label = StatusPanel.LAND, value = formatAmount(estate.land))
     }
 }
 

@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.BankState
+import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
 import net.averkhoglyad.commersant.core.domain.session.Player
@@ -43,14 +44,16 @@ object TestSessions {
             name = "Игрок",
             notability = 6000.0,
             balance = BigDecimal("50000.00"),
-            oil = 200.0,
-            land = 75.0,
-            carLevel = 2,
-            houseLevel = 3,
-            carValue = BigDecimal("2500.00"),
-            houseValue = BigDecimal("8000.00"),
             birthday = LocalDate.of(1970, 7, 15),
             mafiaPercent = 0,
+        ),
+        estate = Estate(
+            carLevel = 2,
+            carValue = BigDecimal("2500.00"),
+            houseLevel = 3,
+            houseValue = BigDecimal("8000.00"),
+            oil = 200.0,
+            land = 75.0,
         ),
         bank = BankState(
             depositsTotal = BigDecimal("1200.00"),

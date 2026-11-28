@@ -1,5 +1,6 @@
 package net.averkhoglyad.commersant.core.domain.event
 
+import net.averkhoglyad.commersant.core.domain.session.Estate
 import java.math.BigDecimal
 import java.time.YearMonth
 import kotlin.test.Test
@@ -14,6 +15,14 @@ class GameEventTest {
 
     private fun monthClosed(): MonthClosed = MonthClosed(
         closedMonth = YearMonth.of(1999, 4),
+        estate = Estate(
+            carLevel = 3,
+            carValue = BigDecimal("20000.00"),
+            houseLevel = 3,
+            houseValue = BigDecimal("10000.00"),
+            oil = 200.0,
+            land = 75.0,
+        ),
         taxes = listOf(
             TaxCharge(TaxKind.INCOME, BigDecimal("100.00")),
             TaxCharge(TaxKind.HOUSE, BigDecimal("200.00")),
@@ -125,6 +134,7 @@ class GameEventTest {
     fun `payload types carry no text fields`() {
         val payloadTypes = listOf(
             MonthClosed::class.java,
+            Estate::class.java,
             TaxCharge::class.java,
             BankUpdate::class.java,
             MoneyDelta::class.java,

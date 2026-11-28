@@ -899,7 +899,7 @@ class MonthCloseTest {
         val result = close(original, monthRandom(closedMonth = 5, heating = 0.5))
 
         assertEquals(BigDecimal("11.25"), result.session.world.heatingOilCost)
-        assertEquals(original.player.oil, result.session.player.oil)
+        assertEquals(original.estate.oil, result.session.estate.oil)
         assertEquals(original.prices, result.session.prices)
     }
 
