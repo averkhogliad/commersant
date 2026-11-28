@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import net.averkhoglyad.commersant.core.application.bank.BankOperations
+import net.averkhoglyad.commersant.core.application.estate.EstateTrade
 import net.averkhoglyad.commersant.core.application.loop.TickAccumulator
 import net.averkhoglyad.commersant.core.application.month.MonthClose
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
@@ -16,6 +17,8 @@ import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
 import net.averkhoglyad.commersant.core.domain.session.Estate
+import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
+import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.time.GameCalendar
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -47,8 +50,9 @@ import net.averkhoglyad.commersant.core.ports.random.RandomSource
  * переинициализирует, поэтому месячные розыгрыши продолжают последовательность старта.
  *
  * Интенты: [advance] (подача дельты; тесты и программные пути), [setDayDuration]
- * (смена скорости без перезапуска партии и без сброса накопленного времени) и [bank]
- * (банковская операция игрока поверх чистой [BankOperations.apply], без событий).
+ * (смена скорости без перезапуска партии и без сброса накопленного времени), [bank]
+ * (банковская операция игрока поверх чистой [BankOperations.apply], без событий)
+ * и [trade] (сделка с имуществом поверх чистой [EstateTrade.apply], без событий).
  */
 class GameEngine(
     scope: CoroutineScope,
@@ -167,6 +171,30 @@ class GameEngine(
         if (outcome.result is BankOperationResult.Accepted) {
             current = outcome.session
             mutableState.value = current
+        }
+        return outcome.result
+    }
+
+    /**
+     * Intent сделки с имуществом игрока поверх чистой [EstateTrade.apply]
+     * (`openspec/changes/add-estate-trade/specs/game/estate-trade/spec.md`,
+     * design §«Размещение торговых интентов в движке»).
+     *
+     * При [EstateTradeResult.Accepted] снимок [state] и поток [estate] обновляются
+     * применённой сделкой одним блоком с внутренним [current]: значение потока имущества
+     * всегда равно [GameSession.estate] актуального снапшота. При
+     * [EstateTradeResult.Rejected] состояние и оба потока не трогаются. Сделки события
+     * не публикуют, источник случайности не создают и розыгрыши партии не расходуют.
+     * Взаимная синхронизация с [advance], [setDayDuration] и [bank] — тем же монитором
+     * экземпляра, поэтому публикации не содержат частично применённых состояний.
+     */
+    @Synchronized
+    fun trade(intent: EstateTradeIntent): EstateTradeResult {
+        val outcome = EstateTrade.apply(intent, current)
+        if (outcome.result is EstateTradeResult.Accepted) {
+            current = outcome.session
+            mutableState.value = current
+            mutableEstate.value = current.estate
         }
         return outcome.result
     }
