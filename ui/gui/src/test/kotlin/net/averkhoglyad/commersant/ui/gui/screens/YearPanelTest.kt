@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.content.YearGreeting
-import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
+import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -196,7 +196,7 @@ class YearPanelTest {
         // Поздравление — тот же payload, что собирает PartyComponent: баннер из контента
         // ядра, переданный production-параметром PartyScreen(message = …). Посторонних
         // узлов нет; блоки панели читают только снапшот.
-        val greeting = MonthMessage(
+        val greeting = PartyMessage(
             title = null,
             line = "",
             yearGreeting = YearGreetingBanner(

@@ -13,40 +13,9 @@ import net.averkhoglyad.commersant.core.domain.content.YearGreeting
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
+import net.averkhoglyad.commersant.core.domain.session.BankOperation
+import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-
-/**
- * Модальное сообщение партии: начисление месяца или годовое поздравление.
- *
- * Сообщение начисления собирается из контента ядра ([MonthMessages]) и payload события,
- * поздравление — из констант [YearGreeting] без чисел и сумм. Верстка получает строки
- * как есть и не хранит игровые тексты (ADR 0004 §3.4).
- *
- * @property title канонический заголовок вида начисления; `null` — заголовка в оригинале
- * нет либо это поздравление
- * @property line готовая строка сообщения: для начисления — с суммой целым числом
- * гроблей; для поздравления пустая — денежной строки у него нет
- * @property yearGreeting части годового баннера; `null` — сообщение начисления
- */
-data class MonthMessage(
-    val title: String?,
-    val line: String,
-    val yearGreeting: YearGreetingBanner? = null,
-)
-
-/**
- * Части годового баннера YearGreeting как есть из контента ядра.
- *
- * Склейка и верстка — дело GUI-оверлея (design `add-year-events-ui` §«Константы
- * годового баннера в ядре»); числа года в баннере нет.
- *
- * @property prefix ведущая строка «С Новым » с сохранённым завершающим пробелом
- * @property suffix завершающая строка « Годом!» с сохранённым ведущим пробелом
- */
-data class YearGreetingBanner(
-    val prefix: String,
-    val suffix: String,
-)
 
 /**
  * Состояние партии: живой движок и поток его полного снапшота.
@@ -56,8 +25,9 @@ data class YearGreetingBanner(
  *
  * Подписка на [events] создаётся в [init] в переданном [scope]: `MonthClosed` наполняет
  * очередь начислениями в порядке payload, `YearClosed` — одним поздравлением с баннером
- * из контента ядра; оба вида встают в одну очередь по порядку прибытия. [monthMessage]
- * отдаёт текущее сообщение, [confirmCurrentMessage] открывает следующее.
+ * из контента ядра; оба вида встают в одну очередь по порядку прибытия. [message]
+ * отдаёт текущее сообщение единого типа [PartyMessage], [confirmCurrentMessage]
+ * открывает следующее.
  * Обработка события снапшот не меняет: [state] — единственный источник истины.
  * Жизнью подписки управляет точка сборки: scope партии отменяется вместе с партией
  * (design `add-month-events-ui` §«Потребитель событий в `PartyComponent`»).
@@ -72,6 +42,18 @@ data class YearGreetingBanner(
  * открыт, [togglePause] переключает только это намерение, а тикер остаётся на паузе.
  * После подтверждения последнего сообщения пауза снимается, только если намерения
  * ручной паузы не было (design `add-month-events-ui` §«Очередь сообщений и пауза»).
+ *
+ * Банковская панель — вторая модальная сцена того же интервала удержания: [bankPanel]
+ * открывается intent [openBankPanel] и закрывается [closeBankPanel]; пока панель открыта,
+ * время партии стоит. Интервал «сообщение или панель» определяется единственным свойством
+ * [holdOpen]: он открывается при первом удержании и закрывается, когда удержаний не
+ * осталось, с сохранением ручного намерения. Сообщение имеет приоритет: при открытом или
+ * ожидающем сообщении панель не открывается (design `add-bank-mechanics-ui` §1–§3).
+ *
+ * Подтверждение операции [confirmBankOperation] вызывает [GameEngine.bank] только при
+ * активном подтверждении [BankPanelState.canConfirm], кладёт результат в ту же очередь
+ * через [appendToQueue] и очищает поле суммы; панель остаётся открытой
+ * (design `add-bank-mechanics-ui` §2, §4).
  */
 class PartyComponent(
     private val engine: GameEngine,
@@ -86,24 +68,38 @@ class PartyComponent(
     /** Ручная пауза: источник правды — тикер, компонент не дублирует состояние. */
     val paused: StateFlow<Boolean> = ticker.paused
 
-    private val mutableMonthMessage = MutableStateFlow<MonthMessage?>(null)
+    private val mutableMessage = MutableStateFlow<PartyMessage?>(null)
 
     /** Очередь сообщений, ожидающих подтверждения; первым показывается её начало. */
-    private val pendingMessages = ArrayDeque<MonthMessage>()
+    private val pendingMessages = ArrayDeque<PartyMessage>()
+
+    private val mutableBankPanel = MutableStateFlow<BankPanelState?>(null)
 
     /**
-     * Открыт ли интервал сообщений: в нём тикер стоит на паузе компонента. Единственное
-     * определение инварианта «интервал открыт ⇔ есть открытое или ожидающее сообщение»:
-     * отдельного флага нет, чтобы он не разошёлся с содержимым очереди.
+     * Открыт ли интервал сообщений: есть открытое или ожидающее сообщение.
+     * Приоритет сообщения над панелью: пока интервал сообщений открыт, панель не
+     * открывается, а закрытие панели не снимает удержание.
      */
     private val messagesOpen: Boolean
-        get() = mutableMonthMessage.value != null || pendingMessages.isNotEmpty()
+        get() = mutableMessage.value != null || pendingMessages.isNotEmpty()
 
-    /** Намерение ручной паузы, зафиксированное при открытии первого сообщения. */
+    /**
+     * Открыт ли единый интервал удержания времени: сообщение или банковская панель.
+     * Единственное определение инварианта «тикер на паузе компонента ⇔ есть удержание»:
+     * отдельных флагов паузы и счётчиков нет, чтобы они не разошлись с состоянием
+     * сообщений и панели (design `add-bank-mechanics-ui` §3).
+     */
+    private val holdOpen: Boolean
+        get() = messagesOpen || mutableBankPanel.value != null
+
+    /** Намерение ручной паузы, зафиксированное при открытии первого удержания. */
     private var manualPauseIntent = false
 
     /** Текущее модальное сообщение; `null` — открытых сообщений нет. */
-    val monthMessage: StateFlow<MonthMessage?> = mutableMonthMessage.asStateFlow()
+    val message: StateFlow<PartyMessage?> = mutableMessage.asStateFlow()
+
+    /** Банковская панель; `null` — панель закрыта. */
+    val bankPanel: StateFlow<BankPanelState?> = mutableBankPanel.asStateFlow()
 
     init {
         scope.launch {
@@ -117,12 +113,13 @@ class PartyComponent(
     }
 
     /**
-     * Intent паузы. Вне сообщений переключает тикер между pause и resume; пока открыт
-     * интервал сообщений — переключает только намерение ручной паузы, тикер остаётся
-     * на паузе (время партии не движется, пока открыто любое сообщение).
+     * Intent паузы. Вне удержаний переключает тикер между pause и resume; пока открыт
+     * единый интервал удержания (сообщение или банковская панель) — переключает только
+     * намерение ручной паузы, тикер остаётся на паузе (время партии не движется, пока
+     * открыто любое сообщение или панель).
      */
     fun togglePause() {
-        if (messagesOpen) {
+        if (holdOpen) {
             manualPauseIntent = !manualPauseIntent
             return
         }
@@ -135,19 +132,93 @@ class PartyComponent(
     }
 
     /**
+     * Intent входа в банковскую панель. При открытом или ожидающем сообщении — no-op:
+     * сообщение — приоритетная модальная сцена. Иначе панель открывается в состоянии
+     * по умолчанию и единый интервал удержания ставит тикер на паузу до появления панели.
+     * Повторный вызов при открытой панели — no-op.
+     */
+    fun openBankPanel() {
+        if (messagesOpen || mutableBankPanel.value != null) {
+            return
+        }
+
+        openHold()
+        mutableBankPanel.value = BankPanelState()
+    }
+
+    /**
+     * Intent выхода из банковской панели. Закрывает панель; если других удержаний нет —
+     * закрывает единый интервал и снимает паузу, когда ручного намерения не было.
+     * При открытом сообщении удержание остаётся: сообщение продолжает показываться.
+     */
+    fun closeBankPanel() {
+        if (mutableBankPanel.value == null) {
+            return
+        }
+
+        mutableBankPanel.value = null
+        if (!holdOpen) {
+            closeHold()
+        }
+    }
+
+    /** Выбор операции панели; без открытой панели — no-op. */
+    fun selectBankOperation(kind: BankOperationKind) {
+        val panel = mutableBankPanel.value ?: return
+        mutableBankPanel.value = panel.copy(operation = kind)
+    }
+
+    /** Ввод текста суммы; без открытой панели — no-op. */
+    fun updateBankAmount(text: String) {
+        val panel = mutableBankPanel.value ?: return
+        mutableBankPanel.value = panel.copy(amount = text)
+    }
+
+    /**
+     * Intent подтверждения банковской операции. При неактивном подтверждении
+     * ([BankPanelState.canConfirm] равен `false`) движок не вызывается, снапшот и очередь
+     * не меняются. Иначе движку передаётся интент вклада или заёма с нормализованной
+     * суммой, результат встаёт в единую очередь сообщений, поле суммы очищается, а панель
+     * остаётся открытой: успех виден по обновлённым значениям снапшота
+     * (design `add-bank-mechanics-ui` §2, §4).
+     */
+    fun confirmBankOperation() {
+        val panel = mutableBankPanel.value ?: return
+        if (!panel.canConfirm) {
+            return
+        }
+        val amount = panel.parsedAmount ?: return
+
+        val operation = when (panel.operation) {
+            BankOperationKind.DEPOSIT -> BankOperation.OpenDeposit(amount)
+            BankOperationKind.LOAN -> BankOperation.TakeLoan(amount)
+        }
+        val result = engine.bank(operation)
+        val message = when (result) {
+            is BankOperationResult.Accepted -> BankOperationMessages.accepted(operation)
+            is BankOperationResult.Rejected -> BankOperationMessages.rejected(result.reason)
+        }
+
+        mutableBankPanel.value = panel.copy(amount = "")
+        appendToQueue(listOf(message))
+    }
+
+    /**
      * Intent подтверждения текущего сообщения: открывает следующее из очереди, после
      * последнего — открытых сообщений не остаётся. Без открытого сообщения — no-op.
+     * Интервал закрывается, только если после подтверждения не осталось других удержаний
+     * (например, открытой банковской панели).
      */
     fun confirmCurrentMessage() {
-        if (mutableMonthMessage.value == null) {
+        if (mutableMessage.value == null) {
             return
         }
 
         val next = pendingMessages.removeFirstOrNull()
-        mutableMonthMessage.value = next
+        mutableMessage.value = next
 
-        if (next == null) {
-            closeMessages()
+        if (!holdOpen) {
+            closeHold()
         }
     }
 
@@ -159,7 +230,7 @@ class PartyComponent(
 
         appendToQueue(
             event.taxes.map { charge ->
-                MonthMessage(
+                PartyMessage(
                     title = MonthMessages.title(charge.kind),
                     line = MonthMessages.chargeLine(charge.amount),
                 )
@@ -171,7 +242,7 @@ class PartyComponent(
     private fun enqueueYearGreeting() {
         appendToQueue(
             listOf(
-                MonthMessage(
+                PartyMessage(
                     title = null,
                     line = "",
                     yearGreeting = YearGreetingBanner(
@@ -184,31 +255,37 @@ class PartyComponent(
     }
 
     /**
-     * Единая точка наполнения очереди: месячные начисления и поздравление встают в один
-     * поток по порядку прибытия. Пауза ставится при наполнении пустой очереди, до показа
-     * первого сообщения. Пустой список интервал не открывает: инвариант «интервал открыт ⇔
-     * есть открытое или ожидающее сообщение» держится и на этом входе.
+     * Единая точка наполнения очереди: месячные начисления, поздравление и результат
+     * банковской операции встают в один поток по порядку прибытия. Пауза ставится при
+     * первом удержании, до показа первого сообщения; если интервал уже открыт (сообщением
+     * или панелью), повторной паузы нет. Пустой список интервал не открывает: инвариант
+     * «интервал открыт ⇔ есть удержание» держится и на этом входе.
      */
-    private fun appendToQueue(messages: List<MonthMessage>) {
+    private fun appendToQueue(messages: List<PartyMessage>) {
         if (messages.isEmpty()) {
             return
         }
 
         // Порядок «pause → сообщение»: первое сообщение открывается уже на паузе.
-        if (!messagesOpen) {
-            manualPauseIntent = ticker.paused.value
-            ticker.pause()
+        if (!holdOpen) {
+            openHold()
         }
 
         messages.forEach(pendingMessages::addLast)
 
-        if (mutableMonthMessage.value == null) {
-            mutableMonthMessage.value = pendingMessages.removeFirstOrNull()
+        if (mutableMessage.value == null) {
+            mutableMessage.value = pendingMessages.removeFirstOrNull()
         }
     }
 
-    /** Последнее сообщение закрыто: снять паузу, если ручного намерения не было. */
-    private fun closeMessages() {
+    /** Открытие единого интервала удержания: пауза и запоминание ручного намерения. */
+    private fun openHold() {
+        manualPauseIntent = ticker.paused.value
+        ticker.pause()
+    }
+
+    /** Закрытие единого интервала: снять паузу, если ручного намерения не было. */
+    private fun closeHold() {
         if (!manualPauseIntent) {
             ticker.resume()
         }

@@ -13,6 +13,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -29,7 +30,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -40,7 +40,10 @@ import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.World
-import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
+import net.averkhoglyad.commersant.ui.shared.startup.BankOperationKind
+import net.averkhoglyad.commersant.ui.shared.startup.BankPanelState
+import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
+import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
 import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
 
 /**
@@ -62,23 +65,38 @@ internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
  * рендеринга по локали (`DateTimeFormatter`). Space — intent паузы, обработчик
  * клавиатуры единый на экран.
  *
- * Месячное сообщение — модальный оверлей поверх доски: заголовок (если канонический
- * заголовок есть) и готовая строка начисления из [MonthMessage]; верстка не собирает
+ * Сообщение партии — модальный оверлей поверх доски: начисление месяца, годовое
+ * поздравление или результат банковской операции. Для начисления — заголовок (если
+ * канонический заголовок есть) и готовая строка из [PartyMessage]; верстка не собирает
  * игровые тексты и не форматирует сумму. Годовое поздравление — то же окно с баннером
  * из двух строк сообщения (`yearGreeting`), без денежных строк и числа года. Enter
  * подтверждает текущее сообщение (`design add-month-events-ui` §«Границы»,
  * `design add-year-events-ui` §«Отрисовка в GUI»); новых экранов оверлей не создаёт.
+ *
+ * Банковская панель — вторая модальная сцена того же экрана: кнопка «Банк» и F1
+ * открывают её, Esc и «Закрыть» закрывают, Enter подтверждает операцию при активном
+ * подтверждении. Панель рисуется до оверлея сообщений, поэтому сообщение остаётся сверху
+ * и имеет приоритет ввода: при открытом сообщении Enter подтверждает сообщение, а Esc и
+ * F1 панель не трогают. Пока открыта панель без сообщения, Space и символы принадлежат
+ * полю суммы и не ставят паузу (design `add-bank-mechanics-ui` §6).
  */
 @Composable
 fun PartyScreen(
     session: GameSession,
     paused: Boolean,
     onTogglePause: () -> Unit,
-    message: MonthMessage? = null,
+    message: PartyMessage? = null,
     onConfirmMessage: () -> Unit = {},
+    bankPanel: BankPanelState? = null,
+    onOpenBankPanel: () -> Unit = {},
+    onCloseBankPanel: () -> Unit = {},
+    onSelectBankOperation: (BankOperationKind) -> Unit = {},
+    onUpdateBankAmount: (String) -> Unit = {},
+    onConfirmBankOperation: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
+    val panel = bankPanel
 
         Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(
@@ -89,8 +107,32 @@ fun PartyScreen(
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when {
-                            message != null && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
-                                onConfirmMessage()
+                            message != null -> when (event.key) {
+                                Key.Enter, Key.NumPadEnter -> {
+                                    onConfirmMessage()
+                                    true
+                                }
+                                Key.Spacebar -> {
+                                    onTogglePause()
+                                    true
+                                }
+                                else -> false
+                            }
+                            panel != null -> when (event.key) {
+                                Key.Escape -> {
+                                    onCloseBankPanel()
+                                    true
+                                }
+                                Key.Enter, Key.NumPadEnter -> {
+                                    if (panel.canConfirm) {
+                                        onConfirmBankOperation()
+                                    }
+                                    true
+                                }
+                                else -> false
+                            }
+                            event.key == Key.F1 -> {
+                                onOpenBankPanel()
                                 true
                             }
                             event.key == Key.Spacebar -> {
@@ -102,7 +144,7 @@ fun PartyScreen(
                     },
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    PartyHeader(session)
+                    PartyHeader(session, onOpenBankPanel)
                     PauseIndicator(paused)
                     HorizontalDivider()
                     Column(
@@ -115,26 +157,41 @@ fun PartyScreen(
                         EconomyBlock(world = session.world, notability = session.player.notability)
                     }
                 }
+                if (panel != null) {
+                    BankPanelOverlay(
+                        session = session,
+                        panel = panel,
+                        onSelectOperation = onSelectBankOperation,
+                        onAmountChange = onUpdateBankAmount,
+                        onConfirm = onConfirmBankOperation,
+                        onClose = onCloseBankPanel,
+                    )
+                }
                 if (message != null) {
-                    MonthMessageOverlay(message = message, onConfirm = onConfirmMessage)
+                    PartyMessageOverlay(message = message, onConfirm = onConfirmMessage)
                 }
             }
         }
 
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(panel == null) {
+        if (panel == null) {
+            focus.requestFocus()
+        }
+    }
 }
 
 /**
  * Модальный оверлей сообщения поверх доски.
  *
- * Месячное начисление: строки берутся из [MonthMessage] как есть — заголовок
+ * Месячное начисление: строки берутся из [PartyMessage] как есть — заголовок
  * показывается только при наличии канонического заголовка, строка начисления всегда.
+ * Результат банковской операции — та же форма: строка успеха или отказа.
  * Годовое поздравление: вместо денежных строк — баннер из двух частей сообщения
  * ([YearGreetingBanner]) дословно, без склейки и числа года. Модальность — слой
  * поверх доски, не новый экран; подтверждение дублируется кликом по оверлею.
  */
 @Composable
-private fun MonthMessageOverlay(message: MonthMessage, onConfirm: () -> Unit) {
+private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
     val banner = message.yearGreeting
     val title = message.title
     Box(
@@ -195,23 +252,36 @@ private fun YearGreetingBannerLines(banner: YearGreetingBanner) {
     }
 }
 
-/** Шапка: дата партии и день недели; смена дня обновляет оба — чтение полей снапшота. */
+/** Шапка: дата партии и день недели, кнопка входа в банк; смена дня обновляет дату. */
 @Composable
-private fun PartyHeader(session: GameSession) {
+private fun PartyHeader(session: GameSession, onOpenBankPanel: () -> Unit) {
     val weekday = remember(session.date) {
         weekdayName(session.date)
     }
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(
-            text = StatusPanel.TODAY,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            text = "${formatDate(session.date)}, $weekday",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = StatusPanel.TODAY,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "${formatDate(session.date)}, $weekday",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        TextButton(
+            onClick = onOpenBankPanel,
+            modifier = Modifier.testTag(BANK_ENTRY_BUTTON_TAG),
+        ) {
+            Text(BANK_ENTRY_LABEL)
+        }
     }
 }
 
@@ -305,11 +375,11 @@ private fun weekdayName(date: LocalDate): String =
 private fun formatAmount(value: Double): String = value.roundToLong().toString()
 
 /**
- * Отображение денежных сумм ядра ([BigDecimal], scale 2): целый вид сохраняется —
- * округление только представления, без бизнес-вычислений над значением.
+ * Отображение денежных сумм ядра ([BigDecimal], scale 2): целые гробли через общий
+ * формат UI-слоя ([PartyMoneyFormat.formatGrobels]) — округление только представления,
+ * без бизнес-вычислений над значением.
  */
-private fun formatAmount(value: BigDecimal): String =
-    value.setScale(0, RoundingMode.HALF_UP).toPlainString()
+private fun formatAmount(value: BigDecimal): String = PartyMoneyFormat.formatGrobels(value)
 
 /** Отображение процентов: значения — конвертация выполнена в ядре, вёрстка только подписывает. */
 private fun formatPercent(value: Int): String = "$value %"

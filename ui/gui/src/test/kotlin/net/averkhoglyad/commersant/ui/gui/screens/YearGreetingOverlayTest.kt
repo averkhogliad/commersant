@@ -20,7 +20,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.math.BigDecimal
 import net.averkhoglyad.commersant.core.domain.content.MonthMessages
 import net.averkhoglyad.commersant.core.domain.content.YearGreeting
-import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
+import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -36,7 +36,7 @@ import kotlin.test.assertEquals
  */
 class YearGreetingOverlayTest {
 
-    private val greetingMessage = MonthMessage(
+    private val greetingMessage = PartyMessage(
         title = null,
         line = "",
         yearGreeting = YearGreetingBanner(
@@ -45,7 +45,7 @@ class YearGreetingOverlayTest {
         ),
     )
 
-    private val houseMessage = MonthMessage(
+    private val houseMessage = PartyMessage(
         title = MonthMessages.HOUSE_TITLE,
         line = MonthMessages.chargeLine(BigDecimal("200.00")),
     )
@@ -175,7 +175,7 @@ class YearGreetingOverlayTest {
     @Test
     fun `confirmation opens next queued message and last confirmation hides the overlay`() =
         runDesktopComposeUiTest {
-            val message = mutableStateOf<MonthMessage?>(greetingMessage)
+            val message = mutableStateOf<PartyMessage?>(greetingMessage)
             setContent {
                 PartyScreen(
                     session = TestSessions.startOfDay,

@@ -14,22 +14,22 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
+import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * Оверлей месячного сообщения: модальный слой поверх доски, готовые строки
- * `MonthMessage`, подтверждение по Enter, Space остаётся intent паузы.
+ * Оверлей сообщения партии: модальный слой поверх доски, готовые строки
+ * `PartyMessage`, подтверждение по Enter, Space остаётся intent паузы.
  *
  * Строки сообщения — данные теста, как и подписи панели в [PartyScreenTest]:
  * верстка обязана показать их дословно, не собирая игровые тексты сама.
  */
-class MonthMessageOverlayTest {
+class PartyMessageOverlayTest {
 
-    private val houseMessage = MonthMessage(title = "Счет за дом", line = "Вы должны 200")
-    private val landMessage = MonthMessage(title = "Счет за землю", line = "Вы должны 75")
-    private val incomeMessage = MonthMessage(title = null, line = "Вы должны 350")
+    private val houseMessage = PartyMessage(title = "Счет за дом", line = "Вы должны 200")
+    private val landMessage = PartyMessage(title = "Счет за землю", line = "Вы должны 75")
+    private val incomeMessage = PartyMessage(title = null, line = "Вы должны 350")
 
     @Test
     fun `no message keeps board as before and shows no overlay`() = runDesktopComposeUiTest {
@@ -146,7 +146,7 @@ class MonthMessageOverlayTest {
     @Test
     fun `next message replaces current and last confirmation hides the overlay`() =
         runDesktopComposeUiTest {
-            val message = mutableStateOf<MonthMessage?>(houseMessage)
+            val message = mutableStateOf<PartyMessage?>(houseMessage)
             setContent {
                 PartyScreen(
                     session = TestSessions.startOfDay,

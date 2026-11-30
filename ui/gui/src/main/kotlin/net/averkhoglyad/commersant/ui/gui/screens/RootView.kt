@@ -34,8 +34,14 @@ fun RootView(root: RootComponent, modifier: Modifier = Modifier) {
             session = child.component.state.collectAsState().value,
             paused = child.component.paused.collectAsState().value,
             onTogglePause = child.component::togglePause,
-            message = child.component.monthMessage.collectAsState().value,
+            message = child.component.message.collectAsState().value,
             onConfirmMessage = child.component::confirmCurrentMessage,
+            bankPanel = child.component.bankPanel.collectAsState().value,
+            onOpenBankPanel = child.component::openBankPanel,
+            onCloseBankPanel = child.component::closeBankPanel,
+            onSelectBankOperation = child.component::selectBankOperation,
+            onUpdateBankAmount = child.component::updateBankAmount,
+            onConfirmBankOperation = child.component::confirmBankOperation,
             modifier = modifier,
         )
     }

@@ -15,7 +15,7 @@ import java.time.LocalDate
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.content.MonthMessages
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
-import net.averkhoglyad.commersant.ui.shared.startup.MonthMessage
+import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -138,7 +138,7 @@ class MonthPanelTest {
         // Сообщение месяца — тот же payload, что собирает PartyComponent (контент ядра),
         // и передаётся через production-параметр PartyScreen(message = …): посторонних
         // узлов-сиблингов нет. Оверлей блоки панели не трогает — они читают снапшот.
-        val message = MonthMessage(
+        val message = PartyMessage(
             title = MonthMessages.HOUSE_TITLE,
             line = MonthMessages.chargeLine(BigDecimal("200.00")),
         )
