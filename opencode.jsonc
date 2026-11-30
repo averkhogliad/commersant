@@ -31,5 +31,24 @@
         { "action": "question", "resource": "*", "effect": "deny" }
       ]
     }
-  }
+  },
+  "permissions": [
+    { "action": "shell", "resource": "git *", "effect": "allow" },
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "gradle *", "effect": "allow" },
+    { "action": "shell", "resource": "gradlew *", "effect": "allow" },
+    { "action": "shell", "resource": "./gradlew *", "effect": "allow" },
+    { "action": "shell", "resource": "node *", "effect": "allow" },
+    { "action": "shell", "resource": "openspec *", "effect": "allow" },
+    { "action": "shell", "resource": "Add-Content *", "effect": "allow" },
+    { "action": "shell", "resource": "Copy-Item *", "effect": "allow" },
+    { "action": "shell", "resource": "Get-ChildItem *", "effect": "allow" },
+    { "action": "shell", "resource": "Get-Content *", "effect": "allow" },
+    { "action": "shell", "resource": "Move-Item *", "effect": "allow" },
+    { "action": "shell", "resource": "New-Item *", "effect": "allow" },
+    { "action": "shell", "resource": "Out-File *", "effect": "allow" },
+    { "action": "shell", "resource": "Select-String *", "effect": "allow" },
+    { "action": "shell", "resource": "Set-Content *", "effect": "allow" },
+    { "action": "shell", "resource": "Test-Path *", "effect": "allow" }
+  ]
 }
