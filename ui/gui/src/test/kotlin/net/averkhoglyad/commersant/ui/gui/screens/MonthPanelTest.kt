@@ -51,7 +51,7 @@ class MonthPanelTest {
 
     /**
      * Снапшот после закрытия месяца: баланс уменьшен начислениями, вклады/кредиты
-     * начислены, стоимости и ставки изменены. Значения выбраны так, чтобы ни одно
+     * начислены, стоимости, ставки и цены изменены. Значения выбраны так, чтобы ни одно
      * новое значение не совпадало со старым: отсутствие старых проверяется точно.
      */
     private val afterMonth = TestSessions.startOfDay.copy(
@@ -59,6 +59,8 @@ class MonthPanelTest {
         world = TestSessions.startOfDay.world.copy(
             houseTaxMultiplier = 0.11,
             landTaxMultiplier = 0.08,
+            landPrice = BigDecimal("310.00"),
+            globalOilPrice = BigDecimal("35.00"),
             incomeTaxRate = 4.0,
             creditInterest = 13,
             debtInterest = 10,
@@ -84,6 +86,30 @@ class MonthPanelTest {
     /** Тот же месяц, но без пересчёта ставок: ставки совпадают с прежним снапшотом. */
     private val withoutRateRecalculation = afterMonth.copy(world = TestSessions.startOfDay.world)
 
+    /**
+     * Тот же месяц с пересчитанными ставками, но без обновления цен: снапшот сохраняет
+     * прежние цены `250.00`/`30.00` — условный пересчёт при пороге `R ≥ 0.75` их не меняет,
+     * обновлений цен в payload события месяца нет.
+     */
+    private val monthWithoutPriceUpdate = afterMonth.copy(
+        world = afterMonth.world.copy(
+            landPrice = BigDecimal("250.00"),
+            globalOilPrice = BigDecimal("30.00"),
+        ),
+    )
+
+    /**
+     * Границы клампа цен на выделенном снапшоте: земля `500.00`, нефть `180.00`, запасы
+     * стартовой партии (нефть `200`, земля `75`) — значение `180` встречается в снапшоте
+     * ровно один раз, как цена нефти. [afterMonth] не переиспользуется: там `180` — запас.
+     */
+    private val boundaryPrices = TestSessions.startOfDay.copy(
+        world = TestSessions.startOfDay.world.copy(
+            landPrice = BigDecimal("500.00"),
+            globalOilPrice = BigDecimal("180.00"),
+        ),
+    )
+
     /** Подписи панели — контент ядра; набор не зависит от значений снапшота. */
     private val panelLabels = listOf(
         StatusPanel.TODAY,
@@ -100,6 +126,8 @@ class MonthPanelTest {
         StatusPanel.HOUSE,
         StatusPanel.OIL,
         StatusPanel.LAND,
+        StatusPanel.LAND_PRICE,
+        StatusPanel.OIL_PRICE,
     )
 
     /** Видимые ставки `World` панели: начисление банка их не меняет. */
@@ -174,6 +202,8 @@ class MonthPanelTest {
             "уровень 4, стоимость 9200",  // дом: уровень и стоимость из снапшота
             "180",                        // нефть
             "90",                         // земля
+            "310",                        // цена земли после пересчёта
+            "35",                         // мировая цена нефти после пересчёта
             "11 %",                       // плата за дом
             "8 %",                        // плата за землю
             "4 %",                        // подоходный налог
@@ -192,6 +222,8 @@ class MonthPanelTest {
             "уровень 3, стоимость 8000",
             "200",                        // прежняя нефть
             "75",                         // прежняя земля
+            "250",                        // прежняя цена земли
+            "30",                         // прежняя мировая цена нефти
             "6000",                       // прежняя заметность (BC)
             "7 %",
             "6 %",
@@ -208,8 +240,13 @@ class MonthPanelTest {
             "3090.00",
             "уровень 3, стоимость 3100.00",
             "уровень 4, стоимость 9200.00",
+            "310.00",                     // цена земли — целый вид
+            "35.00",                      // мировая цена нефти — целый вид
         )
         fractional.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+
+        // Обновление цен не создаёт модального сообщения
+        onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
     }
 
     @Test
@@ -244,6 +281,8 @@ class MonthPanelTest {
             "уровень 4, стоимость 9200",
             "180",
             "90",
+            "310",
+            "35",
             "11 %",
             "8 %",
             "4 %",
@@ -265,6 +304,42 @@ class MonthPanelTest {
         // Значения пересчитанного месяца при этом не появляются
         val recalculatedRates = listOf("11 %", "8 %", "4 %", "13 %", "10 %")
         recalculatedRates.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+    }
+
+    @Test
+    fun `month with empty price updates keeps the previous prices`() = runDesktopComposeUiTest {
+        // Пустые обновления цен: месяц закрылся без обновления цен — снапшот сохранил
+        // прежние значения, отдельной UI-ветки «цена не изменилась» нет
+        setContent { PartyScreen(monthWithoutPriceUpdate, paused = false, onTogglePause = {}) }
+
+        // Цены земли и нефти — прежние значения снапшота, по одному узлу
+        onAllNodesWithText("250").assertCountEquals(1)
+        onAllNodesWithText("30").assertCountEquals(1)
+        listOf(StatusPanel.LAND_PRICE, StatusPanel.OIL_PRICE)
+            .forEach { onAllNodesWithText(it).assertCountEquals(1) }
+
+        // Пересчитанных цен месяца на панели нет
+        onAllNodesWithText("310").assertCountEquals(0)
+        onAllNodesWithText("35").assertCountEquals(0)
+
+        // Обновления цен без начислений молчаливы: модального сообщения нет
+        onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+    }
+
+    @Test
+    fun `boundary prices render whole and once`() = runDesktopComposeUiTest {
+        // Выделенный снапшот границ клампа: `180` встречается в нём ровно один раз —
+        // как цена нефти, а не как запас (`afterMonth` для границы не переиспользуется)
+        setContent { PartyScreen(boundaryPrices, paused = false, onTogglePause = {}) }
+
+        onAllNodesWithText("500").assertCountEquals(1)
+        onAllNodesWithText("180").assertCountEquals(1)
+        listOf(StatusPanel.LAND_PRICE, StatusPanel.OIL_PRICE)
+            .forEach { onAllNodesWithText(it).assertCountEquals(1) }
+
+        // Дробного вида цен на панели нет: представление — целые гробли
+        onAllNodesWithText("500.00").assertCountEquals(0)
+        onAllNodesWithText("180.00").assertCountEquals(0)
     }
 
     @Test
@@ -302,6 +377,8 @@ class MonthPanelTest {
             StatusPanel.HOUSE,
             StatusPanel.OIL,
             StatusPanel.LAND,
+            StatusPanel.LAND_PRICE,
+            StatusPanel.OIL_PRICE,
         )
         labels.forEach { onAllNodesWithText(it).assertCountEquals(1) }
 

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.util.Locale
+import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -77,6 +78,10 @@ class PartyScreenTest {
             "BC:",
         )
         labels.forEach { onAllNodesWithText(it).assertCountEquals(1) }
+
+        // Подписи цен — константы контента ядра вне корпуса §13 (минимальные наименования)
+        listOf(StatusPanel.LAND_PRICE, StatusPanel.OIL_PRICE)
+            .forEach { onAllNodesWithText(it).assertCountEquals(1) }
     }
 
     @Test
@@ -98,6 +103,8 @@ class PartyScreenTest {
             "12 %",                     // процент под кредит
             "9 %",                      // процент под долг
             "6000",                     // BC (заметность)
+            "250",                      // цена земли
+            "30",                       // мировая цена нефти
         )
         values.forEach { onAllNodesWithText(it).assertCountEquals(1) }
     }
@@ -113,6 +120,8 @@ class PartyScreenTest {
             "3000.00",
             "уровень 2, стоимость 2500.00",
             "уровень 3, стоимость 8000.00",
+            "250.00",                   // цена земли — целый вид
+            "30.00",                    // мировая цена нефти — целый вид
         )
         fractional.forEach { onAllNodesWithText(it).assertCountEquals(0) }
     }

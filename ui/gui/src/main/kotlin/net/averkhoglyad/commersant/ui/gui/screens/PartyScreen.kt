@@ -58,7 +58,7 @@ internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
 /**
  * Основной игровой экран: шапка даты, индикация ручной паузы и панель показателей.
  *
- * Панель — независимые композиты-блоки (финансы, активы, экономика); каждый блок
+ * Панель — независимые композиты-блоки (финансы, активы, цены, экономика); каждый блок
  * читает свои поля полного снапшота [GameSession], значений на верстке не вычисляется,
  * показателей вне снапшота не рендерится. Подписи — контент ядра дословно
  * ([StatusPanel], корпус `docs/original/9` §13). Названия дней недели — слой
@@ -154,6 +154,7 @@ fun PartyScreen(
                     ) {
                         FinanceBlock(player = session.player, bank = session.bank)
                         AssetsBlock(estate = session.estate)
+                        PricesBlock(world = session.world)
                         EconomyBlock(world = session.world, notability = session.player.notability)
                     }
                 }
@@ -319,6 +320,19 @@ private fun AssetsBlock(estate: Estate) {
         PanelRow(label = StatusPanel.HOUSE, value = "уровень ${estate.houseLevel}, стоимость ${formatAmount(estate.houseValue)}")
         PanelRow(label = StatusPanel.OIL, value = formatAmount(estate.oil))
         PanelRow(label = StatusPanel.LAND, value = formatAmount(estate.land))
+    }
+}
+
+/**
+ * Цены активов: цена земли и мировая цена нефти — поля снапшота [World]; значений
+ * верстка не вычисляет, обновления цен события месяца не читаются — единственный
+ * источник значений снапшот.
+ */
+@Composable
+private fun PricesBlock(world: World) {
+    PanelBlock {
+        PanelRow(label = StatusPanel.LAND_PRICE, value = formatAmount(world.landPrice))
+        PanelRow(label = StatusPanel.OIL_PRICE, value = formatAmount(world.globalOilPrice))
     }
 }
 

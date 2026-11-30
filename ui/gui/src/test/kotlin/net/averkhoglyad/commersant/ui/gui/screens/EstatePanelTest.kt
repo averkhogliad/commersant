@@ -96,7 +96,7 @@ class EstatePanelTest {
             applyAccepted(start, EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR)),
             EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE),
         ),
-        EstateTradeIntent.SellStockAsset(StockAsset.LAND, 12.0),
+        EstateTradeIntent.SellStockAsset(StockAsset.LAND, 10.0),
     )
 
     @Test
@@ -137,7 +137,7 @@ class EstatePanelTest {
             assertEquals(6, estate.houseLevel)
             assertEquals(BigDecimal("7654.00"), estate.houseValue)
             assertEquals(321.0, estate.oil)
-            assertEquals(30.0, estate.land)
+            assertEquals(32.0, estate.land)
 
             setContent { PartyScreen(afterTrade, paused = false, onTogglePause = {}) }
 
@@ -146,7 +146,7 @@ class EstatePanelTest {
                 "уровень 7, стоимость 6543",
                 "уровень 6, стоимость 7654",
                 "321",
-                "30",
+                "32",
             )
             updatedValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }
 

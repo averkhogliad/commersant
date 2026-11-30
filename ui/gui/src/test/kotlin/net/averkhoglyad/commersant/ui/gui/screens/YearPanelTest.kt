@@ -55,7 +55,7 @@ class YearPanelTest {
 
     /**
      * Снапшот «после декабря»: дата 1.1.2000, баланс и обязательства пересчитаны,
-     * активы, ставки и заметность — новые значения. Значения выбраны так, чтобы не
+     * активы, ставки, цены и заметность — новые значения. Значения выбраны так, чтобы не
      * совпадать ни с [TestSessions.startOfDay], ни между собой: отсутствие прежних
      * проверяется точным совпадением текста узла.
      */
@@ -64,6 +64,8 @@ class YearPanelTest {
         world = TestSessions.startOfDay.world.copy(
             houseTaxMultiplier = 0.10,
             landTaxMultiplier = 0.08,
+            landPrice = BigDecimal("280.00"),
+            globalOilPrice = BigDecimal("33.00"),
             incomeTaxRate = 4.0,
             creditInterest = 14,
             debtInterest = 11,
@@ -95,6 +97,8 @@ class YearPanelTest {
         "уровень 5, стоимость 11000", // дом
         "210",                        // нефть
         "90",                         // земля
+        "280",                        // цена земли после декабря
+        "33",                         // мировая цена нефти после декабря
         "10 %",                       // плата за дом
         "8 %",                        // плата за землю
         "4 %",                        // подоходный налог
@@ -119,6 +123,8 @@ class YearPanelTest {
             "уровень 2, стоимость 2500",
             "уровень 3, стоимость 8000",
             "200",
+            "250",                        // прежняя цена земли
+            "30",                         // прежняя мировая цена нефти
             "7 %",
             "6 %",
             "2 %",
@@ -136,6 +142,8 @@ class YearPanelTest {
             "4200.00",
             "уровень 4, стоимость 3700.00",
             "уровень 5, стоимость 11000.00",
+            "280.00",                     // цена земли — целый вид
+            "33.00",                      // мировая цена нефти — целый вид
         )
         fractional.forEach { onAllNodesWithText(it).assertCountEquals(0) }
     }
@@ -177,6 +185,8 @@ class YearPanelTest {
                 StatusPanel.HOUSE,
                 StatusPanel.OIL,
                 StatusPanel.LAND,
+                StatusPanel.LAND_PRICE,
+                StatusPanel.OIL_PRICE,
             )
             labels.forEach { onAllNodesWithText(it).assertCountEquals(1) }
 

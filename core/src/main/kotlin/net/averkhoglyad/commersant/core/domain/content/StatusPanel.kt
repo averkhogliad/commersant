@@ -48,6 +48,20 @@ object StatusPanel {
     const val OIL: String = "Нефть"
     const val LAND: String = "Земля"
 
+    /**
+     * Цена земли — минимальное наименование для верстки панели: в корпусе §13 подписи
+     * цен отсутствуют (прецедент [CAR]/[HOUSE]/[OIL]/[LAND]). Значение строки —
+     * `World.landPrice` полного снапшота.
+     */
+    const val LAND_PRICE: String = "Цена земли"
+
+    /**
+     * Мировая цена нефти — `World.globalOilPrice`, а не персональная заметность
+     * ([NOTABILITY], `BC:`) и не `oil_price[P]` оригинала. В корпусе §13 подписи нет —
+     * минимальное наименование (прецедент [CAR]/[HOUSE]/[OIL]/[LAND]).
+     */
+    const val OIL_PRICE: String = "Цена нефти"
+
     /** Процентная интерпретация доли мировой константы: `0.07 → 7` (округление представления). */
     fun fractionPercent(fraction: Double): Int = (fraction * 100).roundToInt()
 
