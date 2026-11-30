@@ -34,10 +34,10 @@ data class EstateTradeOutcome(
 object EstateTrade {
 
     /** Нижняя граница уровней авто и дома (дельта `game/estate`). */
-    const val MIN_LEVEL: Int = 1
+    private const val MIN_LEVEL: Int = 1
 
     /** Верхняя граница уровней авто и дома (дельта `game/estate`). */
-    const val MAX_LEVEL: Int = 7
+    private const val MAX_LEVEL: Int = 7
 
     /**
      * Применяет интент [intent] к снимку [session] и сообщает явный результат.

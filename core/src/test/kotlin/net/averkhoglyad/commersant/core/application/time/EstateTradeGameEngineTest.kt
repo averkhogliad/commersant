@@ -385,7 +385,7 @@ class EstateTradeGameEngineTest {
             }
 
             val stop = AtomicBoolean(false)
-            val sampler = thread(name = "estate-trade-sampler") {
+            val sampler = thread(isDaemon = true, name = "estate-trade-sampler") {
                 while (!stop.get()) {
                     try {
                         // Наблюдение под монитором движка: пара (снапшот, поток имущества)
@@ -409,62 +409,71 @@ class EstateTradeGameEngineTest {
                     }
                 }
             }
-            assertTrue(firstObservation.await(2, TimeUnit.SECONDS), "sampler did not observe a state")
-
             val acceptedBuys = AtomicInteger()
             val acceptedSells = AtomicInteger()
             val rejected = AtomicInteger()
-            val producers = listOf(
-                tradeProducer("estate-trade-oil-buy", failures) {
-                    repeat(100) {
-                        val result = engine.trade(EstateTradeIntent.BuyStockAsset(StockAsset.OIL, 2.0))
-                        if (result == EstateTradeResult.Accepted) {
-                            acceptedBuys.incrementAndGet()
-                        } else {
-                            failures += AssertionError("oil buy must be accepted, was $result")
+            try {
+                assertTrue(firstObservation.await(2, TimeUnit.SECONDS), "sampler did not observe a state")
+
+                val producers = listOf(
+                    tradeProducer("estate-trade-oil-buy", failures) {
+                        repeat(100) {
+                            val result = engine.trade(EstateTradeIntent.BuyStockAsset(StockAsset.OIL, 2.0))
+                            if (result == EstateTradeResult.Accepted) {
+                                acceptedBuys.incrementAndGet()
+                            } else {
+                                failures += AssertionError("oil buy must be accepted, was $result")
+                            }
                         }
-                    }
-                },
-                tradeProducer("estate-trade-land-sell", failures) {
-                    repeat(50) {
-                        val result = engine.trade(EstateTradeIntent.SellStockAsset(StockAsset.LAND, 1.0))
-                        if (result == EstateTradeResult.Accepted) {
-                            acceptedSells.incrementAndGet()
-                        } else {
-                            failures += AssertionError("land sell must be accepted, was $result")
+                    },
+                    tradeProducer("estate-trade-land-sell", failures) {
+                        repeat(50) {
+                            val result = engine.trade(EstateTradeIntent.SellStockAsset(StockAsset.LAND, 1.0))
+                            if (result == EstateTradeResult.Accepted) {
+                                acceptedSells.incrementAndGet()
+                            } else {
+                                failures += AssertionError("land sell must be accepted, was $result")
+                            }
                         }
-                    }
-                },
-                tradeProducer("estate-trade-negative", failures) {
-                    repeat(100) {
-                        val result = engine.trade(EstateTradeIntent.BuyStockAsset(StockAsset.LAND, -1.0))
-                        if (result is EstateTradeResult.Rejected) {
-                            rejected.incrementAndGet()
-                        } else {
-                            failures += AssertionError("negative amount must be rejected, was $result")
+                    },
+                    tradeProducer("estate-trade-negative", failures) {
+                        repeat(100) {
+                            val result = engine.trade(EstateTradeIntent.BuyStockAsset(StockAsset.LAND, -1.0))
+                            if (result is EstateTradeResult.Rejected) {
+                                rejected.incrementAndGet()
+                            } else {
+                                failures += AssertionError("negative amount must be rejected, was $result")
+                            }
                         }
-                    }
-                },
-                tradeProducer("estate-trade-stock-bounds", failures) {
-                    repeat(100) {
-                        val result = engine.trade(EstateTradeIntent.SellStockAsset(StockAsset.LAND, 1_000.0))
-                        if (result is EstateTradeResult.Rejected) {
-                            rejected.incrementAndGet()
-                        } else {
-                            failures += AssertionError("stock bounds sale must be rejected, was $result")
+                    },
+                    tradeProducer("estate-trade-stock-bounds", failures) {
+                        repeat(100) {
+                            val result = engine.trade(EstateTradeIntent.SellStockAsset(StockAsset.LAND, 1_000.0))
+                            if (result is EstateTradeResult.Rejected) {
+                                rejected.incrementAndGet()
+                            } else {
+                                failures += AssertionError("stock bounds sale must be rejected, was $result")
+                            }
                         }
-                    }
-                },
-                tradeProducer("estate-advance-a", failures) { repeat(5) { engine.advance(3_000) } },
-                tradeProducer("estate-advance-b", failures) { repeat(5) { engine.advance(3_000) } },
-            )
-            producers.forEach { producer ->
-                producer.join(10_000)
-                assertFalse(producer.isAlive, "producer ${producer.name} did not finish")
+                    },
+                    tradeProducer("estate-advance-a", failures) { repeat(5) { engine.advance(3_000) } },
+                    tradeProducer("estate-advance-b", failures) { repeat(5) { engine.advance(3_000) } },
+                )
+                producers.forEach { producer ->
+                    producer.join(10_000)
+                    assertFalse(producer.isAlive, "producer ${producer.name} did not finish")
+                }
+            } finally {
+                stop.set(true)
+                sampler.interrupt()
+                sampler.join(2_000)
             }
-            stop.set(true)
-            sampler.join(2_000)
+
             assertFalse(sampler.isAlive, "sampler did not finish")
+            assertTrue(
+                Thread.getAllStackTraces().keys.none { candidate -> candidate.name == "estate-trade-sampler" },
+                "sampler thread is still alive after the test",
+            )
 
             assertTrue(failures.isEmpty(), failures.joinToString("\n"))
             assertTrue(observations.get() > 0, "sampler did not observe a single state")

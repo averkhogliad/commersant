@@ -66,6 +66,40 @@ class EstateTradeTest {
     }
 
     @Test
+    fun `buy car from level 6 reaches top level 7 and debits exactly the level 7 price`() {
+        val input = connected(carLevel = 6)
+
+        val outcome = EstateTrade.apply(EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR), input)
+        val actual = outcome.session
+
+        assertEquals(EstateTradeResult.Accepted, outcome.result)
+        assertEquals(7, actual.estate.carLevel)
+        assertEquals(input.prices.carValue(7), actual.estate.carValue)
+        assertEquals(input.prices.carValue(7), input.player.balance - actual.player.balance)
+        assertEquals(MoneyMath.of(65_000), actual.player.balance)
+        assertMoneyScale(actual.player.balance, actual.estate.carValue)
+        assertEquals(6, input.estate.carLevel, "input snapshot must stay unchanged")
+        assertEquals(MoneyMath.of(30_000), input.estate.carValue, "input snapshot must stay unchanged")
+    }
+
+    @Test
+    fun `buy house from level 6 reaches top level 7 and debits exactly the level 7 price`() {
+        val input = connected(houseLevel = 6)
+
+        val outcome = EstateTrade.apply(EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE), input)
+        val actual = outcome.session
+
+        assertEquals(EstateTradeResult.Accepted, outcome.result)
+        assertEquals(7, actual.estate.houseLevel)
+        assertEquals(input.prices.houseValue(7), actual.estate.houseValue)
+        assertEquals(input.prices.houseValue(7), input.player.balance - actual.player.balance)
+        assertEquals(MoneyMath.of(82_500), actual.player.balance)
+        assertMoneyScale(actual.player.balance, actual.estate.houseValue)
+        assertEquals(6, input.estate.houseLevel, "input snapshot must stay unchanged")
+        assertEquals(MoneyMath.of(15_000), input.estate.houseValue, "input snapshot must stay unchanged")
+    }
+
+    @Test
     fun `sell car credits input snapshot value and reprices to the lower level`() {
         val input = TestGameSessions.assembled()
 
@@ -225,11 +259,13 @@ class EstateTradeTest {
 
     // Отказ на границах уровней и запаса
 
+    // Критерий диапазона [1..7] фиксируется литералами независимо от констант EstateTrade.
+
     @Test
     fun `buy at top level is rejected with level bounds before funds check`() {
         val cases = listOf(
-            LevelAsset.CAR to connected(balance = MoneyMath.of(0), carLevel = EstateTrade.MAX_LEVEL),
-            LevelAsset.HOUSE to connected(balance = MoneyMath.of(0), houseLevel = EstateTrade.MAX_LEVEL),
+            LevelAsset.CAR to connected(balance = MoneyMath.of(0), carLevel = 7),
+            LevelAsset.HOUSE to connected(balance = MoneyMath.of(0), houseLevel = 7),
         )
 
         cases.forEach { (asset, input) ->
@@ -241,7 +277,7 @@ class EstateTradeTest {
 
     @Test
     fun `sell at bottom level is rejected with level bounds`() {
-        val input = connected(carLevel = EstateTrade.MIN_LEVEL, houseLevel = EstateTrade.MIN_LEVEL)
+        val input = connected(carLevel = 1, houseLevel = 1)
 
         LevelAsset.entries.forEach { asset ->
             val outcome = EstateTrade.apply(EstateTradeIntent.SellLevelAsset(asset), input)
