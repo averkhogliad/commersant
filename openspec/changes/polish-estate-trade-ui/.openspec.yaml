@@ -1,0 +1,7 @@
+schema: agentic
+created: 2026-11-30
+goal: >-
+  Довести UI-панель имущества после add-estate-trade-ui до качества
+  движкового polish-estate-trade: тестовая инфраструктура без утечек,
+  независимые граничные проверки, актуальный KDoc.
+skip_specs: true
