@@ -2,17 +2,20 @@ package net.averkhoglyad.commersant.ui.shared.startup
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import net.averkhoglyad.commersant.core.application.startup.StartGameConfig
 import net.averkhoglyad.commersant.core.application.startup.startNewGame
 import net.averkhoglyad.commersant.core.application.time.GameEngine
-import net.averkhoglyad.commersant.core.application.time.GameTicker
 import net.averkhoglyad.commersant.core.domain.content.BankMessages
 import net.averkhoglyad.commersant.core.domain.content.EstateMessages
 import net.averkhoglyad.commersant.core.domain.content.MonthMessages
@@ -25,7 +28,6 @@ import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
-import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationRejectionReason
 import net.averkhoglyad.commersant.core.domain.session.Estate
@@ -36,43 +38,16 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.YearMonth
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-
-/** Подставной тикер: фиксирует intents паузы, их порядок и факт паузы для индикации. */
-private class PartyTestTicker : GameTicker {
-    override val deltas: Flow<Long> = emptyFlow()
-
-    private val mutablePaused = MutableStateFlow(false)
-    override val paused: StateFlow<Boolean> = mutablePaused
-
-    /** Журнал intents в порядке вызова. */
-    val calls: MutableList<TickerCall> = mutableListOf()
-
-    /** Наблюдатель момента pause: проверка порядка «pause → сообщение». */
-    var onPause: () -> Unit = {}
-
-    /** Наблюдатель момента resume: проверка порядка «последнее сообщение → resume». */
-    var onResume: () -> Unit = {}
-
-    override fun pause() {
-        calls += TickerCall.PAUSE
-        mutablePaused.value = true
-        onPause()
-    }
-
-    override fun resume() {
-        calls += TickerCall.RESUME
-        mutablePaused.value = false
-        onResume()
-    }
-}
-
-private enum class TickerCall { PAUSE, RESUME }
 
 class PartyComponentTest {
 
@@ -1110,52 +1085,56 @@ class PartyComponentTest {
      */
     @Test
     fun `estate panel starts closed and opens with no asset buy direction and an empty amount`() {
-        val component = createComponent(eventFlow())
+        PartyTestHarness().use { harness ->
+            val component = harness.component
 
-        assertNull(component.estatePanel.value)
+            assertNull(component.estatePanel.value)
 
-        component.openEstatePanel()
+            component.openEstatePanel()
 
-        val panel = assertNotNull(component.estatePanel.value)
-        assertNull(panel.asset)
-        assertEquals(EstateTradeDirection.BUY, panel.direction)
-        assertEquals("", panel.amount)
-        assertFalse(panel.canConfirm)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset)
+            assertEquals(EstateTradeDirection.BUY, panel.direction)
+            assertEquals("", panel.amount)
+            assertFalse(panel.canConfirm)
 
-        component.closeEstatePanel()
+            component.closeEstatePanel()
 
-        assertNull(component.estatePanel.value)
+            assertNull(component.estatePanel.value)
+        }
     }
 
     @Test
     fun `opening and closing the estate panel keep the party snapshot`() {
-        val component = createComponent(eventFlow())
-        val snapshot = component.state.value
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            val snapshot = component.state.value
 
-        component.openEstatePanel()
-        assertSame(snapshot, component.state.value)
+            component.openEstatePanel()
+            assertSame(snapshot, component.state.value)
 
-        component.closeEstatePanel()
-        assertSame(snapshot, component.state.value)
+            component.closeEstatePanel()
+            assertSame(snapshot, component.state.value)
+        }
     }
 
     @Test
     fun `estate panel intents without an open panel are no-ops`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker, engine = createEstateEngine())
-        val snapshot = component.state.value
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            val snapshot = component.state.value
 
-        component.selectEstateAsset(EstateAsset.CAR)
-        component.selectEstateDirection(EstateTradeDirection.SELL)
-        component.updateEstateAmount("100")
-        component.confirmEstateOperation()
-        component.closeEstatePanel()
+            component.selectEstateAsset(EstateAsset.CAR)
+            component.selectEstateDirection(EstateTradeDirection.SELL)
+            component.updateEstateAmount("100")
+            component.confirmEstateOperation()
+            component.closeEstatePanel()
 
-        assertNull(component.estatePanel.value)
-        assertSame(snapshot, component.state.value)
-        assertNull(component.message.value)
-        assertEquals(emptyList(), ticker.calls)
+            assertNull(component.estatePanel.value)
+            assertSame(snapshot, component.state.value)
+            assertNull(component.message.value)
+            assertEquals(emptyList(), harness.ticker.calls)
+        }
     }
 
     /**
@@ -1163,90 +1142,95 @@ class PartyComponentTest {
      */
     @Test
     fun `opening the estate panel pauses once and closing resumes once`() {
-        val ticker = PartyTestTicker()
-        val component = createComponent(eventFlow(), ticker)
+        PartyTestHarness().use { harness ->
+            val ticker = harness.ticker
+            val component = harness.component
 
-        component.openEstatePanel()
-        val panel = component.estatePanel.value
-        assertNotNull(panel)
+            component.openEstatePanel()
+            val panel = component.estatePanel.value
+            assertNotNull(panel)
 
-        component.openEstatePanel()
+            component.openEstatePanel()
 
-        assertEquals(panel, component.estatePanel.value)
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
-        assertTrue(component.paused.value)
+            assertEquals(panel, component.estatePanel.value)
+            assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+            assertTrue(component.paused.value)
 
-        component.closeEstatePanel()
-        component.closeEstatePanel()
+            component.closeEstatePanel()
+            component.closeEstatePanel()
 
-        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
-        assertFalse(component.paused.value)
-        assertNull(component.estatePanel.value)
+            assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+            assertFalse(component.paused.value)
+            assertNull(component.estatePanel.value)
+        }
     }
 
     @Test
     fun `estate panel does not open while a message is open or pending`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker)
+        PartyTestHarness().use { harness ->
+            val component = harness.component
 
-        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
-        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+            harness.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+            harness.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
 
-        component.openEstatePanel()
+            component.openEstatePanel()
 
-        assertNull(component.estatePanel.value)
-        assertEquals(
-            MonthMessages.chargeLine(BigDecimal("10.00")),
-            component.message.value?.line,
-            "the open message stays on top",
-        )
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+            assertNull(component.estatePanel.value)
+            assertEquals(
+                MonthMessages.chargeLine(BigDecimal("10.00")),
+                component.message.value?.line,
+                "the open message stays on top",
+            )
+            assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
+        }
     }
 
     @Test
     fun `manual pause before opening the estate panel survives closing`() {
-        val ticker = PartyTestTicker()
-        val component = createComponent(eventFlow(), ticker)
+        PartyTestHarness().use { harness ->
+            val ticker = harness.ticker
+            val component = harness.component
 
-        ticker.pause()
-        component.openEstatePanel()
-        assertNotNull(component.estatePanel.value)
+            ticker.pause()
+            component.openEstatePanel()
+            assertNotNull(component.estatePanel.value)
 
-        component.closeEstatePanel()
+            component.closeEstatePanel()
 
-        assertTrue(
-            ticker.calls.none { it == TickerCall.RESUME },
-            "resume() must not cancel the manual pause",
-        )
-        assertTrue(component.paused.value)
-        assertNull(component.estatePanel.value)
+            assertTrue(
+                ticker.calls.none { it == TickerCall.RESUME },
+                "resume() must not cancel the manual pause",
+            )
+            assertTrue(component.paused.value)
+            assertNull(component.estatePanel.value)
+        }
     }
 
     @Test
     fun `manual pause switched off inside the estate panel is applied after closing`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker)
+        PartyTestHarness().use { harness ->
+            val ticker = harness.ticker
+            val component = harness.component
 
-        component.togglePause()
-        component.openEstatePanel()
-        val callsAtOpen = ticker.calls.toList()
+            component.togglePause()
+            component.openEstatePanel()
+            val callsAtOpen = ticker.calls.toList()
 
-        component.togglePause()
+            component.togglePause()
 
-        assertEquals(callsAtOpen, ticker.calls, "toggle inside the panel must not touch the ticker")
-        assertTrue(component.paused.value)
+            assertEquals(callsAtOpen, ticker.calls, "toggle inside the panel must not touch the ticker")
+            assertTrue(component.paused.value)
 
-        component.closeEstatePanel()
+            component.closeEstatePanel()
 
-        assertEquals(TickerCall.RESUME, ticker.calls.last())
-        assertEquals(
-            1,
-            ticker.calls.count { it == TickerCall.RESUME },
-            "the switched-off intent resumes the ticker exactly once after closing",
-        )
-        assertFalse(component.paused.value)
+            assertEquals(TickerCall.RESUME, ticker.calls.last())
+            assertEquals(
+                1,
+                ticker.calls.count { it == TickerCall.RESUME },
+                "the switched-off intent resumes the ticker exactly once after closing",
+            )
+            assertFalse(component.paused.value)
+        }
     }
 
     /**
@@ -1254,25 +1238,27 @@ class PartyComponentTest {
      */
     @Test
     fun `bank and estate panels are mutually exclusive`() {
-        val ticker = PartyTestTicker()
-        val component = createComponent(eventFlow(), ticker)
+        PartyTestHarness().use { harness ->
+            val ticker = harness.ticker
+            val component = harness.component
 
-        component.openEstatePanel()
-        component.openBankPanel()
+            component.openEstatePanel()
+            component.openBankPanel()
 
-        assertNull(component.bankPanel.value)
-        assertNotNull(component.estatePanel.value)
+            assertNull(component.bankPanel.value)
+            assertNotNull(component.estatePanel.value)
 
-        component.closeEstatePanel()
-        component.openBankPanel()
+            component.closeEstatePanel()
+            component.openBankPanel()
 
-        assertNotNull(component.bankPanel.value)
+            assertNotNull(component.bankPanel.value)
 
-        component.openEstatePanel()
+            component.openEstatePanel()
 
-        assertNull(component.estatePanel.value)
-        assertNotNull(component.bankPanel.value)
-        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME, TickerCall.PAUSE), ticker.calls)
+            assertNull(component.estatePanel.value)
+            assertNotNull(component.bankPanel.value)
+            assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME, TickerCall.PAUSE), ticker.calls)
+        }
     }
 
     /**
@@ -1280,35 +1266,39 @@ class PartyComponentTest {
      */
     @Test
     fun `estate panel intents update the asset direction and amount`() {
-        val component = createComponent(eventFlow())
-        component.openEstatePanel()
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
 
-        component.selectEstateAsset(EstateAsset.OIL)
-        component.selectEstateDirection(EstateTradeDirection.SELL)
-        component.updateEstateAmount("100")
+            component.selectEstateAsset(EstateAsset.OIL)
+            component.selectEstateDirection(EstateTradeDirection.SELL)
+            component.updateEstateAmount("100")
 
-        val panel = assertNotNull(component.estatePanel.value)
-        assertEquals(EstateAsset.OIL, panel.asset)
-        assertEquals(EstateTradeDirection.SELL, panel.direction)
-        assertEquals("100", panel.amount)
-        assertTrue(panel.canConfirm)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertEquals(EstateAsset.OIL, panel.asset)
+            assertEquals(EstateTradeDirection.SELL, panel.direction)
+            assertEquals("100", panel.amount)
+            assertTrue(panel.canConfirm)
+        }
     }
 
     @Test
     fun `level confirmation is available without a quantity after switching from a stock asset`() {
-        val component = createComponent(eventFlow())
-        component.openEstatePanel()
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
 
-        val initial = assertNotNull(component.estatePanel.value)
-        assertFalse(initial.canConfirm)
+            val initial = assertNotNull(component.estatePanel.value)
+            assertFalse(initial.canConfirm)
 
-        component.selectEstateAsset(EstateAsset.OIL)
-        component.updateEstateAmount("100")
-        component.selectEstateAsset(EstateAsset.CAR)
+            component.selectEstateAsset(EstateAsset.OIL)
+            component.updateEstateAmount("100")
+            component.selectEstateAsset(EstateAsset.CAR)
 
-        val panel = assertNotNull(component.estatePanel.value)
-        assertTrue(panel.canConfirm)
-        assertEquals(EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR), panel.toIntent())
+            val panel = assertNotNull(component.estatePanel.value)
+            assertTrue(panel.canConfirm)
+            assertEquals(EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR), panel.toIntent())
+        }
     }
 
     /**
@@ -1316,86 +1306,86 @@ class PartyComponentTest {
      */
     @Test
     fun `buying a car level spends the new level price and enqueues the accepted message`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.CAR)
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.CAR)
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        val after = component.state.value
-        assertEquals(BigDecimal("46700.00"), after.player.balance)
-        assertEquals(3, after.estate.carLevel)
-        assertEquals(BigDecimal("3300.00"), after.estate.carValue)
-        assertEquals("Куплено: Машина, уровень 3", component.message.value?.line)
-        assertNull(component.message.value?.title)
-        assertNotNull(component.estatePanel.value, "the panel stays open after the operation")
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+            val after = component.state.value
+            assertEquals(BigDecimal("46700.00"), after.player.balance)
+            assertEquals(3, after.estate.carLevel)
+            assertEquals(BigDecimal("3300.00"), after.estate.carValue)
+            assertEquals("Куплено: Машина, уровень 3", component.message.value?.line)
+            assertNull(component.message.value?.title)
+            assertNotNull(component.estatePanel.value, "the panel stays open after the operation")
+            assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
+        }
     }
 
     @Test
     fun `selling a house level credits the current value and enqueues the accepted message`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.HOUSE)
-        component.selectEstateDirection(EstateTradeDirection.SELL)
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.HOUSE)
+            component.selectEstateDirection(EstateTradeDirection.SELL)
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        val after = component.state.value
-        assertEquals(BigDecimal("58000.00"), after.player.balance)
-        assertEquals(2, after.estate.houseLevel)
-        assertEquals(BigDecimal("6100.00"), after.estate.houseValue)
-        assertEquals("Продано: Дом, уровень 2", component.message.value?.line)
-        assertNull(component.message.value?.title)
-        assertNotNull(component.estatePanel.value)
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+            val after = component.state.value
+            assertEquals(BigDecimal("58000.00"), after.player.balance)
+            assertEquals(2, after.estate.houseLevel)
+            assertEquals(BigDecimal("6100.00"), after.estate.houseValue)
+            assertEquals("Продано: Дом, уровень 2", component.message.value?.line)
+            assertNull(component.message.value?.title)
+            assertNotNull(component.estatePanel.value)
+            assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
+        }
     }
 
     @Test
     fun `buying oil adds the stock and enqueues the accepted message`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.OIL)
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.OIL)
 
-        component.updateEstateAmount("100")
-        component.confirmEstateOperation()
+            component.updateEstateAmount("100")
+            component.confirmEstateOperation()
 
-        val after = component.state.value
-        assertEquals(300.0, after.estate.oil)
-        assertEquals(BigDecimal("47000.00"), after.player.balance)
-        assertEquals("Куплено: 100 баррелей", component.message.value?.line)
-        assertNull(component.message.value?.title)
-        assertEquals("", component.estatePanel.value?.amount)
-        assertNotNull(component.estatePanel.value)
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+            val after = component.state.value
+            assertEquals(300.0, after.estate.oil)
+            assertEquals(BigDecimal("47000.00"), after.player.balance)
+            assertEquals("Куплено: 100 баррелей", component.message.value?.line)
+            assertNull(component.message.value?.title)
+            assertEquals("", component.estatePanel.value?.amount)
+            assertNotNull(component.estatePanel.value)
+            assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
+        }
     }
 
     @Test
     fun `selling land subtracts the stock and enqueues the accepted message`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.LAND)
-        component.selectEstateDirection(EstateTradeDirection.SELL)
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.LAND)
+            component.selectEstateDirection(EstateTradeDirection.SELL)
 
-        component.updateEstateAmount("25")
-        component.confirmEstateOperation()
+            component.updateEstateAmount("25")
+            component.confirmEstateOperation()
 
-        val after = component.state.value
-        assertEquals(50.0, after.estate.land)
-        assertEquals(BigDecimal("56250.00"), after.player.balance)
-        assertEquals("Продано: 25 акров", component.message.value?.line)
-        assertNull(component.message.value?.title)
-        assertEquals("", component.estatePanel.value?.amount)
-        assertNotNull(component.estatePanel.value)
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+            val after = component.state.value
+            assertEquals(50.0, after.estate.land)
+            assertEquals(BigDecimal("56250.00"), after.player.balance)
+            assertEquals("Продано: 25 акров", component.message.value?.line)
+            assertNull(component.message.value?.title)
+            assertEquals("", component.estatePanel.value?.amount)
+            assertNotNull(component.estatePanel.value)
+            assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
+        }
     }
 
     /**
@@ -1403,55 +1393,60 @@ class PartyComponentTest {
      */
     @Test
     fun `oil purchase above the balance is rejected without a snapshot change`() {
-        val events = eventFlow()
-        val component = createComponent(events, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.OIL)
-        component.updateEstateAmount("100000")
-        val before = component.state.value
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.OIL)
+            component.updateEstateAmount("100000")
+            val before = component.state.value
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        assertSame(before, component.state.value)
-        assertEquals(EstateMessages.SORRY, component.message.value?.title)
-        assertEquals("", component.message.value?.line)
-        assertEquals("", component.estatePanel.value?.amount)
+            assertSame(before, component.state.value)
+            assertEquals(EstateMessages.SORRY, component.message.value?.title)
+            assertEquals("", component.message.value?.line)
+            assertEquals("", component.estatePanel.value?.amount)
+        }
     }
 
     @Test
     fun `land sale above the stock is rejected with the canonical no land line`() {
-        val events = eventFlow()
-        val component = createComponent(events, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.LAND)
-        component.selectEstateDirection(EstateTradeDirection.SELL)
-        component.updateEstateAmount("100")
-        val before = component.state.value
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.LAND)
+            component.selectEstateDirection(EstateTradeDirection.SELL)
+            // Запас земли фикстуры — 75.0: 76 — первый недопустимый объём
+            component.updateEstateAmount("76")
+            val before = component.state.value
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        assertSame(before, component.state.value)
-        assertEquals(EstateMessages.SORRY, component.message.value?.title)
-        assertEquals(EstateMessages.NO_LAND, component.message.value?.line)
-        assertEquals("", component.estatePanel.value?.amount)
+            assertSame(before, component.state.value)
+            assertEquals(EstateMessages.SORRY, component.message.value?.title)
+            assertEquals(EstateMessages.NO_LAND, component.message.value?.line)
+            assertEquals("", component.estatePanel.value?.amount)
+        }
     }
 
     @Test
     fun `oil sale above the stock is rejected with the canonical no oil line`() {
-        val events = eventFlow()
-        val component = createComponent(events, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.OIL)
-        component.selectEstateDirection(EstateTradeDirection.SELL)
-        component.updateEstateAmount("300")
-        val before = component.state.value
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.OIL)
+            component.selectEstateDirection(EstateTradeDirection.SELL)
+            // Запас нефти фикстуры — 200.0: 201 — первый недопустимый объём
+            component.updateEstateAmount("201")
+            val before = component.state.value
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        assertSame(before, component.state.value)
-        assertEquals(EstateMessages.SORRY, component.message.value?.title)
-        assertEquals(EstateMessages.NO_OIL, component.message.value?.line)
-        assertEquals("", component.estatePanel.value?.amount)
+            assertSame(before, component.state.value)
+            assertEquals(EstateMessages.SORRY, component.message.value?.title)
+            assertEquals(EstateMessages.NO_OIL, component.message.value?.line)
+            assertEquals("", component.estatePanel.value?.amount)
+        }
     }
 
     /**
@@ -1459,47 +1454,51 @@ class PartyComponentTest {
      */
     @Test
     fun `level purchase exactly for the whole balance is accepted`() {
-        val events = eventFlow()
-        val component = createComponent(events, engine = createEstateEngine(balance = "3300.00"))
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.CAR)
+        PartyTestHarness(engineFactory = { scope -> createEstateEngine(scope, balance = "3300.00") }).use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.CAR)
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        assertEquals(BigDecimal("0.00"), component.state.value.player.balance)
-        assertEquals(3, component.state.value.estate.carLevel)
-        assertEquals("Куплено: Машина, уровень 3", component.message.value?.line)
+            assertEquals(BigDecimal("0.00"), component.state.value.player.balance)
+            assertEquals(3, component.state.value.estate.carLevel)
+            assertEquals("Куплено: Машина, уровень 3", component.message.value?.line)
+        }
     }
 
     @Test
     fun `stock sale equal to the whole stock is accepted and leaves zero`() {
-        val events = eventFlow()
-        val component = createComponent(events, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.LAND)
-        component.selectEstateDirection(EstateTradeDirection.SELL)
-        component.updateEstateAmount("75")
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.LAND)
+            component.selectEstateDirection(EstateTradeDirection.SELL)
+            // Запас земли фикстуры — 75.0: ровно 75 принимается и оставляет 0.0
+            component.updateEstateAmount("75")
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        assertEquals(0.0, component.state.value.estate.land)
-        assertEquals(BigDecimal("68750.00"), component.state.value.player.balance)
-        assertEquals("Продано: 75 акров", component.message.value?.line)
+            assertEquals(0.0, component.state.value.estate.land)
+            assertEquals(BigDecimal("68750.00"), component.state.value.player.balance)
+            assertEquals("Продано: 75 акров", component.message.value?.line)
+        }
     }
 
     @Test
     fun `stock purchase exactly for the whole balance is accepted`() {
-        val events = eventFlow()
-        val component = createComponent(events, engine = createEstateEngine(balance = "3000.00"))
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.OIL)
-        component.updateEstateAmount("100")
+        PartyTestHarness(engineFactory = { scope -> createEstateEngine(scope, balance = "3000.00") }).use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.OIL)
+            component.updateEstateAmount("100")
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        assertEquals(BigDecimal("0.00"), component.state.value.player.balance)
-        assertEquals(300.0, component.state.value.estate.oil)
-        assertEquals("Куплено: 100 баррелей", component.message.value?.line)
+            assertEquals(BigDecimal("0.00"), component.state.value.player.balance)
+            assertEquals(300.0, component.state.value.estate.oil)
+            assertEquals("Куплено: 100 баррелей", component.message.value?.line)
+        }
     }
 
     /**
@@ -1508,46 +1507,47 @@ class PartyComponentTest {
      */
     @Test
     fun `confirmation without an active intent never calls the engine`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker, engine = createEstateEngine())
-        val snapshot = component.state.value
-        component.openEstatePanel()
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            val snapshot = component.state.value
+            component.openEstatePanel()
 
-        component.updateEstateAmount("100")
-        component.confirmEstateOperation()
+            component.updateEstateAmount("100")
+            component.confirmEstateOperation()
 
-        assertSame(snapshot, component.state.value)
-        assertNull(component.message.value)
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
-        assertEquals("100", component.estatePanel.value?.amount)
+            assertSame(snapshot, component.state.value)
+            assertNull(component.message.value)
+            assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
+            assertEquals("100", component.estatePanel.value?.amount)
 
-        component.selectEstateAsset(EstateAsset.OIL)
-        component.updateEstateAmount("abc")
-        component.confirmEstateOperation()
+            component.selectEstateAsset(EstateAsset.OIL)
+            component.updateEstateAmount("abc")
+            component.confirmEstateOperation()
 
-        assertSame(snapshot, component.state.value)
-        assertNull(component.message.value)
-        assertEquals("abc", component.estatePanel.value?.amount)
+            assertSame(snapshot, component.state.value)
+            assertNull(component.message.value)
+            assertEquals("abc", component.estatePanel.value?.amount)
+        }
     }
 
     @Test
     fun `quantity is cleared after a confirmed stock operation and the repeat does not trade`() {
-        val events = eventFlow()
-        val component = createComponent(events, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.OIL)
-        component.updateEstateAmount("100")
-        component.confirmEstateOperation()
+        PartyTestHarness().use { harness ->
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.OIL)
+            component.updateEstateAmount("100")
+            component.confirmEstateOperation()
 
-        val afterFirst = component.state.value
-        val messageAfterFirst = component.message.value
-        assertEquals("", component.estatePanel.value?.amount)
+            val afterFirst = component.state.value
+            val messageAfterFirst = component.message.value
+            assertEquals("", component.estatePanel.value?.amount)
 
-        component.confirmEstateOperation()
+            component.confirmEstateOperation()
 
-        assertSame(afterFirst, component.state.value)
-        assertEquals(messageAfterFirst, component.message.value)
+            assertSame(afterFirst, component.state.value)
+            assertEquals(messageAfterFirst, component.message.value)
+        }
     }
 
     /**
@@ -1556,62 +1556,157 @@ class PartyComponentTest {
      */
     @Test
     fun `month and year events queue behind the estate operation message and keep the pause`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.CAR)
-        component.confirmEstateOperation()
+        PartyTestHarness().use { harness ->
+            val ticker = harness.ticker
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.CAR)
+            component.confirmEstateOperation()
 
-        val operationMessage = assertNotNull(component.message.value)
-        assertEquals("Куплено: Машина, уровень 3", operationMessage.line)
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+            val operationMessage = assertNotNull(component.message.value)
+            assertEquals("Куплено: Машина, уровень 3", operationMessage.line)
+            assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
 
-        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
-        events.emitEvent(YearClosed(closedYear = 1999))
+            harness.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+            harness.emitEvent(YearClosed(closedYear = 1999))
 
-        assertEquals(operationMessage, component.message.value, "the open message stays on top")
+            assertEquals(operationMessage, component.message.value, "the open message stays on top")
 
-        component.confirmCurrentMessage()
-        assertEquals(
-            MonthMessages.chargeLine(BigDecimal("10.00")),
-            component.message.value?.line,
-        )
+            component.confirmCurrentMessage()
+            assertEquals(
+                MonthMessages.chargeLine(BigDecimal("10.00")),
+                component.message.value?.line,
+            )
 
-        component.confirmCurrentMessage()
-        assertNotNull(component.message.value?.yearGreeting)
+            component.confirmCurrentMessage()
+            assertNotNull(component.message.value?.yearGreeting)
 
-        component.confirmCurrentMessage()
-        assertNull(component.message.value)
-        assertTrue(component.paused.value, "the open panel keeps the pause after the last message")
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "no repeated pause on confirmations")
+            component.confirmCurrentMessage()
+            assertNull(component.message.value)
+            assertTrue(component.paused.value, "the open panel keeps the pause after the last message")
+            assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "no repeated pause on confirmations")
 
-        component.closeEstatePanel()
+            component.closeEstatePanel()
 
-        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
-        assertFalse(component.paused.value)
+            assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+            assertFalse(component.paused.value)
+        }
     }
 
     @Test
     fun `closing the estate panel while a message is open keeps the hold interval`() {
-        val events = eventFlow()
-        val ticker = PartyTestTicker()
-        val component = createComponent(events, ticker, engine = createEstateEngine())
-        component.openEstatePanel()
-        component.selectEstateAsset(EstateAsset.CAR)
-        component.confirmEstateOperation()
-        assertNotNull(component.message.value)
+        PartyTestHarness().use { harness ->
+            val ticker = harness.ticker
+            val component = harness.component
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.CAR)
+            component.confirmEstateOperation()
+            assertNotNull(component.message.value)
 
-        component.closeEstatePanel()
+            component.closeEstatePanel()
 
-        assertNull(component.estatePanel.value)
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the message keeps the interval open")
-        assertTrue(component.paused.value)
+            assertNull(component.estatePanel.value)
+            assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the message keeps the interval open")
+            assertTrue(component.paused.value)
 
-        component.confirmCurrentMessage()
+            component.confirmCurrentMessage()
 
-        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
-        assertFalse(component.paused.value)
+            assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+            assertFalse(component.paused.value)
+        }
+    }
+
+    /**
+     * Dedicated leak-кейс: фоновый диспетчер действительно создаёт поток, обрабатывает
+     * событие в теле кейса и не оставляет живого потока после `close()`.
+     */
+    @Test
+    fun `background harness thread processes events and stops after close`() {
+        val harness = PartyTestHarness(background = true)
+        var harnessThread: Thread? = null
+
+        harness.use { active ->
+            val thread = assertNotNull(active.thread, "background mode must own a thread")
+            harnessThread = thread
+            assertTrue(
+                thread.name.startsWith("${PartyTestHarness.THREAD_NAME_PREFIX}-"),
+                "thread name must carry the harness prefix",
+            )
+            assertTrue(thread.isAlive, "the harness thread must be alive during the case")
+
+            active.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+            runBlocking {
+                withTimeout(2_000) {
+                    while (active.component.message.value == null) {
+                        delay(POLL_INTERVAL_MILLIS)
+                    }
+                }
+            }
+
+            assertEquals(
+                MonthMessages.chargeLine(BigDecimal("10.00")),
+                active.component.message.value?.line,
+            )
+        }
+
+        val thread = assertNotNull(harnessThread, "the case must observe the harness thread")
+        assertFalse(thread.isAlive, "the harness thread must stop after close")
+        assertTrue(assertNotNull(harness.executor).isTerminated, "the executor must terminate")
+    }
+
+    /**
+     * Error path: исключение тела проходит через `use`, `close()` всё равно выполняется,
+     * а исходная причина остаётся основной.
+     */
+    @Test
+    fun `body failure keeps the original exception and still closes the harness`() {
+        val marker = AssertionError("body failure")
+        var harness: PartyTestHarness? = null
+
+        val thrown = assertFails {
+            PartyTestHarness(background = true).use { active ->
+                harness = active
+                throw marker
+            }
+        }
+
+        assertSame(marker, thrown, "the body exception must stay primary")
+        val used = assertNotNull(harness, "the case must observe the harness")
+        assertTrue(assertNotNull(used.executor).isTerminated, "close() must run on the error path")
+        assertFalse(assertNotNull(used.thread).isAlive, "the error path must stop the harness thread")
+    }
+
+    /**
+     * Degraded path: корутина кейса переживает отмену дольше таймаута `join`, поэтому
+     * `close()` падает с исходным таймаутом, но всё равно глушит executor и выполняет
+     * проверки остановки.
+     */
+    @Test
+    fun `join timeout still shuts the background thread down and keeps the timeout primary`() {
+        val harness = PartyTestHarness(background = true)
+        val started = CountDownLatch(1)
+        harness.scope.launch(Dispatchers.Default) {
+            withContext(NonCancellable) {
+                started.countDown()
+                delay(TIMEOUT_OVERFLOW_MILLIS)
+            }
+        }
+        assertTrue(started.await(2, TimeUnit.SECONDS), "the uncancellable coroutine must start")
+
+        val failure = assertFails { harness.close() }
+
+        assertIs<TimeoutCancellationException>(failure, "the join timeout must stay the primary failure")
+        assertTrue(
+            failure.suppressed.isNotEmpty(),
+            "cleanup checks must run and report on the timeout path",
+        )
+        assertTrue(assertNotNull(harness.executor).isTerminated, "the executor must be shut down")
+        assertTrue(
+            Thread.getAllStackTraces().keys.none { thread ->
+                thread.isAlive && thread.name.startsWith(PartyTestHarness.THREAD_NAME_PREFIX)
+            },
+            "the timeout path must not leave a live harness thread",
+        )
     }
 
     /**
@@ -1645,44 +1740,6 @@ class PartyComponentTest {
             ticker = PartyTestTicker(),
         )
 
-    /**
-     * Фикстура операций с имуществом: баланс и таблицы цен из task.md T2, чтобы цены
-     * целевых уровней и рыночные цены были известны и не зависели от розыгрышей старта.
-     */
-    private fun createEstateEngine(balance: String = "50000.00"): GameEngine {
-        val base = startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
-        val zero = BigDecimal("0.00")
-        val session = base.copy(
-            player = base.player.copy(balance = BigDecimal(balance)),
-            estate = Estate(
-                carLevel = 2,
-                carValue = BigDecimal("2500.00"),
-                houseLevel = 3,
-                houseValue = BigDecimal("8000.00"),
-                oil = 200.0,
-                land = 75.0,
-            ),
-            world = base.world.copy(
-                globalOilPrice = BigDecimal("30.00"),
-                landPrice = BigDecimal("250.00"),
-            ),
-            prices = AssetPrices(
-                carByLevel = List(AssetPrices.LEVELS_COUNT) { index ->
-                    if (index == 2) BigDecimal("3300.00") else zero
-                },
-                houseByLevel = List(AssetPrices.LEVELS_COUNT) { index ->
-                    if (index == 1) BigDecimal("6100.00") else zero
-                },
-            ),
-        )
-        return GameEngine(
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-            session = session,
-            random = SeededRandomSource(seed = 42),
-            ticker = PartyTestTicker(),
-        )
-    }
-
     private fun eventFlow(): MutableSharedFlow<GameEvent> =
         MutableSharedFlow(extraBufferCapacity = EVENTS_BUFFER_CAPACITY)
 
@@ -1714,6 +1771,12 @@ class PartyComponentTest {
     private companion object {
         /** Размер буфера фиктивного потока: тесты подают не больше десятка событий. */
         const val EVENTS_BUFFER_CAPACITY = 16
+
+        /** Шаг ожидания события, обработанного фоновым потоком. */
+        const val POLL_INTERVAL_MILLIS = 10L
+
+        /** Запас, на который корутина degraded-кейса переживает таймаут `join`. */
+        const val TIMEOUT_OVERFLOW_MILLIS = 5_000L
 
         val ZERO: BigDecimal = BigDecimal("0.00")
     }

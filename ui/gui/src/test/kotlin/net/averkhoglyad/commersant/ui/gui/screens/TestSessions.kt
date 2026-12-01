@@ -23,7 +23,13 @@ import net.averkhoglyad.commersant.core.domain.session.World
 object TestSessions {
 
     private const val MONTHS: Int = MonthlyStructures.MONTHS_COUNT
-    private const val LEVELS: Int = AssetPrices.LEVELS_COUNT
+
+    /**
+     * Размер таблиц цен [AssetPrices] — ёмкость таблиц оригинала: ровно `11` записей.
+     * Это размер фикстуры, а не игровая граница уровней `[1..7]`: литерал не наследует
+     * продакшн-константу, чтобы граничные кейсы оставались независимой проверкой.
+     */
+    private const val LEVELS: Int = 11
 
     val startOfDay: GameSession = GameSession(
         date = LocalDate.of(1999, 1, 1),

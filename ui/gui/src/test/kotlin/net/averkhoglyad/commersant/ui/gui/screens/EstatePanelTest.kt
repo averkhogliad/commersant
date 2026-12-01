@@ -66,10 +66,10 @@ class EstatePanelTest {
      * (`houseByLevel[5]`). Остальные уровни в сделках не участвуют.
      */
     private val tradePrices = AssetPrices(
-        carByLevel = List(AssetPrices.LEVELS_COUNT) { index ->
+        carByLevel = List(11) { index ->
             if (index == 6) BigDecimal("6543.00") else BigDecimal("0.00")
         },
-        houseByLevel = List(AssetPrices.LEVELS_COUNT) { index ->
+        houseByLevel = List(11) { index ->
             if (index == 5) BigDecimal("7654.00") else BigDecimal("0.00")
         },
     )

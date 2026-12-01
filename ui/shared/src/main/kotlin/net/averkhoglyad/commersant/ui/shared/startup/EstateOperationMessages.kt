@@ -14,7 +14,12 @@ import net.averkhoglyad.commersant.core.domain.session.StockAsset
  *
  * Формулировки успеха — хром UI-адаптера; отказ — канонические тексты контента ядра
  * ([EstateMessages], корпус §14.4–§14.6): общий заголовок «Простите», вторая строка только
- * для недостатка запаса. Сообщение встаёт в ту же очередь, что начисления, поздравления и
+ * для недостатка запаса. Маппинг причин отказа исчерпывающий: общие причины
+ * ([EstateTradeRejectionReason.INSUFFICIENT_FUNDS], [EstateTradeRejectionReason.LEVEL_BOUNDS],
+ * [EstateTradeRejectionReason.NON_POSITIVE_AMOUNT]) дают канонический заголовок,
+ * [EstateTradeRejectionReason.STOCK_BOUNDS] — каноническую строку отсутствия земли или нефти
+ * ([EstateMessages.NO_LAND]/[EstateMessages.NO_OIL]); собственных игровых текстов у адаптера
+ * нет. Сообщение встаёт в ту же очередь, что начисления, поздравления и
  * результаты банковских операций: отдельного канала, оверлея и паузы у операций нет
  * (design `add-estate-trade-ui` §4).
  */
