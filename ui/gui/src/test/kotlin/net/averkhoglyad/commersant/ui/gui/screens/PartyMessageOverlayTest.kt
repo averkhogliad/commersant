@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import net.averkhoglyad.commersant.core.domain.content.EstateMessages
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -83,6 +84,46 @@ class PartyMessageOverlayTest {
         onAllNodesWithText("Счет за дом").assertCountEquals(0)
         onAllNodesWithText("Счет за землю").assertCountEquals(0)
     }
+
+    @Test
+    fun `message with an empty line draws only the canonical title`() =
+        runDesktopComposeUiTest {
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    message = PartyMessage(title = EstateMessages.SORRY, line = ""),
+                    onConfirmMessage = {},
+                )
+            }
+
+            onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertExists()
+            onAllNodesWithText(EstateMessages.SORRY).assertCountEquals(1)
+            // Механически пустая строка не выдаётся за текст: пустого текстового узла нет
+            onAllNodesWithText("").assertCountEquals(0)
+        }
+
+    @Test
+    fun `stock rejection message draws the canonical second line`() =
+        runDesktopComposeUiTest {
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    message = PartyMessage(
+                        title = EstateMessages.SORRY,
+                        line = EstateMessages.NO_LAND,
+                    ),
+                    onConfirmMessage = {},
+                )
+            }
+
+            onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertExists()
+            onAllNodesWithText(EstateMessages.SORRY).assertCountEquals(1)
+            onAllNodesWithText(EstateMessages.NO_LAND).assertCountEquals(1)
+        }
 
     @Test
     fun `enter confirms current message exactly once`() = runDesktopComposeUiTest {

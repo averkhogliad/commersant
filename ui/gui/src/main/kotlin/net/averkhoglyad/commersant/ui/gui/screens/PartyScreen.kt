@@ -42,6 +42,9 @@ import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.World
 import net.averkhoglyad.commersant.ui.shared.startup.BankOperationKind
 import net.averkhoglyad.commersant.ui.shared.startup.BankPanelState
+import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
+import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
+import net.averkhoglyad.commersant.ui.shared.startup.EstateTradeDirection
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
 import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
@@ -79,6 +82,15 @@ internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
  * и имеет приоритет ввода: при открытом сообщении Enter подтверждает сообщение, а Esc и
  * F1 панель не трогают. Пока открыта панель без сообщения, Space и символы принадлежат
  * полю суммы и не ставят паузу (design `add-bank-mechanics-ui` §6).
+ *
+ * Панель имущества — вторая панель того же механизма: кнопка «Имущество» и F4
+ * открывают её, Esc и «Закрыть» закрывают, Enter подтверждает операцию при активном
+ * подтверждении. Одновременно открыта не более одной панели: при открытом сообщении,
+ * банковской панели или самой панели имущества вход не срабатывает, F1 при панели
+ * имущества и F4 при банковской панели без действия. При открытом сообщении панель не
+ * принимает ввод, Space остаётся intent паузы, а Enter подтверждает сообщение; вне
+ * сообщения Space не ставит паузу и попадает в поле количества запасного актива
+ * (design `add-estate-trade-ui` §6).
  */
 @Composable
 fun PartyScreen(
@@ -93,10 +105,19 @@ fun PartyScreen(
     onSelectBankOperation: (BankOperationKind) -> Unit = {},
     onUpdateBankAmount: (String) -> Unit = {},
     onConfirmBankOperation: () -> Unit = {},
+    estatePanel: EstatePanelState? = null,
+    onOpenEstatePanel: () -> Unit = {},
+    onCloseEstatePanel: () -> Unit = {},
+    onSelectEstateAsset: (EstateAsset) -> Unit = {},
+    onSelectEstateDirection: (EstateTradeDirection) -> Unit = {},
+    onUpdateEstateAmount: (String) -> Unit = {},
+    onConfirmEstateOperation: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
-    val panel = bankPanel
+    val bank = bankPanel
+    val estate = estatePanel
+    val entriesEnabled = message == null && bank == null && estate == null
 
         Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(
@@ -118,13 +139,28 @@ fun PartyScreen(
                                 }
                                 else -> false
                             }
-                            panel != null -> when (event.key) {
+                            estate != null -> when (event.key) {
+                                Key.Escape -> {
+                                    onCloseEstatePanel()
+                                    true
+                                }
+                                Key.Enter, Key.NumPadEnter -> {
+                                    if (estate.canConfirm) {
+                                        onConfirmEstateOperation()
+                                    }
+                                    true
+                                }
+                                // Уровневый актив поля не имеет: Space поглощается, пауза не ставится.
+                                Key.Spacebar -> !estate.isStock
+                                else -> false
+                            }
+                            bank != null -> when (event.key) {
                                 Key.Escape -> {
                                     onCloseBankPanel()
                                     true
                                 }
                                 Key.Enter, Key.NumPadEnter -> {
-                                    if (panel.canConfirm) {
+                                    if (bank.canConfirm) {
                                         onConfirmBankOperation()
                                     }
                                     true
@@ -133,6 +169,10 @@ fun PartyScreen(
                             }
                             event.key == Key.F1 -> {
                                 onOpenBankPanel()
+                                true
+                            }
+                            event.key == Key.F4 -> {
+                                onOpenEstatePanel()
                                 true
                             }
                             event.key == Key.Spacebar -> {
@@ -144,7 +184,12 @@ fun PartyScreen(
                     },
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    PartyHeader(session, onOpenBankPanel)
+                    PartyHeader(
+                        session = session,
+                        onOpenBankPanel = onOpenBankPanel,
+                        onOpenEstatePanel = onOpenEstatePanel,
+                        entriesEnabled = entriesEnabled,
+                    )
                     PauseIndicator(paused)
                     HorizontalDivider()
                     Column(
@@ -158,14 +203,25 @@ fun PartyScreen(
                         EconomyBlock(world = session.world, notability = session.player.notability)
                     }
                 }
-                if (panel != null) {
+                if (bank != null) {
                     BankPanelOverlay(
                         session = session,
-                        panel = panel,
+                        panel = bank,
                         onSelectOperation = onSelectBankOperation,
                         onAmountChange = onUpdateBankAmount,
                         onConfirm = onConfirmBankOperation,
                         onClose = onCloseBankPanel,
+                    )
+                }
+                if (estate != null) {
+                    EstatePanelOverlay(
+                        session = session,
+                        panel = estate,
+                        onSelectAsset = onSelectEstateAsset,
+                        onSelectDirection = onSelectEstateDirection,
+                        onAmountChange = onUpdateEstateAmount,
+                        onConfirm = onConfirmEstateOperation,
+                        onClose = onCloseEstatePanel,
                     )
                 }
                 if (message != null) {
@@ -174,8 +230,11 @@ fun PartyScreen(
             }
         }
 
-    LaunchedEffect(panel == null) {
-        if (panel == null) {
+    LaunchedEffect(estate == null, estate?.isStock, bank == null) {
+        if (estate == null && bank == null) {
+            focus.requestFocus()
+        } else if (estate != null && !estate.isStock) {
+            // Уровневый актив: поле количества отсутствует, ввод возвращается на экран.
             focus.requestFocus()
         }
     }
@@ -185,11 +244,12 @@ fun PartyScreen(
  * Модальный оверлей сообщения поверх доски.
  *
  * Месячное начисление: строки берутся из [PartyMessage] как есть — заголовок
- * показывается только при наличии канонического заголовка, строка начисления всегда.
- * Результат банковской операции — та же форма: строка успеха или отказа.
- * Годовое поздравление: вместо денежных строк — баннер из двух частей сообщения
- * ([YearGreetingBanner]) дословно, без склейки и числа года. Модальность — слой
- * поверх доски, не новый экран; подтверждение дублируется кликом по оверлею.
+ * показывается только при наличии канонического заголовка, строка начисления — только
+ * при непустом значении (у отказа без канонического объяснения строка механически
+ * пустая и не рисуется). Результат банковской или имущественной операции — та же форма:
+ * строка успеха или отказа. Годовое поздравление: вместо денежных строк — баннер из двух
+ * частей сообщения ([YearGreetingBanner]) дословно, без склейки и числа года. Модальность
+ * — слой поверх доски, не новый экран; подтверждение дублируется кликом по оверлею.
  */
 @Composable
 private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
@@ -220,12 +280,14 @@ private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    Text(
-                        text = message.line,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                    if (message.line.isNotEmpty()) {
+                        Text(
+                            text = message.line,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
             }
         }
@@ -253,9 +315,14 @@ private fun YearGreetingBannerLines(banner: YearGreetingBanner) {
     }
 }
 
-/** Шапка: дата партии и день недели, кнопка входа в банк; смена дня обновляет дату. */
+/** Шапка: дата партии и день недели, кнопки входа в банк и имущество; смена дня обновляет дату. */
 @Composable
-private fun PartyHeader(session: GameSession, onOpenBankPanel: () -> Unit) {
+private fun PartyHeader(
+    session: GameSession,
+    onOpenBankPanel: () -> Unit,
+    onOpenEstatePanel: () -> Unit,
+    entriesEnabled: Boolean,
+) {
     val weekday = remember(session.date) {
         weekdayName(session.date)
     }
@@ -279,9 +346,17 @@ private fun PartyHeader(session: GameSession, onOpenBankPanel: () -> Unit) {
         }
         TextButton(
             onClick = onOpenBankPanel,
+            enabled = entriesEnabled,
             modifier = Modifier.testTag(BANK_ENTRY_BUTTON_TAG),
         ) {
             Text(BANK_ENTRY_LABEL)
+        }
+        TextButton(
+            onClick = onOpenEstatePanel,
+            enabled = entriesEnabled,
+            modifier = Modifier.testTag(ESTATE_ENTRY_BUTTON_TAG),
+        ) {
+            Text(ESTATE_ENTRY_LABEL)
         }
     }
 }

@@ -15,6 +15,7 @@ import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
+import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 
 /**
@@ -48,12 +49,21 @@ import net.averkhoglyad.commersant.core.domain.session.GameSession
  * время партии стоит. Интервал «сообщение или панель» определяется единственным свойством
  * [holdOpen]: он открывается при первом удержании и закрывается, когда удержаний не
  * осталось, с сохранением ручного намерения. Сообщение имеет приоритет: при открытом или
- * ожидающем сообщении панель не открывается (design `add-bank-mechanics-ui` §1–§3).
+ * ожидающем сообщении панель не открывается; одновременно открыта не более одной панели
+ * (design `add-bank-mechanics-ui` §1–§3, `add-estate-trade-ui` §1).
  *
  * Подтверждение операции [confirmBankOperation] вызывает [GameEngine.bank] только при
  * активном подтверждении [BankPanelState.canConfirm], кладёт результат в ту же очередь
  * через [appendToQueue] и очищает поле суммы; панель остаётся открытой
  * (design `add-bank-mechanics-ui` §2, §4).
+ *
+ * Панель имущества — третья модальная сцена того же интервала: [estatePanel] открывается
+ * intent [openEstatePanel] и закрывается [closeEstatePanel]. Одновременно открыта не
+ * более одной панели: открытие панели имущества запрещено при банковской панели и
+ * наоборот, а сообщение имеет приоритет над обеими. Подтверждение [confirmEstateOperation]
+ * вызывает [GameEngine.trade] только при активном [EstatePanelState.canConfirm], строит
+ * сообщение результата из снапшота после сделки и кладёт его в общую очередь; количество
+ * очищается, панель остаётся открытой (design `add-estate-trade-ui` §1, §3–§4).
  */
 class PartyComponent(
     private val engine: GameEngine,
@@ -75,6 +85,8 @@ class PartyComponent(
 
     private val mutableBankPanel = MutableStateFlow<BankPanelState?>(null)
 
+    private val mutableEstatePanel = MutableStateFlow<EstatePanelState?>(null)
+
     /**
      * Открыт ли интервал сообщений: есть открытое или ожидающее сообщение.
      * Приоритет сообщения над панелью: пока интервал сообщений открыт, панель не
@@ -84,13 +96,14 @@ class PartyComponent(
         get() = mutableMessage.value != null || pendingMessages.isNotEmpty()
 
     /**
-     * Открыт ли единый интервал удержания времени: сообщение или банковская панель.
+     * Открыт ли единый интервал удержания времени: сообщение, банковская панель или
+     * панель имущества.
      * Единственное определение инварианта «тикер на паузе компонента ⇔ есть удержание»:
      * отдельных флагов паузы и счётчиков нет, чтобы они не разошлись с состоянием
-     * сообщений и панели (design `add-bank-mechanics-ui` §3).
+     * сообщений и панелей (design `add-bank-mechanics-ui` §3).
      */
     private val holdOpen: Boolean
-        get() = messagesOpen || mutableBankPanel.value != null
+        get() = messagesOpen || mutableBankPanel.value != null || mutableEstatePanel.value != null
 
     /** Намерение ручной паузы, зафиксированное при открытии первого удержания. */
     private var manualPauseIntent = false
@@ -100,6 +113,9 @@ class PartyComponent(
 
     /** Банковская панель; `null` — панель закрыта. */
     val bankPanel: StateFlow<BankPanelState?> = mutableBankPanel.asStateFlow()
+
+    /** Панель имущества; `null` — панель закрыта. */
+    val estatePanel: StateFlow<EstatePanelState?> = mutableEstatePanel.asStateFlow()
 
     init {
         scope.launch {
@@ -114,7 +130,7 @@ class PartyComponent(
 
     /**
      * Intent паузы. Вне удержаний переключает тикер между pause и resume; пока открыт
-     * единый интервал удержания (сообщение или банковская панель) — переключает только
+     * единый интервал удержания (сообщение или панель) — переключает только
      * намерение ручной паузы, тикер остаётся на паузе (время партии не движется, пока
      * открыто любое сообщение или панель).
      */
@@ -133,12 +149,13 @@ class PartyComponent(
 
     /**
      * Intent входа в банковскую панель. При открытом или ожидающем сообщении — no-op:
-     * сообщение — приоритетная модальная сцена. Иначе панель открывается в состоянии
+     * сообщение — приоритетная модальная сцена. При открытой панели имущества — no-op:
+     * одновременно открыта не более одной панели. Иначе панель открывается в состоянии
      * по умолчанию и единый интервал удержания ставит тикер на паузу до появления панели.
      * Повторный вызов при открытой панели — no-op.
      */
     fun openBankPanel() {
-        if (messagesOpen || mutableBankPanel.value != null) {
+        if (messagesOpen || mutableBankPanel.value != null || mutableEstatePanel.value != null) {
             return
         }
 
@@ -204,6 +221,79 @@ class PartyComponent(
     }
 
     /**
+     * Intent входа в панель имущества. No-op при открытом или ожидающем сообщении
+     * (сообщение — приоритетная модальная сцена), при открытой банковской панели и при
+     * уже открытой панели имущества: одновременно открыта не более одной панели. Иначе
+     * панель открывается в состоянии по умолчанию (актив не выбран), а единый интервал
+     * удержания ставит тикер на паузу до появления панели
+     * (design `add-estate-trade-ui` §1).
+     */
+    fun openEstatePanel() {
+        if (messagesOpen || mutableBankPanel.value != null || mutableEstatePanel.value != null) {
+            return
+        }
+
+        openHold()
+        mutableEstatePanel.value = EstatePanelState()
+    }
+
+    /**
+     * Intent выхода из панели имущества. Закрывает панель; если других удержаний нет —
+     * закрывает единый интервал и снимает паузу, когда ручного намерения не было.
+     * При открытом сообщении удержание остаётся: сообщение продолжает показываться.
+     */
+    fun closeEstatePanel() {
+        if (mutableEstatePanel.value == null) {
+            return
+        }
+
+        mutableEstatePanel.value = null
+        if (!holdOpen) {
+            closeHold()
+        }
+    }
+
+    /** Выбор актива панели; без открытой панели — no-op. */
+    fun selectEstateAsset(asset: EstateAsset) {
+        val panel = mutableEstatePanel.value ?: return
+        mutableEstatePanel.value = panel.copy(asset = asset)
+    }
+
+    /** Выбор направления сделки; без открытой панели — no-op. */
+    fun selectEstateDirection(direction: EstateTradeDirection) {
+        val panel = mutableEstatePanel.value ?: return
+        mutableEstatePanel.value = panel.copy(direction = direction)
+    }
+
+    /** Ввод количества запасов; без открытой панели — no-op. */
+    fun updateEstateAmount(text: String) {
+        val panel = mutableEstatePanel.value ?: return
+        mutableEstatePanel.value = panel.copy(amount = text)
+    }
+
+    /**
+     * Intent подтверждения операции с имуществом. При неактивном подтверждении
+     * ([EstatePanelState.canConfirm] равен `false`, в том числе когда интент не строится)
+     * движок не вызывается, снапшот и очередь не меняются. Иначе движку передаётся
+     * интент сделки, сообщение результата строится из снапшота после сделки и встаёт в
+     * единую очередь, количество очищается, а панель остаётся открытой
+     * (design `add-estate-trade-ui` §3–§4).
+     */
+    fun confirmEstateOperation() {
+        val panel = mutableEstatePanel.value ?: return
+        val intent = panel.toIntent() ?: return
+
+        val result = engine.trade(intent)
+        val message = when (result) {
+            is EstateTradeResult.Accepted -> EstateOperationMessages.accepted(intent, state.value)
+            is EstateTradeResult.Rejected -> EstateOperationMessages.rejected(intent, result.reason)
+        }
+
+        mutableEstatePanel.value = panel.copy(amount = "")
+        appendToQueue(listOf(message))
+    }
+
+    /**
      * Intent подтверждения текущего сообщения: открывает следующее из очереди, после
      * последнего — открытых сообщений не остаётся. Без открытого сообщения — no-op.
      * Интервал закрывается, только если после подтверждения не осталось других удержаний
@@ -256,7 +346,7 @@ class PartyComponent(
 
     /**
      * Единая точка наполнения очереди: месячные начисления, поздравление и результат
-     * банковской операции встают в один поток по порядку прибытия. Пауза ставится при
+     * банковской или имущественной операции встают в один поток по порядку прибытия. Пауза ставится при
      * первом удержании, до показа первого сообщения; если интервал уже открыт (сообщением
      * или панелью), повторной паузы нет. Пустой список интервал не открывает: инвариант
      * «интервал открыт ⇔ есть удержание» держится и на этом входе.
