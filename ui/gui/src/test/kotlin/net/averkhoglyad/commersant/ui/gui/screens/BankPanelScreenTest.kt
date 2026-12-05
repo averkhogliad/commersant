@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
@@ -38,11 +39,14 @@ import kotlin.test.assertEquals
  *
  * Проверяются вход (кнопка «Банк», F1) и выход (Esc, «Закрыть»), канонические тексты
  * контента ядра ([BankMessages]) и хром адаптера, значения снапшота целыми гроблями,
- * переключатель операции, поле суммы, активность подтверждения и отсутствие интента
- * при неактивном подтверждении, клавиатурная карта с приоритетом сообщения и
- * сохранение Space-паузы вне панели. Существующий [BankPanelTest] проверяет суммы
- * панели показателей и здесь не дублируется; значения фикстуры [TestSessions] —
- * `50000`/`1200`/`3000`. Локаль фиксирована, как в остальных тестах панели.
+ * начальное состояние без шага суммы, выбор операции «Взять»/«Дать», шаг суммы с
+ * каноническим вопросом и полем, «Подтвердить»/«Отмена» только внутри шага, скрытие
+ * шага после отмены и подтверждения при открытой панели, активность подтверждения на
+ * пустых, нечисловых и граничных суммах, клавиатурная карта с приоритетом сообщения и
+ * сохранение Space-паузы вне панели (design `polish-estate-bank-panels` §4, §7).
+ * Существующий [BankPanelTest] проверяет суммы панели показателей и здесь не
+ * дублируется; значения фикстуры [TestSessions] — `50000`/`1200`/`3000`. Локаль
+ * фиксирована, как в остальных тестах панели.
  */
 class BankPanelScreenTest {
 
@@ -107,6 +111,8 @@ class BankPanelScreenTest {
         assertEquals(1, opens.value)
     }
 
+    // AC1: начальное состояние — заголовок, значения снапшота, строка режима и операции.
+
     @Test
     fun `panel shows canonical title and snapshot values as whole grobels`() =
         runDesktopComposeUiTest {
@@ -131,7 +137,114 @@ class BankPanelScreenTest {
         }
 
     @Test
-    fun `deposit operation asks the canonical deposit question`() = runDesktopComposeUiTest {
+    fun `initial panel shows the canonical mode prompt and the two operation buttons`() =
+        runDesktopComposeUiTest {
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    bankPanel = BankPanelState(),
+                )
+            }
+
+            onNodeWithTag(BANK_MODE_PROMPT_TAG).assertTextEquals(BankMessages.MODE_PROMPT)
+            onNodeWithTag(BANK_LOAN_OPTION_TAG).assertTextEquals("Взять")
+            onNodeWithTag(BANK_DEPOSIT_OPTION_TAG).assertTextEquals("Дать")
+            onNodeWithTag(BANK_CLOSE_BUTTON_TAG).assertTextEquals("Закрыть")
+
+            // Подписей прежних переключателей на кнопках нет
+            onAllNodesWithText("Вклад").assertCountEquals(0)
+            onAllNodesWithText("Заём").assertCountEquals(0)
+        }
+
+    @Test
+    fun `initial panel has no amount step and enter does not confirm`() =
+        runDesktopComposeUiTest {
+            val confirms = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    bankPanel = BankPanelState(),
+                    onConfirmBankOperation = { confirms.value += 1 },
+                )
+            }
+
+            onAllNodesWithTag(BANK_AMOUNT_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_AMOUNT_FIELD_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_AMOUNT_HINT_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_CONFIRM_BUTTON_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_CANCEL_BUTTON_TAG).assertCountEquals(0)
+
+            onRoot().performKeyInput { pressKey(Key.Enter) }
+
+            assertEquals(0, confirms.value)
+            onNodeWithTag(BANK_PANEL_OVERLAY_TAG).assertExists()
+        }
+
+    // AC2: выбор операции открывает шаг своей операции и передаёт интент.
+
+    @Test
+    fun `operation buttons call the selection intent with loan and deposit`() =
+        runDesktopComposeUiTest {
+            val selections = mutableStateOf(emptyList<BankOperationKind>())
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    bankPanel = BankPanelState(),
+                    onSelectBankOperation = { selections.value = selections.value + it },
+                )
+            }
+
+            onNodeWithTag(BANK_LOAN_OPTION_TAG).performClick()
+            onNodeWithTag(BANK_DEPOSIT_OPTION_TAG).performClick()
+
+            assertEquals(
+                listOf(BankOperationKind.LOAN, BankOperationKind.DEPOSIT),
+                selections.value,
+            )
+        }
+
+    @Test
+    fun `selecting an operation opens its step with the canonical question`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(BankPanelState())
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    bankPanel = panel.value,
+                    onSelectBankOperation = {
+                        panel.value = panel.value.copy(operation = it, amount = "")
+                    },
+                )
+            }
+
+            // До выбора вопроса и поля нет
+            onAllNodesWithTag(BANK_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_AMOUNT_FIELD_TAG).assertCountEquals(0)
+
+            onNodeWithTag(BANK_LOAN_OPTION_TAG).performClick()
+
+            assertEquals(BankPanelState(operation = BankOperationKind.LOAN), panel.value)
+            onNodeWithTag(BANK_QUESTION_TAG).assertTextEquals(BankMessages.ASK_LOAN_AMOUNT)
+            onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertExists()
+
+            onNodeWithTag(BANK_DEPOSIT_OPTION_TAG).performClick()
+
+            assertEquals(BankPanelState(operation = BankOperationKind.DEPOSIT), panel.value)
+            onNodeWithTag(BANK_QUESTION_TAG).assertTextEquals(BankMessages.ASK_DEPOSIT_AMOUNT)
+            onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertExists()
+        }
+
+    @Test
+    fun `deposit step asks the canonical deposit question`() = runDesktopComposeUiTest {
         setContent {
             PartyScreen(
                 session = TestSessions.startOfDay,
@@ -141,12 +254,16 @@ class BankPanelScreenTest {
             )
         }
 
-        onNodeWithText(BankMessages.ASK_DEPOSIT_AMOUNT).assertExists()
+        onNodeWithTag(BANK_QUESTION_TAG).assertTextEquals(BankMessages.ASK_DEPOSIT_AMOUNT)
+        onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertExists()
+        onNodeWithTag(BANK_AMOUNT_HINT_TAG).assertTextEquals("Введите сумму")
+        onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
+        onNodeWithTag(BANK_CANCEL_BUTTON_TAG).assertExists()
         onAllNodesWithText(BankMessages.ASK_LOAN_AMOUNT).assertCountEquals(0)
     }
 
     @Test
-    fun `loan operation asks the canonical loan question`() = runDesktopComposeUiTest {
+    fun `loan step asks the canonical loan question`() = runDesktopComposeUiTest {
         setContent {
             PartyScreen(
                 session = TestSessions.startOfDay,
@@ -156,121 +273,187 @@ class BankPanelScreenTest {
             )
         }
 
-        onNodeWithText(BankMessages.ASK_LOAN_AMOUNT).assertExists()
+        onNodeWithTag(BANK_QUESTION_TAG).assertTextEquals(BankMessages.ASK_LOAN_AMOUNT)
+        onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertExists()
+        onNodeWithTag(BANK_AMOUNT_HINT_TAG).assertTextEquals("Введите сумму")
+        onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
+        onNodeWithTag(BANK_CANCEL_BUTTON_TAG).assertExists()
         onAllNodesWithText(BankMessages.ASK_DEPOSIT_AMOUNT).assertCountEquals(0)
     }
 
+    // AC3: отмена и подтверждение скрывают шаг, панель остаётся открытой.
+
     @Test
-    fun `operation switch calls the selection intent`() = runDesktopComposeUiTest {
-        val selections = mutableStateOf(emptyList<BankOperationKind>())
+    fun `cancel hides the step and keeps the panel open`() = runDesktopComposeUiTest {
+        val panel = mutableStateOf(
+            BankPanelState(operation = BankOperationKind.DEPOSIT, amount = "400"),
+        )
+        val cancels = mutableStateOf(0)
+        val closes = mutableStateOf(0)
         setContent {
             PartyScreen(
                 session = TestSessions.startOfDay,
                 paused = false,
                 onTogglePause = {},
-                bankPanel = BankPanelState(),
-                onSelectBankOperation = { selections.value = selections.value + it },
+                bankPanel = panel.value,
+                onCancelBankStep = {
+                    cancels.value += 1
+                    panel.value = BankPanelState()
+                },
+                onCloseBankPanel = { closes.value += 1 },
             )
         }
 
-        onNodeWithTag(BANK_LOAN_OPTION_TAG).performClick()
-        onNodeWithTag(BANK_DEPOSIT_OPTION_TAG).performClick()
+        onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertTextEquals("400")
+        onNodeWithTag(BANK_CANCEL_BUTTON_TAG).performClick()
 
-        assertEquals(
-            listOf(BankOperationKind.LOAN, BankOperationKind.DEPOSIT),
-            selections.value,
-        )
+        assertEquals(1, cancels.value)
+        assertEquals(0, closes.value)
+        assertEquals(BankPanelState(), panel.value)
+        onAllNodesWithTag(BANK_AMOUNT_STEP_TAG).assertCountEquals(0)
+        onAllNodesWithTag(BANK_QUESTION_TAG).assertCountEquals(0)
+        onAllNodesWithTag(BANK_AMOUNT_FIELD_TAG).assertCountEquals(0)
+        onAllNodesWithTag(BANK_AMOUNT_HINT_TAG).assertCountEquals(0)
+        onAllNodesWithTag(BANK_CONFIRM_BUTTON_TAG).assertCountEquals(0)
+        onAllNodesWithTag(BANK_CANCEL_BUTTON_TAG).assertCountEquals(0)
+        onNodeWithTag(BANK_PANEL_OVERLAY_TAG).assertExists()
+        onNodeWithTag(BANK_LOAN_OPTION_TAG).assertExists()
+        onNodeWithTag(BANK_DEPOSIT_OPTION_TAG).assertExists()
+
+        // «Закрыть» доступна в любом состоянии
+        onNodeWithTag(BANK_CLOSE_BUTTON_TAG).performClick()
+
+        assertEquals(1, closes.value)
+        assertEquals(1, cancels.value)
     }
 
     @Test
-    fun `empty amount disables confirmation and never calls the intent`() =
+    fun `confirm closes the step calls the operation once and leaves the panel open`() =
         runDesktopComposeUiTest {
+            val panel = mutableStateOf(
+                BankPanelState(operation = BankOperationKind.DEPOSIT, amount = "400"),
+            )
             val confirms = mutableStateOf(0)
+            val cancels = mutableStateOf(0)
             setContent {
                 PartyScreen(
                     session = TestSessions.startOfDay,
                     paused = false,
                     onTogglePause = {},
-                    bankPanel = BankPanelState(amount = ""),
-                    onConfirmBankOperation = { confirms.value += 1 },
+                    bankPanel = panel.value,
+                    onConfirmBankOperation = {
+                        confirms.value += 1
+                        panel.value = BankPanelState()
+                    },
+                    onCancelBankStep = { cancels.value += 1 },
                 )
             }
 
-            onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
-            onNodeWithTag(BANK_AMOUNT_HINT_TAG).assertExists()
-            onNodeWithText("Введите сумму").assertExists()
+            onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsEnabled()
+            onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).performClick()
 
-            onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).performTouchInput { click() }
-            onRoot().performKeyInput { pressKey(Key.Enter) }
-
-            assertEquals(0, confirms.value)
+            assertEquals(1, confirms.value)
+            assertEquals(0, cancels.value)
+            assertEquals(BankPanelState(), panel.value)
+            onAllNodesWithTag(BANK_AMOUNT_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_AMOUNT_FIELD_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_CONFIRM_BUTTON_TAG).assertCountEquals(0)
+            onAllNodesWithTag(BANK_CANCEL_BUTTON_TAG).assertCountEquals(0)
+            onNodeWithTag(BANK_PANEL_OVERLAY_TAG).assertExists()
+            // Панель не открывает сообщение сама: результат идёт через компонент
             onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
         }
 
+    // AC4/AC5: пустые, нечисловые, нулевые и граничные суммы.
+
     @Test
-    fun `non numeric amount disables confirmation and keeps the hint`() =
+    fun `empty and unparsed amounts disable confirmation and never call the intent`() =
         runDesktopComposeUiTest {
+            val panel = mutableStateOf(BankPanelState(operation = BankOperationKind.DEPOSIT))
             val confirms = mutableStateOf(0)
             setContent {
                 PartyScreen(
                     session = TestSessions.startOfDay,
                     paused = false,
                     onTogglePause = {},
-                    bankPanel = BankPanelState(amount = "abc"),
+                    bankPanel = panel.value,
                     onConfirmBankOperation = { confirms.value += 1 },
                 )
             }
 
-            onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
-            onNodeWithTag(BANK_AMOUNT_HINT_TAG).assertExists()
+            listOf("", "abc").forEach { amount ->
+                runOnIdle { panel.value = panel.value.copy(amount = amount) }
 
+                onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
+                onNodeWithTag(BANK_AMOUNT_HINT_TAG).assertTextEquals("Введите сумму")
+                onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).performTouchInput { click() }
+                onRoot().performKeyInput { pressKey(Key.Enter) }
+
+                assertEquals(0, confirms.value, "сумма «$amount» не подтверждается")
+            }
+
+            onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+            onNodeWithTag(BANK_PANEL_OVERLAY_TAG).assertExists()
+        }
+
+    @Test
+    fun `zero negative and sub-cent amounts disable confirmation`() = runDesktopComposeUiTest {
+        val panel = mutableStateOf(BankPanelState(operation = BankOperationKind.DEPOSIT))
+        val confirms = mutableStateOf(0)
+        setContent {
+            PartyScreen(
+                session = TestSessions.startOfDay,
+                paused = false,
+                onTogglePause = {},
+                bankPanel = panel.value,
+                onConfirmBankOperation = { confirms.value += 1 },
+            )
+        }
+
+        listOf("0", "-5", "0.001").forEach { amount ->
+            runOnIdle { panel.value = panel.value.copy(amount = amount) }
+
+            onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
             onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).performTouchInput { click() }
             onRoot().performKeyInput { pressKey(Key.Enter) }
 
-            assertEquals(0, confirms.value)
+            assertEquals(0, confirms.value, "сумма «$amount» не подтверждается")
         }
-
-    @Test
-    fun `zero amount disables confirmation`() = runDesktopComposeUiTest {
-        val confirms = mutableStateOf(0)
-        setContent {
-            PartyScreen(
-                session = TestSessions.startOfDay,
-                paused = false,
-                onTogglePause = {},
-                bankPanel = BankPanelState(amount = "0"),
-                onConfirmBankOperation = { confirms.value += 1 },
-            )
-        }
-
-        onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
-        onRoot().performKeyInput { pressKey(Key.Enter) }
-
-        assertEquals(0, confirms.value)
     }
 
     @Test
-    fun `negative amount disables confirmation`() = runDesktopComposeUiTest {
-        val confirms = mutableStateOf(0)
-        setContent {
-            PartyScreen(
-                session = TestSessions.startOfDay,
-                paused = false,
-                onTogglePause = {},
-                bankPanel = BankPanelState(amount = "-5"),
-                onConfirmBankOperation = { confirms.value += 1 },
-            )
+    fun `positive amounts enable confirmation and the ui checks no balance`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(BankPanelState(operation = BankOperationKind.DEPOSIT))
+            val confirms = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    bankPanel = panel.value,
+                    onConfirmBankOperation = { confirms.value += 1 },
+                )
+            }
+
+            // 0.01 — минимальная положительная; 400,50 — запятая; 500.01 сверх баланса
+            // проходит проверку UI: бизнес-правила баланса остаются движку.
+            listOf("0.01", "400,50", "500.01").forEachIndexed { index, amount ->
+                runOnIdle { panel.value = BankPanelState(BankOperationKind.DEPOSIT, amount) }
+
+                onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsEnabled()
+                onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).performClick()
+
+                assertEquals(index + 1, confirms.value, "сумма «$amount» подтверждается")
+            }
         }
 
-        onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
-        onRoot().performKeyInput { pressKey(Key.Enter) }
-
-        assertEquals(0, confirms.value)
-    }
+    // AC4: ввод и подтверждение шага.
 
     @Test
     fun `amount input calls the update intent`() = runDesktopComposeUiTest {
-        val panel = mutableStateOf(BankPanelState())
+        val panel = mutableStateOf(BankPanelState(operation = BankOperationKind.DEPOSIT))
         setContent {
             PartyScreen(
                 session = TestSessions.startOfDay,
@@ -295,7 +478,10 @@ class BankPanelScreenTest {
                 session = TestSessions.startOfDay,
                 paused = false,
                 onTogglePause = {},
-                bankPanel = BankPanelState(amount = "400"),
+                bankPanel = BankPanelState(
+                    operation = BankOperationKind.DEPOSIT,
+                    amount = "400",
+                ),
                 onConfirmBankOperation = { confirms.value += 1 },
             )
         }
@@ -314,7 +500,10 @@ class BankPanelScreenTest {
                 session = TestSessions.startOfDay,
                 paused = false,
                 onTogglePause = {},
-                bankPanel = BankPanelState(amount = "400"),
+                bankPanel = BankPanelState(
+                    operation = BankOperationKind.DEPOSIT,
+                    amount = "400",
+                ),
                 onConfirmBankOperation = { confirms.value += 1 },
             )
         }
@@ -324,25 +513,7 @@ class BankPanelScreenTest {
         assertEquals(1, confirms.value)
     }
 
-    @Test
-    fun `balance boundary keeps confirmation enabled because the ui checks no balance`() =
-        runDesktopComposeUiTest {
-            val confirms = mutableStateOf(0)
-            setContent {
-                PartyScreen(
-                    session = TestSessions.startOfDay,
-                    paused = false,
-                    onTogglePause = {},
-                    bankPanel = BankPanelState(amount = "50000"),
-                    onConfirmBankOperation = { confirms.value += 1 },
-                )
-            }
-
-            onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).assertIsEnabled()
-            onNodeWithTag(BANK_CONFIRM_BUTTON_TAG).performClick()
-
-            assertEquals(1, confirms.value)
-        }
+    // AC3/AC7: выход, приоритет сообщения и Space.
 
     @Test
     fun `esc calls the close intent`() = runDesktopComposeUiTest {
@@ -412,7 +583,10 @@ class BankPanelScreenTest {
                     onTogglePause = {},
                     message = message,
                     onConfirmMessage = { messageConfirmations.value += 1 },
-                    bankPanel = BankPanelState(amount = "400"),
+                    bankPanel = BankPanelState(
+                        operation = BankOperationKind.DEPOSIT,
+                        amount = "400",
+                    ),
                     onConfirmBankOperation = { operationConfirmations.value += 1 },
                 )
             }
@@ -518,6 +692,7 @@ class BankPanelScreenTest {
                     onSelectBankOperation = { intents.value += 1 },
                     onUpdateBankAmount = { intents.value += 1 },
                     onConfirmBankOperation = { intents.value += 1 },
+                    onCancelBankStep = { intents.value += 1 },
                 )
             }
 
@@ -566,4 +741,172 @@ class BankPanelScreenTest {
         onNodeWithTag(BANK_LOANS_VALUE_TAG).assertTextEquals("0")
         onAllNodesWithText("0.00").assertCountEquals(0)
     }
+
+    // Клавиатура и фокус панели: выбор операции цифрами, шаг суммы и возврат фокуса.
+
+    @Test
+    fun `digit keys open the matching operation step`() = runDesktopComposeUiTest {
+        val panel = mutableStateOf(BankPanelState())
+        val selections = mutableStateOf(emptyList<BankOperationKind>())
+        setContent {
+            PartyScreen(
+                session = TestSessions.startOfDay,
+                paused = false,
+                onTogglePause = {},
+                bankPanel = panel.value,
+                onSelectBankOperation = {
+                    selections.value = selections.value + it
+                    panel.value = panel.value.copy(operation = it, amount = "")
+                },
+            )
+        }
+
+        onRoot().performKeyInput { pressKey(Key.One) }
+
+        assertEquals(BankOperationKind.LOAN, panel.value.operation)
+        onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertExists()
+
+        runOnIdle { panel.value = BankPanelState() }
+        onRoot().performKeyInput { pressKey(Key.Zero) }
+
+        assertEquals(BankOperationKind.DEPOSIT, panel.value.operation)
+
+        // Цифровая клавиатура выбирает те же операции.
+        runOnIdle { panel.value = BankPanelState() }
+        onRoot().performKeyInput { pressKey(Key.NumPad1) }
+
+        assertEquals(BankOperationKind.LOAN, panel.value.operation)
+
+        runOnIdle { panel.value = BankPanelState() }
+        onRoot().performKeyInput { pressKey(Key.NumPad0) }
+
+        assertEquals(BankOperationKind.DEPOSIT, panel.value.operation)
+        assertEquals(
+            listOf(
+                BankOperationKind.LOAN,
+                BankOperationKind.DEPOSIT,
+                BankOperationKind.LOAN,
+                BankOperationKind.DEPOSIT,
+            ),
+            selections.value,
+        )
+    }
+
+    @Test
+    fun `esc cancels the amount step while digits and space stay in the field`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(
+                BankPanelState(operation = BankOperationKind.LOAN, amount = "1"),
+            )
+            val selections = mutableStateOf(emptyList<BankOperationKind>())
+            val cancels = mutableStateOf(0)
+            val closes = mutableStateOf(0)
+            val pauses = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = { pauses.value += 1 },
+                    bankPanel = panel.value,
+                    onSelectBankOperation = {
+                        selections.value = selections.value + it
+                        panel.value = panel.value.copy(operation = it, amount = "")
+                    },
+                    onUpdateBankAmount = { panel.value = panel.value.copy(amount = it) },
+                    onCancelBankStep = {
+                        cancels.value += 1
+                        panel.value = BankPanelState()
+                    },
+                    onCloseBankPanel = { closes.value += 1 },
+                )
+            }
+
+            onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertIsFocused()
+
+            // Открытый шаг: цифры и Space адресованы полю суммы, операция не меняется.
+            onRoot().performKeyInput { pressKey(Key.Zero) }
+            onRoot().performKeyInput { pressKey(Key.Spacebar) }
+
+            assertEquals(BankOperationKind.LOAN, panel.value.operation)
+            assertEquals(emptyList<BankOperationKind>(), selections.value)
+            assertEquals(0, pauses.value)
+            onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertIsFocused()
+
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+
+            assertEquals(1, cancels.value)
+            assertEquals(0, closes.value)
+            assertEquals(BankPanelState(), panel.value)
+            onAllNodesWithTag(BANK_AMOUNT_STEP_TAG).assertCountEquals(0)
+            onNodeWithTag(BANK_PANEL_OVERLAY_TAG).assertExists()
+
+            // Без шага Esc закрывает панель.
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+
+            assertEquals(1, closes.value)
+        }
+
+    @Test
+    fun `an amount step takes focus and closing it returns focus to the screen`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf<BankPanelState?>(BankPanelState())
+            val confirms = mutableStateOf(0)
+            val cancels = mutableStateOf(0)
+            val closes = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    bankPanel = panel.value,
+                    onSelectBankOperation = {
+                        panel.value = BankPanelState(operation = it)
+                    },
+                    onUpdateBankAmount = { panel.value = panel.value?.copy(amount = it) },
+                    onConfirmBankOperation = {
+                        confirms.value += 1
+                        panel.value = panel.value?.copy(operation = null, amount = "")
+                    },
+                    onCancelBankStep = {
+                        cancels.value += 1
+                        panel.value = panel.value?.copy(operation = null, amount = "")
+                    },
+                    onCloseBankPanel = {
+                        closes.value += 1
+                        panel.value = null
+                    },
+                )
+            }
+
+            onRoot().performKeyInput { pressKey(Key.One) }
+
+            assertEquals(BankOperationKind.LOAN, panel.value?.operation)
+            onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertIsFocused()
+
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+
+            assertEquals(1, cancels.value)
+            onAllNodesWithTag(BANK_AMOUNT_STEP_TAG).assertCountEquals(0)
+            onNodeWithTag(PARTY_SCREEN_ROOT_TAG).assertIsFocused()
+
+            // Повторное нажатие после отмены снова открывает шаг и забирает фокус в поле.
+            onRoot().performKeyInput { pressKey(Key.One) }
+
+            assertEquals(BankOperationKind.LOAN, panel.value?.operation)
+            onNodeWithTag(BANK_AMOUNT_FIELD_TAG).assertIsFocused()
+
+            runOnIdle { panel.value = panel.value?.copy(amount = "400") }
+            onRoot().performKeyInput { pressKey(Key.Enter) }
+
+            assertEquals(1, confirms.value)
+            onAllNodesWithTag(BANK_AMOUNT_STEP_TAG).assertCountEquals(0)
+            onNodeWithTag(BANK_PANEL_OVERLAY_TAG).assertExists()
+            onNodeWithTag(PARTY_SCREEN_ROOT_TAG).assertIsFocused()
+
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+
+            assertEquals(1, closes.value)
+            onAllNodesWithTag(BANK_PANEL_OVERLAY_TAG).assertCountEquals(0)
+            onNodeWithTag(PARTY_SCREEN_ROOT_TAG).assertIsFocused()
+        }
 }

@@ -7,7 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
@@ -15,6 +17,9 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
+import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
+import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
+import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -161,5 +166,49 @@ class PartyScreenTest {
         onRoot().performKeyInput { pressKey(Key.Spacebar) }
 
         assertEquals(1, toggles.value)
+    }
+
+    @Test
+    fun `open message keeps input priority over an open panel`() = runDesktopComposeUiTest {
+        val message = PartyMessage(title = "Счет за дом", line = "Вы должны 200")
+        val messageConfirms = mutableStateOf(0)
+        val operationConfirms = mutableStateOf(0)
+        val stepCancels = mutableStateOf(0)
+        val closes = mutableStateOf(0)
+        val pauses = mutableStateOf(0)
+        setContent {
+            PartyScreen(
+                session = TestSessions.startOfDay,
+                paused = false,
+                onTogglePause = { pauses.value += 1 },
+                message = message,
+                onConfirmMessage = { messageConfirms.value += 1 },
+                estatePanel = EstatePanelState(asset = EstateAsset.OIL, amount = "100"),
+                onConfirmEstateOperation = { operationConfirms.value += 1 },
+                onCancelEstateStep = { stepCancels.value += 1 },
+                onCloseEstatePanel = { closes.value += 1 },
+            )
+        }
+
+        // Enter подтверждает сообщение, а не шаг панели.
+        onRoot().performKeyInput { pressKey(Key.Enter) }
+
+        assertEquals(1, messageConfirms.value)
+        assertEquals(0, operationConfirms.value)
+
+        // Esc не закрывает панель и не отменяет её шаг.
+        onRoot().performKeyInput { pressKey(Key.Escape) }
+
+        assertEquals(0, closes.value)
+        assertEquals(0, stepCancels.value)
+
+        // Space ставит паузу, а не уходит в поле количества.
+        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+
+        assertEquals(1, pauses.value)
+
+        onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertExists()
+        onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+        onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(1)
     }
 }

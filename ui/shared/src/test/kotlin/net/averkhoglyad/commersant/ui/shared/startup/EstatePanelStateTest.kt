@@ -6,12 +6,14 @@ import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
  * Состояние панели имущества без Compose: разбор количества, доступность подтверждения и
- * построение интента для всех четырёх операций (design `add-estate-trade-ui` §2–§3).
+ * построение интента продажи для всех четырёх активов
+ * (design `polish-estate-bank-panels` §1, §7).
  */
 class EstatePanelStateTest {
 
@@ -20,7 +22,6 @@ class EstatePanelStateTest {
         val panel = EstatePanelState()
 
         assertNull(panel.asset)
-        assertEquals(EstateTradeDirection.BUY, panel.direction)
         assertEquals("", panel.amount)
         assertFalse(panel.isStock)
         assertNull(panel.parsedQuantity)
@@ -45,7 +46,33 @@ class EstatePanelStateTest {
 
             assertEquals(100L, panel.parsedQuantity, "input: $input")
             assertTrue(panel.canConfirm, "input: $input")
+            assertEquals(
+                EstateTradeIntent.SellStockAsset(StockAsset.OIL, 100.0),
+                panel.toIntent(),
+                "input: $input",
+            )
         }
+    }
+
+    @Test
+    fun `lower and upper long boundaries are accepted`() {
+        val lower = stockPanel("1")
+
+        assertEquals(1L, lower.parsedQuantity)
+        assertTrue(lower.canConfirm)
+        assertEquals(
+            EstateTradeIntent.SellStockAsset(StockAsset.OIL, 1.0),
+            lower.toIntent(),
+        )
+
+        val upper = stockPanel(Long.MAX_VALUE.toString())
+
+        assertEquals(Long.MAX_VALUE, upper.parsedQuantity)
+        assertTrue(upper.canConfirm)
+        assertEquals(
+            EstateTradeIntent.SellStockAsset(StockAsset.OIL, Long.MAX_VALUE.toDouble()),
+            upper.toIntent(),
+        )
     }
 
     @Test
@@ -59,7 +86,7 @@ class EstatePanelStateTest {
             "+5",
             "1.5",
             "1,5",
-            "99999999999999999999",
+            "9223372036854775808",
         )
 
         rejected.forEach { input ->
@@ -72,18 +99,18 @@ class EstatePanelStateTest {
     }
 
     @Test
-    fun `level operation confirms without a quantity`() {
+    fun `level assets confirm without a quantity and build sale intents`() {
         val car = EstatePanelState(asset = EstateAsset.CAR)
         val house = EstatePanelState(asset = EstateAsset.HOUSE)
 
         assertTrue(car.canConfirm)
         assertTrue(house.canConfirm)
-        assertEquals(EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR), car.toIntent())
-        assertEquals(EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE), house.toIntent())
+        assertEquals(EstateTradeIntent.SellLevelAsset(LevelAsset.CAR), car.toIntent())
+        assertEquals(EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE), house.toIntent())
     }
 
     @Test
-    fun `level operation ignores stale quantity after switching from a stock asset`() {
+    fun `level assets ignore a stale quantity`() {
         val switched = EstatePanelState(
             asset = EstateAsset.CAR,
             amount = "not a number",
@@ -91,55 +118,43 @@ class EstatePanelStateTest {
 
         assertFalse(switched.isStock)
         assertTrue(switched.canConfirm)
-        assertEquals(EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR), switched.toIntent())
+        assertEquals(EstateTradeIntent.SellLevelAsset(LevelAsset.CAR), switched.toIntent())
     }
 
     @Test
-    fun `stock operation without a parsed quantity cannot be confirmed`() {
+    fun `stock assets without a parsed quantity cannot be confirmed`() {
         val oil = EstatePanelState(asset = EstateAsset.OIL)
+        val land = EstatePanelState(asset = EstateAsset.LAND)
 
         assertFalse(oil.canConfirm)
+        assertFalse(land.canConfirm)
         assertNull(oil.toIntent())
+        assertNull(land.toIntent())
     }
 
     @Test
-    fun `direction selects buy or sell intent for a level asset`() {
-        val buy = EstatePanelState(asset = EstateAsset.CAR, direction = EstateTradeDirection.BUY)
-        val sell = EstatePanelState(asset = EstateAsset.HOUSE, direction = EstateTradeDirection.SELL)
-
-        assertEquals(EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR), buy.toIntent())
-        assertEquals(EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE), sell.toIntent())
-    }
-
-    @Test
-    fun `direction and parsed quantity select buy or sell intent for a stock asset`() {
-        val buyOil = EstatePanelState(
-            asset = EstateAsset.OIL,
-            direction = EstateTradeDirection.BUY,
-            amount = "100",
-        )
-        val sellLand = EstatePanelState(
-            asset = EstateAsset.LAND,
-            direction = EstateTradeDirection.SELL,
-            amount = "75",
+    fun `all four assets build only sale intents`() {
+        val cases = listOf(
+            EstatePanelState(asset = EstateAsset.CAR) to
+                EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
+            EstatePanelState(asset = EstateAsset.HOUSE) to
+                EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE),
+            EstatePanelState(asset = EstateAsset.OIL, amount = "100") to
+                EstateTradeIntent.SellStockAsset(StockAsset.OIL, 100.0),
+            EstatePanelState(asset = EstateAsset.LAND, amount = "75") to
+                EstateTradeIntent.SellStockAsset(StockAsset.LAND, 75.0),
         )
 
-        assertEquals(
-            EstateTradeIntent.BuyStockAsset(StockAsset.OIL, 100.0),
-            buyOil.toIntent(),
-        )
-        assertEquals(
-            EstateTradeIntent.SellStockAsset(StockAsset.LAND, 75.0),
-            sellLand.toIntent(),
-        )
-        assertEquals(
-            EstateTradeIntent.SellStockAsset(StockAsset.OIL, 100.0),
-            buyOil.copy(direction = EstateTradeDirection.SELL).toIntent(),
-        )
-        assertEquals(
-            EstateTradeIntent.BuyStockAsset(StockAsset.LAND, 75.0),
-            sellLand.copy(direction = EstateTradeDirection.BUY).toIntent(),
-        )
+        cases.forEach { (panel, expected) ->
+            assertTrue(panel.canConfirm, "asset: ${panel.asset}")
+            val intent = assertNotNull(panel.toIntent(), "asset: ${panel.asset}")
+            assertEquals(expected, intent, "asset: ${panel.asset}")
+            assertTrue(
+                intent is EstateTradeIntent.SellLevelAsset ||
+                    intent is EstateTradeIntent.SellStockAsset,
+                "asset ${panel.asset} must build a sale intent",
+            )
+        }
     }
 
     private fun stockPanel(amount: String): EstatePanelState =

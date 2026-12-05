@@ -39,11 +39,20 @@ internal const val BANK_PANEL_OVERLAY_TAG: String = "bank-panel-overlay"
 /** Тег кнопки входа в банковскую панель на доске партии. */
 internal const val BANK_ENTRY_BUTTON_TAG: String = "bank-entry-button"
 
-/** Тег переключателя операции «Вклад». */
+/** Тег кнопки операции «Дать» (вклад). */
 internal const val BANK_DEPOSIT_OPTION_TAG: String = "bank-deposit-option"
 
-/** Тег переключателя операции «Заём». */
+/** Тег кнопки операции «Взять» (заём). */
 internal const val BANK_LOAN_OPTION_TAG: String = "bank-loan-option"
+
+/** Тег канонической строки режима банка. */
+internal const val BANK_MODE_PROMPT_TAG: String = "bank-mode-prompt"
+
+/** Тег области открытого шага суммы. */
+internal const val BANK_AMOUNT_STEP_TAG: String = "bank-amount-step"
+
+/** Тег канонического вопроса суммы. */
+internal const val BANK_QUESTION_TAG: String = "bank-question"
 
 /** Тег поля ввода суммы банковской операции. */
 internal const val BANK_AMOUNT_FIELD_TAG: String = "bank-amount-field"
@@ -53,6 +62,9 @@ internal const val BANK_AMOUNT_HINT_TAG: String = "bank-amount-hint"
 
 /** Тег кнопки подтверждения банковской операции. */
 internal const val BANK_CONFIRM_BUTTON_TAG: String = "bank-confirm-button"
+
+/** Тег кнопки отмены открытого шага суммы. */
+internal const val BANK_CANCEL_BUTTON_TAG: String = "bank-cancel-button"
 
 /** Тег кнопки закрытия банковской панели. */
 internal const val BANK_CLOSE_BUTTON_TAG: String = "bank-close-button"
@@ -69,14 +81,17 @@ internal const val BANK_LOANS_VALUE_TAG: String = "bank-loans-value"
 /** Хром адаптера: подпись кнопки входа в банк. */
 internal const val BANK_ENTRY_LABEL: String = "Банк"
 
-/** Хром адаптера: подпись переключателя операции «Вклад». */
-private const val BANK_DEPOSIT_LABEL: String = "Вклад"
+/** Хром адаптера: подпись кнопки операции «Взять» (заём). */
+private const val BANK_TAKE_LABEL: String = "Взять"
 
-/** Хром адаптера: подпись переключателя операции «Заём». */
-private const val BANK_LOAN_LABEL: String = "Заём"
+/** Хром адаптера: подпись кнопки операции «Дать» (вклад). */
+private const val BANK_GIVE_LABEL: String = "Дать"
 
 /** Хром адаптера: подпись кнопки подтверждения операции. */
 private const val BANK_CONFIRM_LABEL: String = "Подтвердить"
+
+/** Хром адаптера: подпись кнопки отмены шага. */
+private const val BANK_CANCEL_LABEL: String = "Отмена"
 
 /** Хром адаптера: подпись кнопки закрытия панели. */
 private const val BANK_CLOSE_LABEL: String = "Закрыть"
@@ -87,20 +102,28 @@ private const val BANK_AMOUNT_HINT_LABEL: String = "Введите сумму"
 /**
  * Модальный оверлей банковской панели поверх доски экрана партии.
  *
- * Заголовок и вопрос суммы — константы контента ядра ([BankMessages], корпус §14.3);
- * остальные подписи — хром UI-адаптера. Баланс, суммы вкладов и кредитов читаются из
- * снапшота [session] и показываются целыми гроблями через общий формат UI-слоя
- * ([PartyMoneyFormat.formatGrobels]); вычислений над суммами на верстке нет. Поле суммы
- * — текст состояния [panel]; подтверждение доступно только при `canConfirm` и
- * транслируется в колбэки, бизнес-правила суммы остаются у движка. Панель — слой, не
- * экран: оверлей сообщений рисуется после неё и остаётся сверху
- * (design `add-bank-mechanics-ui` §1, §2, §5, §6).
+ * Заголовок, строка режима и вопрос суммы — константы контента ядра ([BankMessages],
+ * корпус §14.3); подписи кнопок и подсказка — хром UI-адаптера. Баланс, суммы вкладов
+ * и кредитов читаются из снапшота [session] и показываются целыми гроблями через общий
+ * формат UI-слоя ([PartyMoneyFormat.formatGrobels]); вычислений над суммами на верстке
+ * нет.
+ *
+ * Раскладка — выбор операции и отдельная область шага (design
+ * `polish-estate-bank-panels` §4). Строка режима и кнопки «Взять»/«Дать» видны всегда:
+ * «Взять» выбирает заём, «Дать» — вклад, повторный выбор заменяет открытый шаг. Вопрос
+ * суммы, поле, подсказка и кнопки «Подтвердить»/«Отмена» существуют только при открытом
+ * шаге ([BankPanelState.operation] не `null`); «Закрыть» доступна в любом состоянии.
+ * Поле показывает текст как его ввёл игрок, подтверждение доступно только при
+ * `canConfirm`; разбор и бизнес-правила суммы остаются в состоянии и движке. Панель —
+ * слой, не экран: оверлей сообщений рисуется после неё и остаётся сверху (design
+ * `add-bank-mechanics-ui` §1, §2, §5, §6).
  *
  * @param session полный снапшот партии: источник баланса и банковских сумм
  * @param panel состояние панели: выбранная операция и текст суммы
- * @param onSelectOperation выбор операции «Вклад»/«Заём»
+ * @param onSelectOperation выбор операции «Взять»/«Дать» (открытие или замена шага)
  * @param onAmountChange ввод текста суммы
  * @param onConfirm подтверждение операции (колбэк вызывается только при активной кнопке)
+ * @param onCancelStep отмена шага суммы (панель остаётся открытой)
  * @param onClose закрытие панели
  */
 @Composable
@@ -110,9 +133,11 @@ internal fun BankPanelOverlay(
     onSelectOperation: (BankOperationKind) -> Unit,
     onAmountChange: (String) -> Unit,
     onConfirm: () -> Unit,
+    onCancelStep: () -> Unit,
     onClose: () -> Unit,
 ) {
     val amountFocus = remember { FocusRequester() }
+    val operation = panel.operation
 
     Box(
         modifier = Modifier
@@ -150,61 +175,82 @@ internal fun BankPanelOverlay(
                         valueTag = BANK_LOANS_VALUE_TAG,
                     )
                 }
-                Row(modifier = Modifier.padding(top = 16.dp)) {
+                Text(
+                    text = BankMessages.MODE_PROMPT,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(top = 16.dp)
+                        .testTag(BANK_MODE_PROMPT_TAG),
+                )
+                Row(modifier = Modifier.padding(top = 8.dp)) {
                     BankOperationButton(
-                        label = BANK_DEPOSIT_LABEL,
-                        selected = panel.operation == BankOperationKind.DEPOSIT,
-                        tag = BANK_DEPOSIT_OPTION_TAG,
-                        onClick = { onSelectOperation(BankOperationKind.DEPOSIT) },
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    BankOperationButton(
-                        label = BANK_LOAN_LABEL,
-                        selected = panel.operation == BankOperationKind.LOAN,
+                        label = BANK_TAKE_LABEL,
+                        selected = operation == BankOperationKind.LOAN,
                         tag = BANK_LOAN_OPTION_TAG,
                         onClick = { onSelectOperation(BankOperationKind.LOAN) },
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    BankOperationButton(
+                        label = BANK_GIVE_LABEL,
+                        selected = operation == BankOperationKind.DEPOSIT,
+                        tag = BANK_DEPOSIT_OPTION_TAG,
+                        onClick = { onSelectOperation(BankOperationKind.DEPOSIT) },
+                    )
                 }
-                Text(
-                    text = when (panel.operation) {
-                        BankOperationKind.DEPOSIT -> BankMessages.ASK_DEPOSIT_AMOUNT
-                        BankOperationKind.LOAN -> BankMessages.ASK_LOAN_AMOUNT
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-                OutlinedTextField(
-                    value = panel.amount,
-                    onValueChange = onAmountChange,
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .focusRequester(amountFocus)
-                        .testTag(BANK_AMOUNT_FIELD_TAG),
-                )
-                Text(
-                    text = BANK_AMOUNT_HINT_LABEL,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .testTag(BANK_AMOUNT_HINT_TAG),
-                )
-                Row(modifier = Modifier.padding(top = 16.dp)) {
-                    Button(
-                        onClick = onConfirm,
-                        enabled = panel.canConfirm,
-                        modifier = Modifier.testTag(BANK_CONFIRM_BUTTON_TAG),
+                if (operation != null) {
+                    Column(
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .testTag(BANK_AMOUNT_STEP_TAG),
                     ) {
-                        Text(BANK_CONFIRM_LABEL)
+                        Text(
+                            text = amountQuestion(operation),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag(BANK_QUESTION_TAG),
+                        )
+                        OutlinedTextField(
+                            value = panel.amount,
+                            onValueChange = onAmountChange,
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .focusRequester(amountFocus)
+                                .testTag(BANK_AMOUNT_FIELD_TAG),
+                        )
+                        Text(
+                            text = BANK_AMOUNT_HINT_LABEL,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .testTag(BANK_AMOUNT_HINT_TAG),
+                        )
+                        Row(modifier = Modifier.padding(top = 8.dp)) {
+                            Button(
+                                onClick = onConfirm,
+                                enabled = panel.canConfirm,
+                                modifier = Modifier.testTag(BANK_CONFIRM_BUTTON_TAG),
+                            ) {
+                                Text(BANK_CONFIRM_LABEL)
+                            }
+                            TextButton(
+                                onClick = onCancelStep,
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .testTag(BANK_CANCEL_BUTTON_TAG),
+                            ) {
+                                Text(BANK_CANCEL_LABEL)
+                            }
+                        }
                     }
+                }
+                Row(modifier = Modifier.padding(top = 16.dp)) {
                     TextButton(
                         onClick = onClose,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .testTag(BANK_CLOSE_BUTTON_TAG),
+                        modifier = Modifier.testTag(BANK_CLOSE_BUTTON_TAG),
                     ) {
                         Text(BANK_CLOSE_LABEL)
                     }
@@ -213,8 +259,19 @@ internal fun BankPanelOverlay(
         }
     }
 
-    LaunchedEffect(Unit) { amountFocus.requestFocus() }
+    LaunchedEffect(operation) {
+        if (operation != null) {
+            amountFocus.requestFocus()
+        }
+    }
 }
+
+/** Вопрос суммы — канонический текст контента ядра для выбранной операции. */
+private fun amountQuestion(operation: BankOperationKind): String =
+    when (operation) {
+        BankOperationKind.DEPOSIT -> BankMessages.ASK_DEPOSIT_AMOUNT
+        BankOperationKind.LOAN -> BankMessages.ASK_LOAN_AMOUNT
+    }
 
 /** Строка значения панели: подпись контента ядра и сумма снапшота как есть. */
 @Composable

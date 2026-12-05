@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,7 +31,6 @@ import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
 import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
-import net.averkhoglyad.commersant.ui.shared.startup.EstateTradeDirection
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
 
 /** Тег модального оверлея панели имущества поверх доски экрана партии. */
@@ -66,23 +63,23 @@ internal const val ESTATE_LAND_PRICE_VALUE_TAG: String = "estate-land-price-valu
 /** Тег текущей цены нефти. */
 internal const val ESTATE_OIL_PRICE_VALUE_TAG: String = "estate-oil-price-value"
 
-/** Тег переключателя актива «Машина». */
-internal const val ESTATE_CAR_OPTION_TAG: String = "estate-car-option"
+/** Тег действия «Продать» в строке авто. */
+internal const val ESTATE_CAR_SELL_TAG: String = "estate-car-sell"
 
-/** Тег переключателя актива «Дом». */
-internal const val ESTATE_HOUSE_OPTION_TAG: String = "estate-house-option"
+/** Тег действия «Продать» в строке дома. */
+internal const val ESTATE_HOUSE_SELL_TAG: String = "estate-house-sell"
 
-/** Тег переключателя актива «Нефть». */
-internal const val ESTATE_OIL_OPTION_TAG: String = "estate-oil-option"
+/** Тег действия «Продать» в строке нефти. */
+internal const val ESTATE_OIL_SELL_TAG: String = "estate-oil-sell"
 
-/** Тег переключателя актива «Земля». */
-internal const val ESTATE_LAND_OPTION_TAG: String = "estate-land-option"
+/** Тег действия «Продать» в строке земли. */
+internal const val ESTATE_LAND_SELL_TAG: String = "estate-land-sell"
 
-/** Тег переключателя направления «Купить». */
-internal const val ESTATE_BUY_OPTION_TAG: String = "estate-buy-option"
+/** Тег области открытого шага продажи. */
+internal const val ESTATE_STEP_TAG: String = "estate-step"
 
-/** Тег переключателя направления «Продать». */
-internal const val ESTATE_SELL_OPTION_TAG: String = "estate-sell-option"
+/** Тег строки подтверждения уровневого актива (авто и дом). */
+internal const val ESTATE_CONFIRM_PROMPT_TAG: String = "estate-confirm-prompt"
 
 /** Тег канонического вопроса количества для запасного актива. */
 internal const val ESTATE_QUESTION_TAG: String = "estate-question"
@@ -96,20 +93,23 @@ internal const val ESTATE_AMOUNT_HINT_TAG: String = "estate-amount-hint"
 /** Тег кнопки подтверждения операции с имуществом. */
 internal const val ESTATE_CONFIRM_BUTTON_TAG: String = "estate-confirm-button"
 
+/** Тег кнопки отмены открытого шага продажи. */
+internal const val ESTATE_CANCEL_BUTTON_TAG: String = "estate-cancel-button"
+
 /** Тег кнопки закрытия панели имущества. */
 internal const val ESTATE_CLOSE_BUTTON_TAG: String = "estate-close-button"
 
 /** Хром адаптера: подпись кнопки входа в панель имущества. */
 internal const val ESTATE_ENTRY_LABEL: String = "Имущество"
 
-/** Хром адаптера: подпись направления «Купить». */
-private const val ESTATE_BUY_LABEL: String = "Купить"
-
-/** Хром адаптера: подпись направления «Продать». */
-private const val ESTATE_SELL_LABEL: String = "Продать"
+/** Хром адаптера: подпись действия продажи в строке имущества. */
+internal const val ESTATE_SELL_LABEL: String = "Продать"
 
 /** Хром адаптера: подпись кнопки подтверждения операции. */
 private const val ESTATE_CONFIRM_LABEL: String = "Подтвердить"
+
+/** Хром адаптера: подпись кнопки отмены шага. */
+private const val ESTATE_CANCEL_LABEL: String = "Отмена"
 
 /** Хром адаптера: подпись кнопки закрытия панели. */
 private const val ESTATE_CLOSE_LABEL: String = "Закрыть"
@@ -120,26 +120,40 @@ private const val ESTATE_AMOUNT_HINT_LABEL: String = "Введите колич�
 /** Хром адаптера: разделитель уровня и стоимости уровневого актива. */
 private const val ESTATE_LEVEL_VALUE_SEPARATOR: String = " / "
 
+/** Хром адаптера: разделитель действия и актива в строке подтверждения. */
+private const val ESTATE_CONFIRM_PROMPT_SEPARATOR: String = ": "
+
+/** Хром адаптера: знак вопроса в строке подтверждения уровневого актива. */
+private const val ESTATE_CONFIRM_PROMPT_SUFFIX: String = "?"
+
 /**
  * Модальный оверлей панели имущества поверх доски экрана партии.
  *
  * Заголовок и вопрос количества — константы контента ядра ([EstateMessages], корпус
- * §14.4–§14.6); подписи кнопок и подсказка — хром UI-адаптера. Баланс, уровни и
- * стоимости авто и дома, запасы нефти и земли, текущие цены — только значения снапшота
- * [session]: оверлей рисует их целыми числами, ничего не вычисляя и не кэшируя.
- * Актив и направление — измерения состояния [panel]; актив не выбран по умолчанию,
- * подтверждение доступно только при `canConfirm`. Поле количества появляется только
- * для запасных активов ([EstatePanelState.isStock]) и показывает текст как его ввёл
+ * §14.4–§14.6); подписи действий и кнопок — хром UI-адаптера. Баланс, уровни и стоимости
+ * авто и дома, запасы нефти и земли, текущие цены — только значения снапшота [session]:
+ * оверлей рисует их целыми числами, ничего не вычисляя и не кэшируя.
+ *
+ * Раскладка — список имущества и отдельная область шага (design
+ * `polish-estate-bank-panels` §4). Каждая строка имущества содержит действие «Продать»:
+ * клик транслируется в [onSelectAsset] и открывает или заменяет шаг продажи выбранного
+ * актива. Действия покупки и переключателя направления нет: GUI предлагает только
+ * продажу (delta `game/estate-trade-ui` «Действия продажи в списке имущества»).
+ *
+ * Область шага существует только при открытом шаге ([EstatePanelState.asset] не `null`).
+ * Для авто и дома шаг — строка подтверждения без поля количества; для нефти и земли —
+ * канонический вопрос, поле ввода и подсказка. Кнопки «Подтвердить» и «Отмена» живут
+ * только внутри шага, «Закрыть» доступна всегда. Поле показывает текст как его ввёл
  * игрок; разбор и бизнес-правила остаются в состоянии и движке. Панель — слой, не
  * экран: оверлей сообщений рисуется после неё и остаётся сверху (design
  * `add-estate-trade-ui` §2, §6, §8).
  *
  * @param session полный снапшот партии: источник имущества, баланса и текущих цен
- * @param panel состояние панели: актив, направление и текст количества
- * @param onSelectAsset выбор актива
- * @param onSelectDirection выбор направления сделки
+ * @param panel состояние панели: открытый шаг продажи и текст количества
+ * @param onSelectAsset выбор актива (открытие или замена шага продажи)
  * @param onAmountChange ввод текста количества
  * @param onConfirm подтверждение операции (колбэк вызывается только при активной кнопке)
+ * @param onCancelStep отмена шага продажи (панель остаётся открытой)
  * @param onClose закрытие панели
  */
 @Composable
@@ -147,9 +161,9 @@ internal fun EstatePanelOverlay(
     session: GameSession,
     panel: EstatePanelState,
     onSelectAsset: (EstateAsset) -> Unit,
-    onSelectDirection: (EstateTradeDirection) -> Unit,
     onAmountChange: (String) -> Unit,
     onConfirm: () -> Unit,
+    onCancelStep: () -> Unit,
     onClose: () -> Unit,
 ) {
     val amountFocus = remember { FocusRequester() }
@@ -181,25 +195,33 @@ internal fun EstatePanelOverlay(
                         value = PartyMoneyFormat.formatGrobels(session.player.balance),
                         valueTag = ESTATE_BALANCE_VALUE_TAG,
                     )
-                    EstateValueRow(
+                    EstateAssetRow(
                         label = StatusPanel.CAR,
                         value = levelValue(estate.carLevel, estate.carValue),
                         valueTag = ESTATE_CAR_VALUE_TAG,
+                        sellTag = ESTATE_CAR_SELL_TAG,
+                        onSell = { onSelectAsset(EstateAsset.CAR) },
                     )
-                    EstateValueRow(
+                    EstateAssetRow(
                         label = StatusPanel.HOUSE,
                         value = levelValue(estate.houseLevel, estate.houseValue),
                         valueTag = ESTATE_HOUSE_VALUE_TAG,
+                        sellTag = ESTATE_HOUSE_SELL_TAG,
+                        onSell = { onSelectAsset(EstateAsset.HOUSE) },
                     )
-                    EstateValueRow(
+                    EstateAssetRow(
                         label = StatusPanel.OIL,
                         value = stockValue(estate.oil),
                         valueTag = ESTATE_OIL_VALUE_TAG,
+                        sellTag = ESTATE_OIL_SELL_TAG,
+                        onSell = { onSelectAsset(EstateAsset.OIL) },
                     )
-                    EstateValueRow(
+                    EstateAssetRow(
                         label = StatusPanel.LAND,
                         value = stockValue(estate.land),
                         valueTag = ESTATE_LAND_VALUE_TAG,
+                        sellTag = ESTATE_LAND_SELL_TAG,
+                        onSell = { onSelectAsset(EstateAsset.LAND) },
                     )
                     EstateValueRow(
                         label = StatusPanel.LAND_PRICE,
@@ -212,77 +234,71 @@ internal fun EstatePanelOverlay(
                         valueTag = ESTATE_OIL_PRICE_VALUE_TAG,
                     )
                 }
-                Row(modifier = Modifier.padding(top = 16.dp)) {
-                    EstateAsset.entries.forEachIndexed { index, asset ->
-                        if (index > 0) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        EstateOptionButton(
-                            label = assetLabel(asset),
-                            selected = panel.asset == asset,
-                            tag = assetTag(asset),
-                            onClick = { onSelectAsset(asset) },
-                        )
-                    }
-                }
-                Row(modifier = Modifier.padding(top = 8.dp)) {
-                    EstateOptionButton(
-                        label = ESTATE_BUY_LABEL,
-                        selected = panel.direction == EstateTradeDirection.BUY,
-                        tag = ESTATE_BUY_OPTION_TAG,
-                        onClick = { onSelectDirection(EstateTradeDirection.BUY) },
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    EstateOptionButton(
-                        label = ESTATE_SELL_LABEL,
-                        selected = panel.direction == EstateTradeDirection.SELL,
-                        tag = ESTATE_SELL_OPTION_TAG,
-                        onClick = { onSelectDirection(EstateTradeDirection.SELL) },
-                    )
-                }
-                if (panel.isStock) {
-                    Text(
-                        text = question(panel.asset),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
+                val asset = panel.asset
+                if (asset != null) {
+                    Column(
                         modifier = Modifier
                             .padding(top = 16.dp)
-                            .testTag(ESTATE_QUESTION_TAG),
-                    )
-                    OutlinedTextField(
-                        value = panel.amount,
-                        onValueChange = onAmountChange,
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .focusRequester(amountFocus)
-                            .testTag(ESTATE_AMOUNT_FIELD_TAG),
-                    )
-                    if (panel.parsedQuantity == null) {
-                        Text(
-                            text = ESTATE_AMOUNT_HINT_LABEL,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .padding(top = 4.dp)
-                                .testTag(ESTATE_AMOUNT_HINT_TAG),
-                        )
+                            .testTag(ESTATE_STEP_TAG),
+                    ) {
+                        if (panel.isStock) {
+                            Text(
+                                text = question(asset),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag(ESTATE_QUESTION_TAG),
+                            )
+                            OutlinedTextField(
+                                value = panel.amount,
+                                onValueChange = onAmountChange,
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .focusRequester(amountFocus)
+                                    .testTag(ESTATE_AMOUNT_FIELD_TAG),
+                            )
+                            if (panel.parsedQuantity == null) {
+                                Text(
+                                    text = ESTATE_AMOUNT_HINT_LABEL,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .testTag(ESTATE_AMOUNT_HINT_TAG),
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = confirmPrompt(asset),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag(ESTATE_CONFIRM_PROMPT_TAG),
+                            )
+                        }
+                        Row(modifier = Modifier.padding(top = 8.dp)) {
+                            Button(
+                                onClick = onConfirm,
+                                enabled = panel.canConfirm,
+                                modifier = Modifier.testTag(ESTATE_CONFIRM_BUTTON_TAG),
+                            ) {
+                                Text(ESTATE_CONFIRM_LABEL)
+                            }
+                            TextButton(
+                                onClick = onCancelStep,
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .testTag(ESTATE_CANCEL_BUTTON_TAG),
+                            ) {
+                                Text(ESTATE_CANCEL_LABEL)
+                            }
+                        }
                     }
                 }
                 Row(modifier = Modifier.padding(top = 16.dp)) {
-                    Button(
-                        onClick = onConfirm,
-                        enabled = panel.canConfirm,
-                        modifier = Modifier.testTag(ESTATE_CONFIRM_BUTTON_TAG),
-                    ) {
-                        Text(ESTATE_CONFIRM_LABEL)
-                    }
                     TextButton(
                         onClick = onClose,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .testTag(ESTATE_CLOSE_BUTTON_TAG),
+                        modifier = Modifier.testTag(ESTATE_CLOSE_BUTTON_TAG),
                     ) {
                         Text(ESTATE_CLOSE_LABEL)
                     }
@@ -291,7 +307,7 @@ internal fun EstatePanelOverlay(
         }
     }
 
-    LaunchedEffect(panel.isStock) {
+    LaunchedEffect(panel.asset) {
         if (panel.isStock) {
             amountFocus.requestFocus()
         }
@@ -323,20 +339,63 @@ private fun EstateValueRow(label: String, value: String, valueTag: String) {
     }
 }
 
-/** Переключатель панели: выбранный — заливка, второй — контур. */
+/**
+ * Строка имущества: подпись контента ядра, значение снапшота и действие «Продать».
+ * Действие транслирует выбор актива наружу; шаг продажи рисуется отдельной областью.
+ */
 @Composable
-private fun EstateOptionButton(
+private fun EstateAssetRow(
     label: String,
-    selected: Boolean,
-    tag: String,
-    onClick: () -> Unit,
+    value: String,
+    valueTag: String,
+    sellTag: String,
+    onSell: () -> Unit,
 ) {
-    if (selected) {
-        Button(onClick = onClick, modifier = Modifier.testTag(tag)) { Text(label) }
-    } else {
-        OutlinedButton(onClick = onClick, modifier = Modifier.testTag(tag)) { Text(label) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .padding(start = 16.dp)
+                .testTag(valueTag),
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        TextButton(
+            onClick = onSell,
+            modifier = Modifier.testTag(sellTag),
+        ) {
+            Text(ESTATE_SELL_LABEL)
+        }
     }
 }
+
+/** Вопрос количества — канонический текст контента ядра для запасного актива. */
+private fun question(asset: EstateAsset): String =
+    when (asset) {
+        EstateAsset.OIL -> EstateMessages.ASK_BARRELS
+        EstateAsset.LAND -> EstateMessages.ASK_ACRES
+        EstateAsset.CAR, EstateAsset.HOUSE -> ""
+    }
+
+/**
+ * Строка подтверждения уровневого актива: хром адаптера с подписью актива из контента
+ * ядра ([StatusPanel]); количества у уровневого шага нет.
+ */
+private fun confirmPrompt(asset: EstateAsset): String =
+    ESTATE_SELL_LABEL + ESTATE_CONFIRM_PROMPT_SEPARATOR + assetLabel(asset) +
+        ESTATE_CONFIRM_PROMPT_SUFFIX
 
 /** Подпись актива — подписи панели показателей ([StatusPanel]) дословно. */
 private fun assetLabel(asset: EstateAsset): String =
@@ -345,23 +404,6 @@ private fun assetLabel(asset: EstateAsset): String =
         EstateAsset.HOUSE -> StatusPanel.HOUSE
         EstateAsset.OIL -> StatusPanel.OIL
         EstateAsset.LAND -> StatusPanel.LAND
-    }
-
-/** Тег переключателя актива. */
-private fun assetTag(asset: EstateAsset): String =
-    when (asset) {
-        EstateAsset.CAR -> ESTATE_CAR_OPTION_TAG
-        EstateAsset.HOUSE -> ESTATE_HOUSE_OPTION_TAG
-        EstateAsset.OIL -> ESTATE_OIL_OPTION_TAG
-        EstateAsset.LAND -> ESTATE_LAND_OPTION_TAG
-    }
-
-/** Вопрос количества — канонический текст контента ядра для запасного актива. */
-private fun question(asset: EstateAsset?): String =
-    when (asset) {
-        EstateAsset.OIL -> EstateMessages.ASK_BARRELS
-        EstateAsset.LAND -> EstateMessages.ASK_ACRES
-        EstateAsset.CAR, EstateAsset.HOUSE, null -> ""
     }
 
 /** Уровень и стоимость уровневого актива: значения снапшота целым видом. */

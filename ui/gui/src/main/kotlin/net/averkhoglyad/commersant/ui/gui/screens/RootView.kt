@@ -42,13 +42,14 @@ fun RootView(root: RootComponent, modifier: Modifier = Modifier) {
             onSelectBankOperation = child.component::selectBankOperation,
             onUpdateBankAmount = child.component::updateBankAmount,
             onConfirmBankOperation = child.component::confirmBankOperation,
+            onCancelBankStep = child.component::cancelBankStep,
             estatePanel = child.component.estatePanel.collectAsState().value,
             onOpenEstatePanel = child.component::openEstatePanel,
             onCloseEstatePanel = child.component::closeEstatePanel,
             onSelectEstateAsset = child.component::selectEstateAsset,
-            onSelectEstateDirection = child.component::selectEstateDirection,
             onUpdateEstateAmount = child.component::updateEstateAmount,
             onConfirmEstateOperation = child.component::confirmEstateOperation,
+            onCancelEstateStep = child.component::cancelEstateStep,
             modifier = modifier,
         )
     }

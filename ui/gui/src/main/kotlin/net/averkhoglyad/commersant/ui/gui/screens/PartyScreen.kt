@@ -47,12 +47,17 @@ import net.averkhoglyad.commersant.ui.shared.startup.BankOperationKind
 import net.averkhoglyad.commersant.ui.shared.startup.BankPanelState
 import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
 import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
-import net.averkhoglyad.commersant.ui.shared.startup.EstateTradeDirection
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
 import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportLine
 import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportMessage
 import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
+
+/**
+ * Тег корня экрана партии: владелец клавиатуры и фокуса доски и модальных сцен.
+ * Позволяет проверять возврат фокуса корню после закрытия шага панели.
+ */
+internal const val PARTY_SCREEN_ROOT_TAG: String = "party-screen-root"
 
 /**
  * Тег модального оверлея сообщений партии: слой поверх доски для начисления месяца и
@@ -89,19 +94,35 @@ internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
  *
  * Банковская панель — вторая модальная сцена того же экрана: кнопка «Банк» и F1
  * открывают её, Esc и «Закрыть» закрывают, Enter подтверждает операцию при активном
- * подтверждении. Панель рисуется до оверлея сообщений, поэтому сообщение остаётся сверху
- * и имеет приоритет ввода: при открытом сообщении Enter подтверждает сообщение, а Esc и
- * F1 панель не трогают. Пока открыта панель без сообщения, Space и символы принадлежат
- * полю суммы и не ставят паузу (design `add-bank-mechanics-ui` §6).
+ * подтверждении. Выбор операции открывает шаг суммы, «Отмена» закрывает только шаг,
+ * панель остаётся открытой (design `polish-estate-bank-panels` §4). Панель рисуется до
+ * оверлея сообщений, поэтому сообщение остаётся сверху и имеет приоритет ввода: при
+ * открытом сообщении Enter подтверждает сообщение, а Esc и F1 панель не трогают. Пока
+ * открыта панель без сообщения, Space и символы принадлежат полю суммы и не ставят паузу
+ * (design `add-bank-mechanics-ui` §6).
  *
  * Панель имущества — вторая панель того же механизма: кнопка «Имущество» и F4
  * открывают её, Esc и «Закрыть» закрывают, Enter подтверждает операцию при активном
- * подтверждении. Одновременно открыта не более одной панели: при открытом сообщении,
- * банковской панели или самой панели имущества вход не срабатывает, F1 при панели
- * имущества и F4 при банковской панели без действия. При открытом сообщении панель не
- * принимает ввод, Space остаётся intent паузы, а Enter подтверждает сообщение; вне
- * сообщения Space не ставит паузу и попадает в поле количества запасного актива
- * (design `add-estate-trade-ui` §6).
+ * подтверждении. Строки имущества несут действие «Продать»; шаг продажи рисуется
+ * отдельной областью, его «Отмена» закрывает только шаг, а «Закрыть» — панель в любом
+ * состоянии (design `polish-estate-bank-panels` §4). Одновременно открыта не более
+ * одной панели: при открытом сообщении, банковской панели или самой панели имущества
+ * вход не срабатывает, F1 при панели имущества и F4 при банковской панели без действия.
+ * При открытом сообщении панель не принимает ввод, Space остаётся intent паузы, а Enter
+ * подтверждает сообщение; вне сообщения Space не ставит паузу и попадает в поле
+ * количества запасного актива (design `add-estate-trade-ui` §6).
+ *
+ * Клавиатура модальных сцен (design `polish-estate-bank-panels` §5). Сообщение сохраняет
+ * приоритет: Enter подтверждает сообщение, Space ставит паузу, Esc панель не трогает.
+ * Панель имущества без шага: `A`/`D`/`Z`/`N` открывают шаг авто/дома/земли/нефти, Esc
+ * закрывает панель, Enter ничего не делает, Space поглощается. С открытым шагом: Enter
+ * подтверждает при `canConfirm`, Esc отменяет только шаг, буквы актив не переключают,
+ * Space и буквы уходят в поле запасного актива, а для авто/дома Space поглощается.
+ * Банковская панель без шага: `1` выбирает заём, `0` — вклад, Esc закрывает панель, Enter
+ * ничего не делает, Space поглощается. С открытым шагом: Enter подтверждает при
+ * `canConfirm`, Esc отменяет только шаг, цифры и Space уходят в поле суммы и операцию не
+ * переключают. Фокус: шаг с полем забирает фокус в поле, после отмены, подтверждения и
+ * закрытия шага корень экрана снова получает фокус, поэтому повторные нажатия работают.
  */
 @Composable
 fun PartyScreen(
@@ -116,13 +137,14 @@ fun PartyScreen(
     onSelectBankOperation: (BankOperationKind) -> Unit = {},
     onUpdateBankAmount: (String) -> Unit = {},
     onConfirmBankOperation: () -> Unit = {},
+    onCancelBankStep: () -> Unit = {},
     estatePanel: EstatePanelState? = null,
     onOpenEstatePanel: () -> Unit = {},
     onCloseEstatePanel: () -> Unit = {},
     onSelectEstateAsset: (EstateAsset) -> Unit = {},
-    onSelectEstateDirection: (EstateTradeDirection) -> Unit = {},
     onUpdateEstateAmount: (String) -> Unit = {},
     onConfirmEstateOperation: () -> Unit = {},
+    onCancelEstateStep: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
@@ -136,6 +158,7 @@ fun PartyScreen(
                     .fillMaxSize()
                     .focusRequester(focus)
                     .focusable()
+                    .testTag(PARTY_SCREEN_ROOT_TAG)
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when {
@@ -150,33 +173,67 @@ fun PartyScreen(
                                 }
                                 else -> false
                             }
-                            estate != null -> when (event.key) {
-                                Key.Escape -> {
-                                    onCloseEstatePanel()
+                            estate != null -> when {
+                                event.key == Key.Escape -> {
+                                    if (estate.asset != null) {
+                                        onCancelEstateStep()
+                                    } else {
+                                        onCloseEstatePanel()
+                                    }
                                     true
                                 }
-                                Key.Enter, Key.NumPadEnter -> {
+                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
                                     if (estate.canConfirm) {
                                         onConfirmEstateOperation()
                                     }
                                     true
                                 }
                                 // Уровневый актив поля не имеет: Space поглощается, пауза не ставится.
-                                Key.Spacebar -> !estate.isStock
-                                else -> false
+                                // Запасной: Space уходит в поле количества.
+                                event.key == Key.Spacebar -> !estate.isStock
+                                else -> {
+                                    val asset = estateAssetKey(event.key)
+                                    when {
+                                        asset == null -> false
+                                        // Клавиши выбора актива действуют только без открытого
+                                        // шага: при открытом шаге (буквы — ввод поля) актив не меняется.
+                                        estate.asset == null -> {
+                                            onSelectEstateAsset(asset)
+                                            true
+                                        }
+                                        else -> !estate.isStock
+                                    }
+                                }
                             }
-                            bank != null -> when (event.key) {
-                                Key.Escape -> {
-                                    onCloseBankPanel()
+                            bank != null -> when {
+                                event.key == Key.Escape -> {
+                                    if (bank.operation != null) {
+                                        onCancelBankStep()
+                                    } else {
+                                        onCloseBankPanel()
+                                    }
                                     true
                                 }
-                                Key.Enter, Key.NumPadEnter -> {
+                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
                                     if (bank.canConfirm) {
                                         onConfirmBankOperation()
                                     }
                                     true
                                 }
-                                else -> false
+                                // Без шага поля нет: Space поглощается. С шагом — уходит в поле.
+                                event.key == Key.Spacebar -> bank.operation == null
+                                else -> {
+                                    val operation = bankOperationKey(event.key)
+                                    when {
+                                        operation == null -> false
+                                        // Открытый шаг: цифры — ввод поля суммы, операция не меняется.
+                                        bank.operation == null -> {
+                                            onSelectBankOperation(operation)
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
                             }
                             event.key == Key.F1 -> {
                                 onOpenBankPanel()
@@ -221,6 +278,7 @@ fun PartyScreen(
                         onSelectOperation = onSelectBankOperation,
                         onAmountChange = onUpdateBankAmount,
                         onConfirm = onConfirmBankOperation,
+                        onCancelStep = onCancelBankStep,
                         onClose = onCloseBankPanel,
                     )
                 }
@@ -229,9 +287,9 @@ fun PartyScreen(
                         session = session,
                         panel = estate,
                         onSelectAsset = onSelectEstateAsset,
-                        onSelectDirection = onSelectEstateDirection,
                         onAmountChange = onUpdateEstateAmount,
                         onConfirm = onConfirmEstateOperation,
+                        onCancelStep = onCancelEstateStep,
                         onClose = onCloseEstatePanel,
                     )
                 }
@@ -241,15 +299,33 @@ fun PartyScreen(
             }
         }
 
-    LaunchedEffect(estate == null, estate?.isStock, bank == null) {
-        if (estate == null && bank == null) {
-            focus.requestFocus()
-        } else if (estate != null && !estate.isStock) {
-            // Уровневый актив: поле количества отсутствует, ввод возвращается на экран.
+    // Фокус: шаг с полем забирает фокус в поле (эффект панели), после отмены, подтверждения
+    // и закрытия шага корень снова получает фокус — повторные нажатия клавиш работают.
+    LaunchedEffect(estate == null, estate?.asset, bank == null, bank?.operation) {
+        val fieldOpen = estate?.isStock == true || bank?.operation != null
+        if (!fieldOpen) {
             focus.requestFocus()
         }
     }
 }
+
+/** Клавиша выбора актива имущества; `null` — клавиша актив не выбирает (design §5). */
+private fun estateAssetKey(key: Key): EstateAsset? =
+    when (key) {
+        Key.A -> EstateAsset.CAR
+        Key.D -> EstateAsset.HOUSE
+        Key.Z -> EstateAsset.LAND
+        Key.N -> EstateAsset.OIL
+        else -> null
+    }
+
+/** Клавиша выбора банковской операции; `null` — клавиша операцию не выбирает (design §5). */
+private fun bankOperationKey(key: Key): BankOperationKind? =
+    when (key) {
+        Key.One, Key.NumPad1 -> BankOperationKind.LOAN
+        Key.Zero, Key.NumPad0 -> BankOperationKind.DEPOSIT
+        else -> null
+    }
 
 /**
  * Модальный оверлей сообщения поверх доски.

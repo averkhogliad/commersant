@@ -38,6 +38,7 @@ import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
+import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -709,21 +710,24 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `bank panel starts closed with deposit and an empty amount`() {
+    fun `bank panel starts closed with no operation and an empty amount`() {
         val component = createComponent(eventFlow())
 
         assertNull(component.bankPanel.value)
 
         component.selectBankOperation(BankOperationKind.LOAN)
         component.updateBankAmount("100.00")
+        component.confirmBankOperation()
+        component.cancelBankStep()
 
         assertNull(component.bankPanel.value, "intents before opening must not create the panel")
 
         component.openBankPanel()
 
         val panel = assertNotNull(component.bankPanel.value)
-        assertEquals(BankOperationKind.DEPOSIT, panel.operation)
+        assertNull(panel.operation)
         assertEquals("", panel.amount)
+        assertFalse(panel.canConfirm)
     }
 
     @Test
@@ -742,8 +746,77 @@ class PartyComponentTest {
     }
 
     @Test
+    fun `bank operation selection opens the step and clears the amount`() {
+        val component = createComponent(eventFlow())
+        component.openBankPanel()
+        component.updateBankAmount("100")
+
+        component.selectBankOperation(BankOperationKind.DEPOSIT)
+
+        val deposit = assertNotNull(component.bankPanel.value)
+        assertEquals(BankOperationKind.DEPOSIT, deposit.operation)
+        assertEquals("", deposit.amount)
+
+        component.updateBankAmount("400")
+        component.selectBankOperation(BankOperationKind.LOAN)
+
+        val loan = assertNotNull(component.bankPanel.value)
+        assertEquals(BankOperationKind.LOAN, loan.operation)
+        assertEquals("", loan.amount)
+    }
+
+    @Test
+    fun `cancel bank step closes the step clears the amount and keeps the panel open`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+        component.openBankPanel()
+        component.cancelBankStep()
+
+        assertEquals(
+            BankPanelState(),
+            component.bankPanel.value,
+            "cancelling an unopened step is a no-op",
+        )
+
+        component.selectBankOperation(BankOperationKind.LOAN)
+        component.updateBankAmount("300")
+        val snapshot = component.state.value
+        val callsAtOpen = ticker.calls.toList()
+
+        component.cancelBankStep()
+
+        val panel = assertNotNull(component.bankPanel.value)
+        assertNull(panel.operation)
+        assertEquals("", panel.amount)
+        assertSame(snapshot, component.state.value)
+        assertNull(component.message.value)
+        assertEquals(callsAtOpen, ticker.calls)
+    }
+
+    @Test
+    fun `confirmation without a selected bank operation never calls the engine`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+        component.openBankPanel()
+        component.updateBankAmount("100")
+        val snapshot = component.state.value
+        val callsAtOpen = ticker.calls.toList()
+
+        component.confirmBankOperation()
+
+        assertSame(snapshot, component.state.value)
+        assertNull(component.message.value)
+        assertEquals(callsAtOpen, ticker.calls)
+        val panel = assertNotNull(component.bankPanel.value)
+        assertNull(panel.operation, "the step must stay closed after a no-op confirmation")
+        assertEquals("100", panel.amount)
+    }
+
+    @Test
     fun `amount parsing accepts dot comma and surrounding spaces without a locale`() {
-        val panelState = BankPanelState()
+        val panelState = BankPanelState(operation = BankOperationKind.DEPOSIT)
         val accepted = listOf(
             "400" to "400.00",
             "400.5" to "400.50",
@@ -761,7 +834,7 @@ class PartyComponentTest {
 
     @Test
     fun `invalid or non-positive amounts block confirmation`() {
-        val panelState = BankPanelState()
+        val panelState = BankPanelState(operation = BankOperationKind.DEPOSIT)
 
         listOf("", "   ", "abc").forEach { input ->
             assertNull(panelState.copy(amount = input).parsedAmount, "input: $input")
@@ -866,24 +939,21 @@ class PartyComponentTest {
         val ticker = PartyTestTicker()
         val component = createComponent(events, ticker)
         component.openBankPanel()
+        component.selectBankOperation(BankOperationKind.DEPOSIT)
         val snapshot = component.state.value
         val callsAtOpen = ticker.calls.toList()
 
-        component.updateBankAmount("abc")
-        component.confirmBankOperation()
+        listOf("", "abc", "0.001").forEach { input ->
+            component.updateBankAmount(input)
+            component.confirmBankOperation()
 
-        assertSame(snapshot, component.state.value)
-        assertNull(component.message.value)
-        assertEquals(callsAtOpen, ticker.calls)
-        assertEquals("abc", component.bankPanel.value?.amount)
-
-        component.updateBankAmount("0.001")
-        component.confirmBankOperation()
-
-        assertSame(snapshot, component.state.value)
-        assertNull(component.message.value)
-        assertEquals(callsAtOpen, ticker.calls)
-        assertEquals("0.001", component.bankPanel.value?.amount)
+            assertSame(snapshot, component.state.value, "input: $input")
+            assertNull(component.message.value, "input: $input")
+            assertEquals(callsAtOpen, ticker.calls, "input: $input")
+            val panel = assertNotNull(component.bankPanel.value)
+            assertEquals(input, panel.amount, "input: $input")
+            assertEquals(BankOperationKind.DEPOSIT, panel.operation, "the step stays open")
+        }
     }
 
     @Test
@@ -895,6 +965,7 @@ class PartyComponentTest {
         val amount = BigDecimal("100.00")
 
         component.openBankPanel()
+        component.selectBankOperation(BankOperationKind.DEPOSIT)
         component.updateBankAmount(amount.toPlainString())
         component.confirmBankOperation()
 
@@ -908,8 +979,9 @@ class PartyComponentTest {
             BankOperationMessages.accepted(BankOperation.OpenDeposit(amount)),
             component.message.value,
         )
-        assertEquals("", component.bankPanel.value?.amount)
-        assertNotNull(component.bankPanel.value)
+        val panel = assertNotNull(component.bankPanel.value)
+        assertNull(panel.operation, "the step closes after confirmation")
+        assertEquals("", panel.amount)
         assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
 
         component.confirmCurrentMessage()
@@ -947,8 +1019,9 @@ class PartyComponentTest {
             BankOperationMessages.accepted(BankOperation.TakeLoan(amount)),
             component.message.value,
         )
-        assertEquals("", component.bankPanel.value?.amount)
-        assertNotNull(component.bankPanel.value)
+        val panel = assertNotNull(component.bankPanel.value)
+        assertNull(panel.operation, "the step closes after confirmation")
+        assertEquals("", panel.amount)
     }
 
     @Test
@@ -958,6 +1031,7 @@ class PartyComponentTest {
         val before = component.state.value
 
         component.openBankPanel()
+        component.selectBankOperation(BankOperationKind.DEPOSIT)
         component.updateBankAmount(before.player.balance.add(BigDecimal("0.01")).toPlainString())
         component.confirmBankOperation()
 
@@ -968,8 +1042,9 @@ class PartyComponentTest {
         )
         assertEquals(BankMessages.SORRY, component.message.value?.title)
         assertEquals(BankMessages.TOO_MUCH, component.message.value?.line)
-        assertEquals("", component.bankPanel.value?.amount)
-        assertNotNull(component.bankPanel.value)
+        val panel = assertNotNull(component.bankPanel.value)
+        assertNull(panel.operation, "the step closes after a rejection")
+        assertEquals("", panel.amount)
     }
 
     @Test
@@ -993,8 +1068,9 @@ class PartyComponentTest {
         )
         assertEquals(BankMessages.SORRY, component.message.value?.title)
         assertEquals(BankMessages.TOO_MUCH, component.message.value?.line)
-        assertEquals("", component.bankPanel.value?.amount)
-        assertNotNull(component.bankPanel.value)
+        val panel = assertNotNull(component.bankPanel.value)
+        assertNull(panel.operation, "the step closes after a rejection")
+        assertEquals("", panel.amount)
     }
 
     @Test
@@ -1005,6 +1081,7 @@ class PartyComponentTest {
         val amount = before.player.balance
 
         component.openBankPanel()
+        component.selectBankOperation(BankOperationKind.DEPOSIT)
         component.updateBankAmount(amount.toPlainString())
         component.confirmBankOperation()
 
@@ -1149,7 +1226,7 @@ class PartyComponentTest {
      * Estate panel: default state, snapshot neutrality and intents before opening.
      */
     @Test
-    fun `estate panel starts closed and opens with no asset buy direction and an empty amount`() {
+    fun `estate panel starts closed and opens with no asset and an empty amount`() {
         PartyTestHarness().use { harness ->
             val component = harness.component
 
@@ -1159,9 +1236,9 @@ class PartyComponentTest {
 
             val panel = assertNotNull(component.estatePanel.value)
             assertNull(panel.asset)
-            assertEquals(EstateTradeDirection.BUY, panel.direction)
             assertEquals("", panel.amount)
             assertFalse(panel.canConfirm)
+            assertNull(panel.toIntent())
 
             component.closeEstatePanel()
 
@@ -1190,9 +1267,10 @@ class PartyComponentTest {
             val snapshot = component.state.value
 
             component.selectEstateAsset(EstateAsset.CAR)
-            component.selectEstateDirection(EstateTradeDirection.SELL)
             component.updateEstateAmount("100")
             component.confirmEstateOperation()
+            component.cancelEstateStep()
+            component.cancelBankStep()
             component.closeEstatePanel()
 
             assertNull(component.estatePanel.value)
@@ -1330,20 +1408,57 @@ class PartyComponentTest {
      * Estate panel: intents, confirmation availability and quantity parsing on the component.
      */
     @Test
-    fun `estate panel intents update the asset direction and amount`() {
+    fun `estate asset selection opens and replaces the step and clears the amount`() {
         PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
 
             component.selectEstateAsset(EstateAsset.OIL)
-            component.selectEstateDirection(EstateTradeDirection.SELL)
             component.updateEstateAmount("100")
 
+            val oil = assertNotNull(component.estatePanel.value)
+            assertEquals(EstateAsset.OIL, oil.asset)
+            assertEquals("100", oil.amount)
+            assertTrue(oil.canConfirm)
+            assertEquals(EstateTradeIntent.SellStockAsset(StockAsset.OIL, 100.0), oil.toIntent())
+
+            component.selectEstateAsset(EstateAsset.LAND)
+
+            val land = assertNotNull(component.estatePanel.value)
+            assertEquals(EstateAsset.LAND, land.asset)
+            assertEquals("", land.amount)
+            assertFalse(land.canConfirm)
+            assertNull(land.toIntent())
+        }
+    }
+
+    @Test
+    fun `cancel estate step closes the step clears the amount and keeps the panel open`() {
+        PartyTestHarness().use { harness ->
+            val ticker = harness.ticker
+            val component = harness.component
+            component.openEstatePanel()
+            component.cancelEstateStep()
+
+            assertEquals(
+                EstatePanelState(),
+                component.estatePanel.value,
+                "cancelling an unopened step is a no-op",
+            )
+
+            component.selectEstateAsset(EstateAsset.LAND)
+            component.updateEstateAmount("25")
+            val snapshot = component.state.value
+            val callsAtOpen = ticker.calls.toList()
+
+            component.cancelEstateStep()
+
             val panel = assertNotNull(component.estatePanel.value)
-            assertEquals(EstateAsset.OIL, panel.asset)
-            assertEquals(EstateTradeDirection.SELL, panel.direction)
-            assertEquals("100", panel.amount)
-            assertTrue(panel.canConfirm)
+            assertNull(panel.asset)
+            assertEquals("", panel.amount)
+            assertSame(snapshot, component.state.value)
+            assertNull(component.message.value)
+            assertEquals(callsAtOpen, ticker.calls)
         }
     }
 
@@ -1362,7 +1477,8 @@ class PartyComponentTest {
 
             val panel = assertNotNull(component.estatePanel.value)
             assertTrue(panel.canConfirm)
-            assertEquals(EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR), panel.toIntent())
+            assertEquals("", panel.amount)
+            assertEquals(EstateTradeIntent.SellLevelAsset(LevelAsset.CAR), panel.toIntent())
         }
     }
 
@@ -1370,7 +1486,7 @@ class PartyComponentTest {
      * Estate panel: four successful operations with exact snapshot fields and messages.
      */
     @Test
-    fun `buying a car level spends the new level price and enqueues the accepted message`() {
+    fun `selling a car level credits the current value and closes the step`() {
         PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
@@ -1379,12 +1495,17 @@ class PartyComponentTest {
             component.confirmEstateOperation()
 
             val after = component.state.value
-            assertEquals(BigDecimal("46700.00"), after.player.balance)
-            assertEquals(3, after.estate.carLevel)
-            assertEquals(BigDecimal("3300.00"), after.estate.carValue)
-            assertEquals("Куплено: Машина, уровень 3", component.message.value?.line)
+            assertEquals(BigDecimal("52500.00"), after.player.balance)
+            assertEquals(1, after.estate.carLevel)
+            assertEquals(BigDecimal("0.00"), after.estate.carValue)
+            assertEquals("Продано: Машина, уровень 1", component.message.value?.line)
             assertNull(component.message.value?.title)
-            assertNotNull(component.estatePanel.value, "the panel stays open after the operation")
+            val panel = assertNotNull(
+                component.estatePanel.value,
+                "the panel stays open after the operation",
+            )
+            assertNull(panel.asset, "the step closes after confirmation")
+            assertEquals("", panel.amount)
             assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
         }
     }
@@ -1395,7 +1516,6 @@ class PartyComponentTest {
             val component = harness.component
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.HOUSE)
-            component.selectEstateDirection(EstateTradeDirection.SELL)
 
             component.confirmEstateOperation()
 
@@ -1405,13 +1525,15 @@ class PartyComponentTest {
             assertEquals(BigDecimal("6100.00"), after.estate.houseValue)
             assertEquals("Продано: Дом, уровень 2", component.message.value?.line)
             assertNull(component.message.value?.title)
-            assertNotNull(component.estatePanel.value)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after confirmation")
+            assertEquals("", panel.amount)
             assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
         }
     }
 
     @Test
-    fun `buying oil adds the stock and enqueues the accepted message`() {
+    fun `selling oil subtracts the stock and closes the step`() {
         PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
@@ -1421,12 +1543,13 @@ class PartyComponentTest {
             component.confirmEstateOperation()
 
             val after = component.state.value
-            assertEquals(300.0, after.estate.oil)
-            assertEquals(BigDecimal("47000.00"), after.player.balance)
-            assertEquals("Куплено: 100 баррелей", component.message.value?.line)
+            assertEquals(100.0, after.estate.oil)
+            assertEquals(BigDecimal("53000.00"), after.player.balance)
+            assertEquals("Продано: 100 баррелей", component.message.value?.line)
             assertNull(component.message.value?.title)
-            assertEquals("", component.estatePanel.value?.amount)
-            assertNotNull(component.estatePanel.value)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after confirmation")
+            assertEquals("", panel.amount)
             assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
         }
     }
@@ -1437,7 +1560,6 @@ class PartyComponentTest {
             val component = harness.component
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.LAND)
-            component.selectEstateDirection(EstateTradeDirection.SELL)
 
             component.updateEstateAmount("25")
             component.confirmEstateOperation()
@@ -1447,8 +1569,9 @@ class PartyComponentTest {
             assertEquals(BigDecimal("56250.00"), after.player.balance)
             assertEquals("Продано: 25 акров", component.message.value?.line)
             assertNull(component.message.value?.title)
-            assertEquals("", component.estatePanel.value?.amount)
-            assertNotNull(component.estatePanel.value)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after confirmation")
+            assertEquals("", panel.amount)
             assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
         }
     }
@@ -1457,20 +1580,23 @@ class PartyComponentTest {
      * Estate panel: engine rejections shown by canonical messages without snapshot changes.
      */
     @Test
-    fun `oil purchase above the balance is rejected without a snapshot change`() {
+    fun `selling one barrel of oil is accepted at the minimum quantity`() {
         PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.OIL)
-            component.updateEstateAmount("100000")
-            val before = component.state.value
+            component.updateEstateAmount("1")
 
             component.confirmEstateOperation()
 
-            assertSame(before, component.state.value)
-            assertEquals(EstateMessages.SORRY, component.message.value?.title)
-            assertEquals("", component.message.value?.line)
-            assertEquals("", component.estatePanel.value?.amount)
+            val after = component.state.value
+            assertEquals(199.0, after.estate.oil)
+            assertEquals(BigDecimal("50030.00"), after.player.balance)
+            assertEquals("Продано: 1 баррелей", component.message.value?.line)
+            assertNull(component.message.value?.title)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after confirmation")
+            assertEquals("", panel.amount)
         }
     }
 
@@ -1480,7 +1606,6 @@ class PartyComponentTest {
             val component = harness.component
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.LAND)
-            component.selectEstateDirection(EstateTradeDirection.SELL)
             // Запас земли фикстуры — 75.0: 76 — первый недопустимый объём
             component.updateEstateAmount("76")
             val before = component.state.value
@@ -1490,7 +1615,9 @@ class PartyComponentTest {
             assertSame(before, component.state.value)
             assertEquals(EstateMessages.SORRY, component.message.value?.title)
             assertEquals(EstateMessages.NO_LAND, component.message.value?.line)
-            assertEquals("", component.estatePanel.value?.amount)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after a rejection")
+            assertEquals("", panel.amount)
         }
     }
 
@@ -1500,7 +1627,6 @@ class PartyComponentTest {
             val component = harness.component
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.OIL)
-            component.selectEstateDirection(EstateTradeDirection.SELL)
             // Запас нефти фикстуры — 200.0: 201 — первый недопустимый объём
             component.updateEstateAmount("201")
             val before = component.state.value
@@ -1510,7 +1636,9 @@ class PartyComponentTest {
             assertSame(before, component.state.value)
             assertEquals(EstateMessages.SORRY, component.message.value?.title)
             assertEquals(EstateMessages.NO_OIL, component.message.value?.line)
-            assertEquals("", component.estatePanel.value?.amount)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after a rejection")
+            assertEquals("", panel.amount)
         }
     }
 
@@ -1518,17 +1646,27 @@ class PartyComponentTest {
      * Estate panel: inclusive boundaries of balance and stock.
      */
     @Test
-    fun `level purchase exactly for the whole balance is accepted`() {
-        PartyTestHarness(engineFactory = { scope -> createEstateEngine(scope, balance = "3300.00") }).use { harness ->
+    fun `selling the last level is rejected at the lower boundary`() {
+        PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.CAR)
-
             component.confirmEstateOperation()
 
-            assertEquals(BigDecimal("0.00"), component.state.value.player.balance)
-            assertEquals(3, component.state.value.estate.carLevel)
-            assertEquals("Куплено: Машина, уровень 3", component.message.value?.line)
+            val beforeSecond = component.state.value
+            assertEquals(1, beforeSecond.estate.carLevel)
+            component.confirmCurrentMessage()
+            assertNull(component.message.value)
+
+            component.selectEstateAsset(EstateAsset.CAR)
+            component.confirmEstateOperation()
+
+            assertSame(beforeSecond, component.state.value)
+            assertEquals(EstateMessages.SORRY, component.message.value?.title)
+            assertEquals("", component.message.value?.line)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after a rejection")
+            assertEquals("", panel.amount)
         }
     }
 
@@ -1538,7 +1676,6 @@ class PartyComponentTest {
             val component = harness.component
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.LAND)
-            component.selectEstateDirection(EstateTradeDirection.SELL)
             // Запас земли фикстуры — 75.0: ровно 75 принимается и оставляет 0.0
             component.updateEstateAmount("75")
 
@@ -1547,22 +1684,29 @@ class PartyComponentTest {
             assertEquals(0.0, component.state.value.estate.land)
             assertEquals(BigDecimal("68750.00"), component.state.value.player.balance)
             assertEquals("Продано: 75 акров", component.message.value?.line)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after confirmation")
+            assertEquals("", panel.amount)
         }
     }
 
     @Test
-    fun `stock purchase exactly for the whole balance is accepted`() {
-        PartyTestHarness(engineFactory = { scope -> createEstateEngine(scope, balance = "3000.00") }).use { harness ->
+    fun `selling the whole oil stock is accepted and leaves zero`() {
+        PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.OIL)
-            component.updateEstateAmount("100")
+            // Запас нефти фикстуры — 200.0: ровно 200 принимается и оставляет 0.0
+            component.updateEstateAmount("200")
 
             component.confirmEstateOperation()
 
-            assertEquals(BigDecimal("0.00"), component.state.value.player.balance)
-            assertEquals(300.0, component.state.value.estate.oil)
-            assertEquals("Куплено: 100 баррелей", component.message.value?.line)
+            assertEquals(0.0, component.state.value.estate.oil)
+            assertEquals(BigDecimal("56000.00"), component.state.value.player.balance)
+            assertEquals("Продано: 200 баррелей", component.message.value?.line)
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after confirmation")
+            assertEquals("", panel.amount)
         }
     }
 
@@ -1586,12 +1730,18 @@ class PartyComponentTest {
             assertEquals("100", component.estatePanel.value?.amount)
 
             component.selectEstateAsset(EstateAsset.OIL)
-            component.updateEstateAmount("abc")
-            component.confirmEstateOperation()
+            assertEquals("", component.estatePanel.value?.amount, "selection opens an empty step")
 
-            assertSame(snapshot, component.state.value)
-            assertNull(component.message.value)
-            assertEquals("abc", component.estatePanel.value?.amount)
+            listOf("", "0", "abc").forEach { input ->
+                component.updateEstateAmount(input)
+                component.confirmEstateOperation()
+
+                assertSame(snapshot, component.state.value, "input: $input")
+                assertNull(component.message.value, "input: $input")
+                val panel = assertNotNull(component.estatePanel.value)
+                assertEquals(EstateAsset.OIL, panel.asset, "the step stays open")
+                assertEquals(input, panel.amount, "input: $input")
+            }
         }
     }
 
@@ -1606,7 +1756,9 @@ class PartyComponentTest {
 
             val afterFirst = component.state.value
             val messageAfterFirst = component.message.value
-            assertEquals("", component.estatePanel.value?.amount)
+            val closed = assertNotNull(component.estatePanel.value)
+            assertNull(closed.asset, "the step closes after confirmation")
+            assertEquals("", closed.amount)
 
             component.confirmEstateOperation()
 
@@ -1629,7 +1781,7 @@ class PartyComponentTest {
             component.confirmEstateOperation()
 
             val operationMessage = assertNotNull(component.message.value)
-            assertEquals("Куплено: Машина, уровень 3", operationMessage.line)
+            assertEquals("Продано: Машина, уровень 1", operationMessage.line)
             assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
 
             harness.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))

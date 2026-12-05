@@ -12,7 +12,6 @@ import net.averkhoglyad.commersant.core.domain.content.YearGreeting
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
-import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
@@ -52,18 +51,21 @@ import net.averkhoglyad.commersant.core.domain.session.GameSession
  * ожидающем сообщении панель не открывается; одновременно открыта не более одной панели
  * (design `add-bank-mechanics-ui` §1–§3, `add-estate-trade-ui` §1).
  *
- * Подтверждение операции [confirmBankOperation] вызывает [GameEngine.bank] только при
- * активном подтверждении [BankPanelState.canConfirm], кладёт результат в ту же очередь
- * через [appendToQueue] и очищает поле суммы; панель остаётся открытой
- * (design `add-bank-mechanics-ui` §2, §4).
+ * Шаг банковской операции открывается выбором [selectBankOperation] и закрывается
+ * [cancelBankStep] либо после подтверждения [confirmBankOperation]: операция и сумма
+ * очищаются, панель остаётся открытой. Подтверждение вызывает [GameEngine.bank] только
+ * при построенном интенте [BankPanelState.toIntent] и кладёт результат в ту же очередь
+ * через [appendToQueue] (design `polish-estate-bank-panels` §2–§3).
  *
  * Панель имущества — третья модальная сцена того же интервала: [estatePanel] открывается
  * intent [openEstatePanel] и закрывается [closeEstatePanel]. Одновременно открыта не
  * более одной панели: открытие панели имущества запрещено при банковской панели и
- * наоборот, а сообщение имеет приоритет над обеими. Подтверждение [confirmEstateOperation]
- * вызывает [GameEngine.trade] только при активном [EstatePanelState.canConfirm], строит
- * сообщение результата из снапшота после сделки и кладёт его в общую очередь; количество
- * очищается, панель остаётся открытой (design `add-estate-trade-ui` §1, §3–§4).
+ * наоборот, а сообщение имеет приоритет над обеими. Шаг продажи открывается или
+ * заменяется [selectEstateAsset] и закрывается [cancelEstateStep]; подтверждение
+ * [confirmEstateOperation] вызывает [GameEngine.trade] только при построенном интенте
+ * [EstatePanelState.toIntent], строит сообщение результата из снапшота после сделки,
+ * кладёт его в общую очередь и закрывает шаг; панель остаётся открытой
+ * (design `polish-estate-bank-panels` §1, §3; `add-estate-trade-ui` §4).
  */
 class PartyComponent(
     private val engine: GameEngine,
@@ -189,10 +191,25 @@ class PartyComponent(
         }
     }
 
-    /** Выбор операции панели; без открытой панели — no-op. */
+    /**
+     * Выбор операции панели: открывает шаг или заменяет уже открытый, сумма очищается.
+     * Без открытой панели — no-op (design `polish-estate-bank-panels` §3).
+     */
     fun selectBankOperation(kind: BankOperationKind) {
         val panel = mutableBankPanel.value ?: return
-        mutableBankPanel.value = panel.copy(operation = kind)
+        mutableBankPanel.value = panel.copy(operation = kind, amount = "")
+    }
+
+    /**
+     * Intent отмены шага банковской операции: операция и сумма очищаются, панель
+     * остаётся открытой; движок не вызывается. Без открытого шага — no-op.
+     */
+    fun cancelBankStep() {
+        val panel = mutableBankPanel.value ?: return
+        if (panel.operation == null) {
+            return
+        }
+        mutableBankPanel.value = panel.copy(operation = null, amount = "")
     }
 
     /** Ввод текста суммы; без открытой панели — no-op. */
@@ -202,31 +219,25 @@ class PartyComponent(
     }
 
     /**
-     * Intent подтверждения банковской операции. При неактивном подтверждении
-     * ([BankPanelState.canConfirm] равен `false`) движок не вызывается, снапшот и очередь
-     * не меняются. Иначе движку передаётся интент вклада или заёма с нормализованной
-     * суммой, результат встаёт в единую очередь сообщений, поле суммы очищается, а панель
-     * остаётся открытой: успех виден по обновлённым значениям снапшота
-     * (design `add-bank-mechanics-ui` §2, §4).
+     * Intent подтверждения банковской операции. Пока интент не построен
+     * ([BankPanelState.toIntent] равен `null`: операция не выбрана или сумма не разобрана),
+     * движок не вызывается, снапшот и очередь не меняются. Иначе движку передаётся интент
+     * вклада или заёма с нормализованной суммой, результат встаёт в единую очередь
+     * сообщений, шаг закрывается (операция и сумма очищаются), а панель остаётся открытой:
+     * успех виден по обновлённым значениям снапшота
+     * (design `polish-estate-bank-panels` §2–§3).
      */
     fun confirmBankOperation() {
         val panel = mutableBankPanel.value ?: return
-        if (!panel.canConfirm) {
-            return
-        }
-        val amount = panel.parsedAmount ?: return
+        val operation = panel.toIntent() ?: return
 
-        val operation = when (panel.operation) {
-            BankOperationKind.DEPOSIT -> BankOperation.OpenDeposit(amount)
-            BankOperationKind.LOAN -> BankOperation.TakeLoan(amount)
-        }
         val result = engine.bank(operation)
         val message = when (result) {
             is BankOperationResult.Accepted -> BankOperationMessages.accepted(operation)
             is BankOperationResult.Rejected -> BankOperationMessages.rejected(result.reason)
         }
 
-        mutableBankPanel.value = panel.copy(amount = "")
+        mutableBankPanel.value = panel.copy(operation = null, amount = "")
         appendToQueue(listOf(message))
     }
 
@@ -263,16 +274,25 @@ class PartyComponent(
         }
     }
 
-    /** Выбор актива панели; без открытой панели — no-op. */
+    /**
+     * Выбор актива панели: открывает шаг продажи или заменяет уже открытый, количество
+     * очищается. Без открытой панели — no-op (design `polish-estate-bank-panels` §3).
+     */
     fun selectEstateAsset(asset: EstateAsset) {
         val panel = mutableEstatePanel.value ?: return
-        mutableEstatePanel.value = panel.copy(asset = asset)
+        mutableEstatePanel.value = panel.copy(asset = asset, amount = "")
     }
 
-    /** Выбор направления сделки; без открытой панели — no-op. */
-    fun selectEstateDirection(direction: EstateTradeDirection) {
+    /**
+     * Intent отмены шага продажи: актив и количество очищаются, панель остаётся
+     * открытой; движок не вызывается. Без открытого шага — no-op.
+     */
+    fun cancelEstateStep() {
         val panel = mutableEstatePanel.value ?: return
-        mutableEstatePanel.value = panel.copy(direction = direction)
+        if (panel.asset == null) {
+            return
+        }
+        mutableEstatePanel.value = panel.copy(asset = null, amount = "")
     }
 
     /** Ввод количества запасов; без открытой панели — no-op. */
@@ -282,12 +302,13 @@ class PartyComponent(
     }
 
     /**
-     * Intent подтверждения операции с имуществом. При неактивном подтверждении
-     * ([EstatePanelState.canConfirm] равен `false`, в том числе когда интент не строится)
-     * движок не вызывается, снапшот и очередь не меняются. Иначе движку передаётся
-     * интент сделки, сообщение результата строится из снапшота после сделки и встаёт в
-     * единую очередь, количество очищается, а панель остаётся открытой
-     * (design `add-estate-trade-ui` §3–§4).
+     * Intent подтверждения операции с имуществом. Пока интент не построен
+     * ([EstatePanelState.toIntent] равен `null`: шаг закрыт или количество запасного
+     * актива не разобрано), движок не вызывается, снапшот и очередь не меняются. Иначе
+     * движку передаётся интент продажи, сообщение результата строится из снапшота после
+     * сделки и встаёт в единую очередь, шаг закрывается (актив и количество очищаются),
+     * а панель остаётся открытой (design `polish-estate-bank-panels` §1, §3;
+     * `add-estate-trade-ui` §4).
      */
     fun confirmEstateOperation() {
         val panel = mutableEstatePanel.value ?: return
@@ -299,7 +320,7 @@ class PartyComponent(
             is EstateTradeResult.Rejected -> EstateOperationMessages.rejected(intent, result.reason)
         }
 
-        mutableEstatePanel.value = panel.copy(amount = "")
+        mutableEstatePanel.value = panel.copy(asset = null, amount = "")
         appendToQueue(listOf(message))
     }
 

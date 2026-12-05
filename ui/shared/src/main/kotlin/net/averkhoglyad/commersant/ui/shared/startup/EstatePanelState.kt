@@ -7,9 +7,10 @@ import net.averkhoglyad.commersant.core.domain.session.StockAsset
 /**
  * Актив панели имущества: уровневый ([CAR], [HOUSE]) или запасной ([OIL], [LAND]).
  *
- * Матрица «актив × направление» даёт все четыре операции движка без дублирования правил
- * (design `add-estate-trade-ui` §2). `when` по этому перечислению в [EstatePanelState]
- * исчерпывающий: новый актив ломает компиляцию, а не остаётся без интента.
+ * Непустой актив в [EstatePanelState.asset] означает открытый шаг продажи этого актива;
+ * `when` по этому перечислению в [EstatePanelState.toIntent] исчерпывающий: новый актив
+ * ломает компиляцию, а не остаётся без интента (design `add-estate-trade-ui` §2,
+ * `polish-estate-bank-panels` §1).
  */
 enum class EstateAsset {
 
@@ -27,27 +28,14 @@ enum class EstateAsset {
 }
 
 /**
- * Направление сделки панели имущества: покупка или продажа.
+ * Состояние панели имущества партии: открытый шаг продажи и текст количества.
  *
- * `when` по этому перечислению в [EstatePanelState.toIntent] исчерпывающий: новое
- * направление ломает компиляцию.
- */
-enum class EstateTradeDirection {
-
-    /** Покупка актива. */
-    BUY,
-
-    /** Продажа актива. */
-    SELL,
-}
-
-/**
- * Состояние панели имущества партии.
- *
- * Хранит только выбор актива, направление сделки и текст количества. Значения
- * имущества, баланса и цен — не копия, а снапшот `PartyComponent.state`: панель читает
- * их из снапшота, источник истины один. Бизнес-правила (баланс, границы уровней и
- * достаточность запаса) остаются у движка.
+ * [asset] — единственное кодирование шага: `null` — шаг продажи не открыт, значение —
+ * открытый шаг продажи выбранного актива. Направления сделки нет: GUI предлагает только
+ * продажу, покупка остаётся контрактом движка и из состояния недоступна
+ * (design `polish-estate-bank-panels` §1). Значения имущества, баланса и цен — не копия,
+ * а снапшот `PartyComponent.state`: панель читает их из снапшота, источник истины один.
+ * Бизнес-правила (баланс, границы уровней и достаточность запаса) остаются у движка.
  *
  * Поле [amount] — текст поля количества, а не величина: промежуточные состояния
  * («пусто», «abc», «1.5») обязаны быть представимы, разбор выполняется свойством
@@ -55,20 +43,18 @@ enum class EstateTradeDirection {
  * `toLongOrNull()`, положительность. `-5`, `+5`, `1.5`, `1,5` и переполнение не
  * разбираются; `0` положительным не является (design `add-estate-trade-ui` §3).
  *
- * Подтверждение [canConfirm] доступно только при выбранном активе; для запасных
- * операций ещё и при разобранном положительном количестве. Уровневая операция меняет
- * уровень на ±1, количества не несёт. [toIntent] возвращает `null` при недоступном
- * подтверждении: UI не проверяет баланс, границы уровней и достаточность запаса — эти
- * правила остаются движку (design §3; delta `game/estate-trade-ui` «Ввод количества
- * запасов»).
+ * Подтверждение [canConfirm] доступно для авто и дома без количества; для запасных
+ * активов ещё и при разобранном положительном количестве. Уровневая продажа меняет
+ * уровень на −1, количества не несёт. [toIntent] строит только `SellLevelAsset` или
+ * `SellStockAsset` и возвращает `null` при недоступном подтверждении: UI не проверяет
+ * баланс, границы уровней и достаточность запаса — эти правила остаются движку
+ * (design §3; delta `game/estate-trade-ui` «Ввод количества запасов»).
  *
- * @property asset выбранный актив; `null` — актив не выбран (по умолчанию)
- * @property direction выбранное направление; по умолчанию покупка
+ * @property asset выбранный актив; `null` — шаг продажи не открыт (по умолчанию)
  * @property amount текст поля количества как его ввёл игрок
  */
 data class EstatePanelState(
     val asset: EstateAsset? = null,
-    val direction: EstateTradeDirection = EstateTradeDirection.BUY,
     val amount: String = "",
 ) {
 
@@ -89,45 +75,26 @@ data class EstatePanelState(
             return text.toLongOrNull()?.takeIf { it > 0 }
         }
 
-    /** Подтверждение доступно при выбранном активе; для запасных — ещё и с количеством. */
+    /** Подтверждение доступно при построенном интенте продажи. */
     val canConfirm: Boolean
-        get() = when (asset) {
-            null -> false
-            EstateAsset.CAR, EstateAsset.HOUSE -> true
-            EstateAsset.OIL, EstateAsset.LAND -> parsedQuantity != null
-        }
+        get() = toIntent() != null
 
     /**
-     * Интент движка по текущему состоянию; `null` — подтверждение недоступно
-     * ([canConfirm] равен `false`). Разобранное количество передаётся движку как
+     * Интент продажи по текущему состоянию; `null` — шаг не открыт или для запасного
+     * актива количество не разобрано. Разобранное количество передаётся движку как
      * не-денежная величина `Double`; бизнес-арифметика остаётся в движке.
      */
-    fun toIntent(): EstateTradeIntent? {
-        if (!canConfirm) {
-            return null
-        }
-        val asset = asset ?: return null
-        return when (asset) {
-            EstateAsset.CAR -> levelIntent(LevelAsset.CAR)
-            EstateAsset.HOUSE -> levelIntent(LevelAsset.HOUSE)
+    fun toIntent(): EstateTradeIntent? =
+        when (asset) {
+            null -> null
+            EstateAsset.CAR -> EstateTradeIntent.SellLevelAsset(LevelAsset.CAR)
+            EstateAsset.HOUSE -> EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE)
             EstateAsset.OIL -> stockIntent(StockAsset.OIL)
             EstateAsset.LAND -> stockIntent(StockAsset.LAND)
         }
-    }
 
-    private fun levelIntent(asset: LevelAsset): EstateTradeIntent =
-        when (direction) {
-            EstateTradeDirection.BUY -> EstateTradeIntent.BuyLevelAsset(asset)
-            EstateTradeDirection.SELL -> EstateTradeIntent.SellLevelAsset(asset)
-        }
-
-    private fun stockIntent(asset: StockAsset): EstateTradeIntent {
-        val quantity = checkNotNull(parsedQuantity) {
-            "stock intent requires a parsed positive quantity"
-        }.toDouble()
-        return when (direction) {
-            EstateTradeDirection.BUY -> EstateTradeIntent.BuyStockAsset(asset, quantity)
-            EstateTradeDirection.SELL -> EstateTradeIntent.SellStockAsset(asset, quantity)
-        }
+    private fun stockIntent(asset: StockAsset): EstateTradeIntent? {
+        val quantity = parsedQuantity ?: return null
+        return EstateTradeIntent.SellStockAsset(asset, quantity.toDouble())
     }
 }

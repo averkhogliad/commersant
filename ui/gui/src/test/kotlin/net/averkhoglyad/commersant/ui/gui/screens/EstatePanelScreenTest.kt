@@ -7,7 +7,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -28,7 +30,6 @@ import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.ui.shared.startup.BankPanelState
 import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
 import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
-import net.averkhoglyad.commersant.ui.shared.startup.EstateTradeDirection
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -41,13 +42,16 @@ import kotlin.test.assertEquals
  * Проверяются вход (кнопка «Имущество», F4) и выход (Esc, «Закрыть»), канонические
  * тексты контента ядра ([EstateMessages]) и хром адаптера, значения снапшота целыми
  * числами (баланс `50000`, авто `2 / 2500`, дом `3 / 8000`, нефть `200`, земля `75`,
- * цены `250`/`30` — фикстура [TestSessions.startOfDay]), выбор актива и направления,
- * вопрос количества только для запасных активов, активность подтверждения и отсутствие
- * интента при неактивном подтверждении, клавиатурная карта F1/F4/Esc/Enter с приоритетом
- * сообщения и взаимными запретами панелей, Space-пауза вне панели, а также неизменность
- * подписей панели показателей при закрытой панели. Проверки содержимого — по тегам:
- * те же значения есть на доске (design `add-estate-trade-ui` §5, §6, §8). Локаль
- * фиксирована, как в остальных compose-тестах панели.
+ * цены `250`/`30` — фикстура [TestSessions.startOfDay]), список имущества с действием
+ * «Продать» в каждой строке, область шага продажи: подтверждение авто и дома без поля,
+ * канонический вопрос и поле только для нефти и земли, «Подтвердить»/«Отмена» только
+ * внутри шага, «Закрыть» всегда; отсутствие покупки, отмена шага, неразобранное
+ * количество, границы, клавиатурная карта F1/F4/Esc/Enter с приоритетом сообщения и
+ * взаимными запретами панелей, Space-пауза вне панели, а также неизменность подписей
+ * панели показателей при закрытой панели. Проверки содержимого — по тегам: те же
+ * значения есть на доске (design `add-estate-trade-ui` §5, §6, §8; design
+ * `polish-estate-bank-panels` §4, §7). Локаль фиксирована, как в остальных
+ * compose-тестах панели.
  */
 class EstatePanelScreenTest {
 
@@ -220,10 +224,47 @@ class EstatePanelScreenTest {
             onNodeWithTag(ESTATE_OIL_PRICE_VALUE_TAG).assertTextEquals("30")
         }
 
-    // AC4: выбор актива и направления, вопросы количества.
+    // AC1: начальное состояние — список с действиями продажи и без шага.
 
     @Test
-    fun `asset selection calls the selection intent`() = runDesktopComposeUiTest {
+    fun `initial panel shows a sell action in every asset row and no purchase action`() =
+        runDesktopComposeUiTest {
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = EstatePanelState(),
+                )
+            }
+
+            val sellTags = listOf(
+                ESTATE_CAR_SELL_TAG,
+                ESTATE_HOUSE_SELL_TAG,
+                ESTATE_OIL_SELL_TAG,
+                ESTATE_LAND_SELL_TAG,
+            )
+            sellTags.forEach { tag ->
+                onNodeWithTag(tag).assertExists()
+                onNodeWithTag(tag).assertTextEquals(ESTATE_SELL_LABEL)
+            }
+            onAllNodesWithText(ESTATE_SELL_LABEL).assertCountEquals(4)
+            onAllNodesWithText("Купить").assertCountEquals(0)
+
+            // Шаг закрыт: области шага, вопроса, поля, подтверждения и отмены нет
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_HINT_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CANCEL_BUTTON_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_CLOSE_BUTTON_TAG).assertExists()
+        }
+
+    // AC2: каждая строка вызывает выбор своего актива ровно один раз.
+
+    @Test
+    fun `each asset row opens its own sale step exactly once`() = runDesktopComposeUiTest {
         val selections = mutableStateOf(emptyList<EstateAsset>())
         setContent {
             PartyScreen(
@@ -235,10 +276,10 @@ class EstatePanelScreenTest {
             )
         }
 
-        onNodeWithTag(ESTATE_CAR_OPTION_TAG).performClick()
-        onNodeWithTag(ESTATE_HOUSE_OPTION_TAG).performClick()
-        onNodeWithTag(ESTATE_OIL_OPTION_TAG).performClick()
-        onNodeWithTag(ESTATE_LAND_OPTION_TAG).performClick()
+        onNodeWithTag(ESTATE_CAR_SELL_TAG).performClick()
+        onNodeWithTag(ESTATE_HOUSE_SELL_TAG).performClick()
+        onNodeWithTag(ESTATE_OIL_SELL_TAG).performClick()
+        onNodeWithTag(ESTATE_LAND_SELL_TAG).performClick()
 
         assertEquals(
             listOf(EstateAsset.CAR, EstateAsset.HOUSE, EstateAsset.OIL, EstateAsset.LAND),
@@ -247,78 +288,7 @@ class EstatePanelScreenTest {
     }
 
     @Test
-    fun `direction selection calls the direction intent`() = runDesktopComposeUiTest {
-        val selections = mutableStateOf(emptyList<EstateTradeDirection>())
-        setContent {
-            PartyScreen(
-                session = TestSessions.startOfDay,
-                paused = false,
-                onTogglePause = {},
-                estatePanel = EstatePanelState(),
-                onSelectEstateDirection = { selections.value = selections.value + it },
-            )
-        }
-
-        onNodeWithTag(ESTATE_SELL_OPTION_TAG).performClick()
-        onNodeWithTag(ESTATE_BUY_OPTION_TAG).performClick()
-
-        assertEquals(
-            listOf(EstateTradeDirection.SELL, EstateTradeDirection.BUY),
-            selections.value,
-        )
-    }
-
-    @Test
-    fun `stock assets ask the canonical quantity question and show the field`() =
-        runDesktopComposeUiTest {
-            val panel = mutableStateOf(EstatePanelState())
-            setContent {
-                PartyScreen(
-                    session = TestSessions.startOfDay,
-                    paused = false,
-                    onTogglePause = {},
-                    estatePanel = panel.value,
-                    onSelectEstateAsset = { panel.value = panel.value.copy(asset = it) },
-                )
-            }
-
-            onNodeWithTag(ESTATE_OIL_OPTION_TAG).performClick()
-            onNodeWithTag(ESTATE_QUESTION_TAG).assertTextEquals(EstateMessages.ASK_BARRELS)
-            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertExists()
-
-            onNodeWithTag(ESTATE_LAND_OPTION_TAG).performClick()
-            onNodeWithTag(ESTATE_QUESTION_TAG).assertTextEquals(EstateMessages.ASK_ACRES)
-            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertExists()
-        }
-
-    @Test
-    fun `level assets have no quantity question and no quantity field`() =
-        runDesktopComposeUiTest {
-            val panel = mutableStateOf(EstatePanelState(asset = EstateAsset.CAR))
-            setContent {
-                PartyScreen(
-                    session = TestSessions.startOfDay,
-                    paused = false,
-                    onTogglePause = {},
-                    estatePanel = panel.value,
-                )
-            }
-
-            onAllNodesWithTag(ESTATE_QUESTION_TAG).assertCountEquals(0)
-            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
-            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsEnabled()
-
-            runOnIdle { panel.value = EstatePanelState(asset = EstateAsset.HOUSE) }
-
-            onAllNodesWithTag(ESTATE_QUESTION_TAG).assertCountEquals(0)
-            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
-            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsEnabled()
-        }
-
-    // AC5: пустое и неразобранное количество, неактивное подтверждение.
-
-    @Test
-    fun `missing asset disables confirmation and never calls the operation intent`() =
+    fun `initial panel has no step controls and enter does not trade`() =
         runDesktopComposeUiTest {
             val confirms = mutableStateOf(0)
             setContent {
@@ -331,13 +301,195 @@ class EstatePanelScreenTest {
                 )
             }
 
-            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
-            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).performTouchInput { click() }
             onRoot().performKeyInput { pressKey(Key.Enter) }
 
             assertEquals(0, confirms.value)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CANCEL_BUTTON_TAG).assertCountEquals(0)
+            onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_PANEL_OVERLAY_TAG).assertCountEquals(1)
+        }
+
+    // AC3: уровневый шаг — подтверждение без количества.
+
+    @Test
+    fun `selling a level asset opens a confirmation without quantity`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(EstatePanelState())
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = panel.value,
+                    onSelectEstateAsset = { panel.value = panel.value.copy(asset = it) },
+                )
+            }
+
+            onNodeWithTag(ESTATE_CAR_SELL_TAG).performClick()
+
+            onNodeWithTag(ESTATE_STEP_TAG).assertExists()
+            onNodeWithTag(ESTATE_CONFIRM_PROMPT_TAG).assertTextEquals(
+                "$ESTATE_SELL_LABEL: ${StatusPanel.CAR}?",
+            )
+            onAllNodesWithTag(ESTATE_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsEnabled()
+            onNodeWithTag(ESTATE_CANCEL_BUTTON_TAG).assertExists()
+
+            runOnIdle { panel.value = EstatePanelState(asset = EstateAsset.HOUSE) }
+
+            onNodeWithTag(ESTATE_CONFIRM_PROMPT_TAG).assertTextEquals(
+                "$ESTATE_SELL_LABEL: ${StatusPanel.HOUSE}?",
+            )
+            onAllNodesWithTag(ESTATE_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsEnabled()
+        }
+
+    @Test
+    fun `cancel of a level step hides the step and keeps the panel open`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(EstatePanelState(asset = EstateAsset.CAR))
+            val cancels = mutableStateOf(0)
+            val closes = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = panel.value,
+                    onCancelEstateStep = {
+                        cancels.value += 1
+                        panel.value = EstatePanelState()
+                    },
+                    onCloseEstatePanel = { closes.value += 1 },
+                )
+            }
+
+            onNodeWithTag(ESTATE_CONFIRM_PROMPT_TAG).assertExists()
+            onNodeWithTag(ESTATE_CANCEL_BUTTON_TAG).performClick()
+
+            assertEquals(1, cancels.value)
+            assertEquals(0, closes.value)
+            assertEquals(EstatePanelState(), panel.value)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CONFIRM_PROMPT_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+
+            // «Закрыть» доступна в любом состоянии и закрывает панель
+            onNodeWithTag(ESTATE_CLOSE_BUTTON_TAG).performClick()
+
+            assertEquals(1, closes.value)
+            assertEquals(1, cancels.value)
+        }
+
+    // AC4: запасной шаг — канонический вопрос и поле после «Продать».
+
+    @Test
+    fun `selling oil and land asks the canonical quantity questions`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(EstatePanelState())
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = panel.value,
+                    onSelectEstateAsset = { panel.value = panel.value.copy(asset = it) },
+                )
+            }
+
+            // До нажатия «Продать» вопроса и поля нет
+            onAllNodesWithTag(ESTATE_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
+
+            onNodeWithTag(ESTATE_OIL_SELL_TAG).performClick()
+
+            onNodeWithTag(ESTATE_STEP_TAG).assertExists()
+            onNodeWithTag(ESTATE_QUESTION_TAG).assertTextEquals(EstateMessages.ASK_BARRELS)
+            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertExists()
+            onNodeWithTag(ESTATE_AMOUNT_HINT_TAG).assertExists()
+            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
+            onNodeWithTag(ESTATE_CANCEL_BUTTON_TAG).assertExists()
+
+            runOnIdle { panel.value = EstatePanelState(asset = EstateAsset.LAND) }
+
+            onNodeWithTag(ESTATE_QUESTION_TAG).assertTextEquals(EstateMessages.ASK_ACRES)
+            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertExists()
+            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
+        }
+
+    // AC5: отмена и подтверждение через состояние, переданное в панель.
+
+    @Test
+    fun `cancel of a stock step clears the amount and hides the field`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(EstatePanelState(asset = EstateAsset.OIL, amount = "100"))
+            val cancels = mutableStateOf(0)
+            val closes = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = panel.value,
+                    onCancelEstateStep = {
+                        cancels.value += 1
+                        panel.value = EstatePanelState()
+                    },
+                    onCloseEstatePanel = { closes.value += 1 },
+                )
+            }
+
+            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertTextEquals("100")
+            onNodeWithTag(ESTATE_CANCEL_BUTTON_TAG).performClick()
+
+            assertEquals(1, cancels.value)
+            assertEquals(0, closes.value)
+            assertEquals(EstatePanelState(), panel.value)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+        }
+
+    @Test
+    fun `confirm closes the step, calls the operation once and leaves the panel open`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(EstatePanelState(asset = EstateAsset.OIL, amount = "100"))
+            val confirms = mutableStateOf(0)
+            val cancels = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = panel.value,
+                    onConfirmEstateOperation = {
+                        confirms.value += 1
+                        panel.value = EstatePanelState()
+                    },
+                    onCancelEstateStep = { cancels.value += 1 },
+                )
+            }
+
+            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsEnabled()
+            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).performClick()
+
+            assertEquals(1, confirms.value)
+            assertEquals(0, cancels.value)
+            assertEquals(EstatePanelState(), panel.value)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+            // Панель не открывает сообщение сама: результат идёт через компонент
             onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
         }
+
+    // AC5: пустое и неразобранное количество, неактивное подтверждение.
 
     @Test
     fun `unparsed quantities disable confirmation and keep the hint`() =
@@ -593,7 +745,7 @@ class EstatePanelScreenTest {
     // AC9: границы количества и целый вид значений.
 
     @Test
-    fun `quantity boundary keeps confirmation enabled exactly for a positive integer`() =
+    fun `quantity one enables confirmation while zero negative and fractional do not`() =
         runDesktopComposeUiTest {
             val panel = mutableStateOf(EstatePanelState(asset = EstateAsset.LAND))
             val confirms = mutableStateOf(0)
@@ -612,44 +764,58 @@ class EstatePanelScreenTest {
                 onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsNotEnabled()
             }
 
+            runOnIdle { panel.value = panel.value.copy(amount = "1") }
+            onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsEnabled()
+
             // 100 больше стартового запаса земли (75): UI не проверяет запас, движок — да
             runOnIdle { panel.value = panel.value.copy(amount = "100") }
             onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertIsEnabled()
             onNodeWithTag(ESTATE_CONFIRM_BUTTON_TAG).performClick()
 
             assertEquals(1, confirms.value)
+            onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
         }
 
     @Test
-    fun `zero money values render as whole zeros`() = runDesktopComposeUiTest {
-        val start = TestSessions.startOfDay
-        val zeroSession = start.copy(
-            player = start.player.copy(balance = BigDecimal("0.00")),
-            estate = start.estate.copy(
-                carValue = BigDecimal("0.00"),
-                houseValue = BigDecimal("0.00"),
-            ),
-            world = start.world.copy(
-                landPrice = BigDecimal("0.00"),
-                globalOilPrice = BigDecimal("0.00"),
-            ),
-        )
-        setContent {
-            PartyScreen(
-                session = zeroSession,
-                paused = false,
-                onTogglePause = {},
-                estatePanel = EstatePanelState(),
+    fun `zero money and stocks render zeros and keep rows and actions`() =
+        runDesktopComposeUiTest {
+            val start = TestSessions.startOfDay
+            val zeroSession = start.copy(
+                player = start.player.copy(balance = BigDecimal("0.00")),
+                estate = start.estate.copy(
+                    carValue = BigDecimal("0.00"),
+                    houseValue = BigDecimal("0.00"),
+                    oil = 0.0,
+                    land = 0.0,
+                ),
+                world = start.world.copy(
+                    landPrice = BigDecimal("0.00"),
+                    globalOilPrice = BigDecimal("0.00"),
+                ),
             )
-        }
+            setContent {
+                PartyScreen(
+                    session = zeroSession,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = EstatePanelState(),
+                )
+            }
 
-        onNodeWithTag(ESTATE_BALANCE_VALUE_TAG).assertTextEquals("0")
-        onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("2 / 0")
-        onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("3 / 0")
-        onNodeWithTag(ESTATE_LAND_PRICE_VALUE_TAG).assertTextEquals("0")
-        onNodeWithTag(ESTATE_OIL_PRICE_VALUE_TAG).assertTextEquals("0")
-        onAllNodesWithText("0.00").assertCountEquals(0)
-    }
+            onNodeWithTag(ESTATE_BALANCE_VALUE_TAG).assertTextEquals("0")
+            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("2 / 0")
+            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("3 / 0")
+            onNodeWithTag(ESTATE_OIL_VALUE_TAG).assertTextEquals("0")
+            onNodeWithTag(ESTATE_LAND_VALUE_TAG).assertTextEquals("0")
+            onNodeWithTag(ESTATE_LAND_PRICE_VALUE_TAG).assertTextEquals("0")
+            onNodeWithTag(ESTATE_OIL_PRICE_VALUE_TAG).assertTextEquals("0")
+            onAllNodesWithText("0.00").assertCountEquals(0)
+
+            // Строки и действия не исчезают при нулевых запасах и деньгах
+            onAllNodesWithText(ESTATE_SELL_LABEL).assertCountEquals(4)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+        }
 
     @Test
     fun `prices and level values keep a whole-number view`() = runDesktopComposeUiTest {
@@ -698,9 +864,9 @@ class EstatePanelScreenTest {
                     onOpenEstatePanel = { intents.value += 1 },
                     onCloseEstatePanel = { intents.value += 1 },
                     onSelectEstateAsset = { intents.value += 1 },
-                    onSelectEstateDirection = { intents.value += 1 },
                     onUpdateEstateAmount = { intents.value += 1 },
                     onConfirmEstateOperation = { intents.value += 1 },
+                    onCancelEstateStep = { intents.value += 1 },
                 )
             }
 
@@ -732,6 +898,247 @@ class EstatePanelScreenTest {
             onNodeWithTag(ESTATE_LAND_PRICE_VALUE_TAG).assertTextEquals("399")
             onNodeWithTag(ESTATE_OIL_PRICE_VALUE_TAG).assertTextEquals("39")
             assertEquals(0, intents.value)
+        }
+
+    // Клавиатура и фокус панели: выбор актива буквами, шаг, Space и возврат фокуса.
+
+    @Test
+    fun `asset letters open the matching step while enter and space do nothing without a step`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(EstatePanelState())
+            val selections = mutableStateOf(emptyList<EstateAsset>())
+            val confirms = mutableStateOf(0)
+            val pauses = mutableStateOf(0)
+            val closes = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = { pauses.value += 1 },
+                    estatePanel = panel.value,
+                    onSelectEstateAsset = {
+                        selections.value = selections.value + it
+                        panel.value = panel.value.copy(asset = it, amount = "")
+                    },
+                    onConfirmEstateOperation = { confirms.value += 1 },
+                    onCloseEstatePanel = { closes.value += 1 },
+                )
+            }
+
+            listOf(
+                Key.A to EstateAsset.CAR,
+                Key.D to EstateAsset.HOUSE,
+                Key.Z to EstateAsset.LAND,
+                Key.N to EstateAsset.OIL,
+            ).forEach { (key, asset) ->
+                runOnIdle { panel.value = EstatePanelState() }
+                onRoot().performKeyInput { pressKey(key) }
+                assertEquals(asset, panel.value.asset, "клавиша $key открывает шаг $asset")
+                onNodeWithTag(ESTATE_STEP_TAG).assertExists()
+                onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+            }
+            assertEquals(
+                listOf(EstateAsset.CAR, EstateAsset.HOUSE, EstateAsset.LAND, EstateAsset.OIL),
+                selections.value,
+            )
+
+            runOnIdle { panel.value = EstatePanelState() }
+            onRoot().performKeyInput { pressKey(Key.Enter) }
+            onRoot().performKeyInput { pressKey(Key.Spacebar) }
+
+            assertEquals(0, confirms.value)
+            assertEquals(0, pauses.value)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+
+            assertEquals(1, closes.value)
+        }
+
+    @Test
+    fun `enter confirms an open step only when confirmation is available`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(EstatePanelState(asset = EstateAsset.CAR))
+            val confirms = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = panel.value,
+                    onConfirmEstateOperation = {
+                        confirms.value += 1
+                        panel.value = panel.value.copy(asset = null, amount = "")
+                    },
+                )
+            }
+
+            onRoot().performKeyInput { pressKey(Key.Enter) }
+
+            assertEquals(1, confirms.value)
+            assertEquals(null, panel.value.asset)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+
+            // Запасной актив без количества: подтверждение недоступно, Enter — no-op.
+            runOnIdle { panel.value = EstatePanelState(asset = EstateAsset.OIL) }
+            onRoot().performKeyInput { pressKey(Key.Enter) }
+
+            assertEquals(1, confirms.value)
+
+            runOnIdle { panel.value = EstatePanelState(asset = EstateAsset.OIL, amount = "100") }
+            onRoot().performKeyInput { pressKey(Key.Enter) }
+
+            assertEquals(2, confirms.value)
+        }
+
+    @Test
+    fun `esc cancels the step and letters keep the open asset`() = runDesktopComposeUiTest {
+        val panel = mutableStateOf(EstatePanelState(asset = EstateAsset.OIL, amount = "100"))
+        val selections = mutableStateOf(emptyList<EstateAsset>())
+        val cancels = mutableStateOf(0)
+        val closes = mutableStateOf(0)
+        setContent {
+            PartyScreen(
+                session = TestSessions.startOfDay,
+                paused = false,
+                onTogglePause = {},
+                estatePanel = panel.value,
+                onSelectEstateAsset = {
+                    selections.value = selections.value + it
+                    panel.value = panel.value.copy(asset = it, amount = "")
+                },
+                onUpdateEstateAmount = { panel.value = panel.value.copy(amount = it) },
+                onCancelEstateStep = {
+                    cancels.value += 1
+                    panel.value = EstatePanelState()
+                },
+                onCloseEstatePanel = { closes.value += 1 },
+            )
+        }
+
+        listOf(Key.A, Key.D, Key.Z, Key.N).forEach { key ->
+            onRoot().performKeyInput { pressKey(key) }
+        }
+
+        assertEquals(EstateAsset.OIL, panel.value.asset)
+        assertEquals(emptyList<EstateAsset>(), selections.value)
+
+        onRoot().performKeyInput { pressKey(Key.Escape) }
+
+        assertEquals(1, cancels.value)
+        assertEquals(0, closes.value)
+        assertEquals(EstatePanelState(), panel.value)
+        onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+        onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+
+        // Без шага Esc закрывает панель.
+        onRoot().performKeyInput { pressKey(Key.Escape) }
+
+        assertEquals(1, closes.value)
+
+        // Уровневый шаг: буквы тоже не переключают актив.
+        runOnIdle { panel.value = EstatePanelState(asset = EstateAsset.CAR) }
+        onRoot().performKeyInput { pressKey(Key.N) }
+
+        assertEquals(EstateAsset.CAR, panel.value.asset)
+        assertEquals(emptyList<EstateAsset>(), selections.value)
+    }
+
+    @Test
+    fun `space with an open stock step stays out of the pause intent`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(EstatePanelState(asset = EstateAsset.OIL, amount = "1"))
+            val pauses = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = { pauses.value += 1 },
+                    estatePanel = panel.value,
+                )
+            }
+
+            // Запасной шаг: фокус в поле количества, Space не ставит паузу и не меняет
+            // актив — клавиша адресована полю, а не корню экрана.
+            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertIsFocused()
+            onNodeWithTag(PARTY_SCREEN_ROOT_TAG).assertIsNotFocused()
+            onRoot().performKeyInput { pressKey(Key.Spacebar) }
+
+            assertEquals(0, pauses.value)
+            assertEquals(EstateAsset.OIL, panel.value.asset)
+            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertIsFocused()
+
+            // Уровневый шаг поля не имеет: Space поглощается панелью, фокус у корня.
+            runOnIdle { panel.value = EstatePanelState(asset = EstateAsset.CAR) }
+            onNodeWithTag(PARTY_SCREEN_ROOT_TAG).assertIsFocused()
+            onRoot().performKeyInput { pressKey(Key.Spacebar) }
+
+            assertEquals(0, pauses.value)
+            assertEquals(EstateAsset.CAR, panel.value.asset)
+        }
+
+    @Test
+    fun `a stock step takes focus and closing it returns focus to the screen`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf<EstatePanelState?>(EstatePanelState())
+            val confirms = mutableStateOf(0)
+            val cancels = mutableStateOf(0)
+            val closes = mutableStateOf(0)
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = panel.value,
+                    onSelectEstateAsset = { panel.value = EstatePanelState(asset = it) },
+                    onUpdateEstateAmount = { panel.value = panel.value?.copy(amount = it) },
+                    onConfirmEstateOperation = {
+                        confirms.value += 1
+                        panel.value = panel.value?.copy(asset = null, amount = "")
+                    },
+                    onCancelEstateStep = {
+                        cancels.value += 1
+                        panel.value = panel.value?.copy(asset = null, amount = "")
+                    },
+                    onCloseEstatePanel = {
+                        closes.value += 1
+                        panel.value = null
+                    },
+                )
+            }
+
+            onRoot().performKeyInput { pressKey(Key.N) }
+
+            assertEquals(EstateAsset.OIL, panel.value?.asset)
+            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertIsFocused()
+
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+
+            assertEquals(1, cancels.value)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onNodeWithTag(PARTY_SCREEN_ROOT_TAG).assertIsFocused()
+
+            // Повторное нажатие после отмены снова открывает шаг и забирает фокус в поле.
+            onRoot().performKeyInput { pressKey(Key.N) }
+
+            assertEquals(EstateAsset.OIL, panel.value?.asset)
+            onNodeWithTag(ESTATE_AMOUNT_FIELD_TAG).assertIsFocused()
+
+            runOnIdle { panel.value = panel.value?.copy(amount = "100") }
+            onRoot().performKeyInput { pressKey(Key.Enter) }
+
+            assertEquals(1, confirms.value)
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
+            onNodeWithTag(PARTY_SCREEN_ROOT_TAG).assertIsFocused()
+
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+
+            assertEquals(1, closes.value)
+            onAllNodesWithTag(ESTATE_PANEL_OVERLAY_TAG).assertCountEquals(0)
+            onNodeWithTag(PARTY_SCREEN_ROOT_TAG).assertIsFocused()
         }
 
     // AC13: закрытая панель не добавляет узлов подписям панели показателей.
