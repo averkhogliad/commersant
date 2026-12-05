@@ -5,8 +5,8 @@ import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * Тексты месячных сообщений и отчёта о выплатах из контента ядра (spec
@@ -50,11 +50,12 @@ class MonthMessagesTest {
         assertEquals(expected, TaxKind.entries.associateWith { MonthMessages.title(it) })
     }
 
-    // Строки CS 0000 §14.1: 0189 «С Вас за прошлый месяц - », 01A3 «Налоговая инспекция»
+    // Строки CS 0000 §14.1: 0189 «С Вас за прошлый месяц - » (заголовок без дефиса
+    // и завершающего пробела — осознанное отклонение), 01A3 «Налоговая инспекция»
 
     @Test
     fun `report strings keep canonical and new content values`() {
-        assertEquals("С Вас за прошлый месяц - ", MonthMessages.REPORT_TITLE)
+        assertEquals("С Вас за прошлый месяц", MonthMessages.REPORT_TITLE)
         assertEquals("Налоговая инспекция", MonthMessages.INCOME_TAX_TITLE)
         assertEquals("Выплата вклада", MonthMessages.DEPOSIT_PAYOUT_TITLE)
         assertEquals("Погашение кредита", MonthMessages.LOAN_REPAYMENT_TITLE)
@@ -62,8 +63,10 @@ class MonthMessagesTest {
     }
 
     @Test
-    fun `report title keeps canonical hyphen and trailing space`() {
-        assertTrue(MonthMessages.REPORT_TITLE.endsWith(" - "))
+    fun `report title is exact approved value without hyphen and trailing space`() {
+        assertEquals("С Вас за прошлый месяц", MonthMessages.REPORT_TITLE)
+        assertFalse(MonthMessages.REPORT_TITLE.endsWith(" "))
+        assertFalse('-' in MonthMessages.REPORT_TITLE)
     }
 
     @Test

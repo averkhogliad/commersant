@@ -74,7 +74,7 @@ class PartyComponentTest {
 
         val report = assertNotNull(component.message.value?.payoutReport)
         assertEquals(MonthMessages.REPORT_TITLE, report.title)
-        assertEquals(listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"), report.items)
+        assertEquals(listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")), report.items)
     }
 
     @Test
@@ -94,13 +94,13 @@ class PartyComponentTest {
         assertEquals(MonthMessages.REPORT_TITLE, report.title)
         assertEquals(
             listOf(
-                "${MonthMessages.LAND_TITLE} — -100",
-                "${MonthMessages.INCOME_TAX_TITLE} — -200",
-                "${MonthMessages.HOUSE_TITLE} — -300",
+                reportLine(MonthMessages.LAND_TITLE, "100"),
+                reportLine(MonthMessages.INCOME_TAX_TITLE, "200"),
+                reportLine(MonthMessages.HOUSE_TITLE, "300"),
             ),
             report.items,
         )
-        assertEquals("${MonthMessages.TOTAL_TITLE} — -600", report.total)
+        assertEquals(reportLine(MonthMessages.TOTAL_TITLE, "600"), report.total)
 
         component.confirmCurrentMessage()
 
@@ -115,8 +115,8 @@ class PartyComponentTest {
         events.emitEvent(monthClosed(TaxKind.HOUSE to "200.00"))
 
         val report = assertNotNull(component.message.value?.payoutReport)
-        assertEquals(listOf("${MonthMessages.HOUSE_TITLE} — -200"), report.items)
-        assertEquals("${MonthMessages.TOTAL_TITLE} — -200", report.total)
+        assertEquals(listOf(reportLine(MonthMessages.HOUSE_TITLE, "200")), report.items)
+        assertEquals(reportLine(MonthMessages.TOTAL_TITLE, "200"), report.total)
     }
 
     @Test
@@ -129,7 +129,7 @@ class PartyComponentTest {
         val message = assertNotNull(component.message.value)
         assertNull(message.title)
         assertEquals("", message.line)
-        assertEquals(listOf("${MonthMessages.INCOME_TAX_TITLE} — -200"), message.payoutReport?.items)
+        assertEquals(listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "200")), message.payoutReport?.items)
     }
 
     @Test
@@ -140,6 +140,65 @@ class PartyComponentTest {
         events.emitEvent(monthClosed(PayoutReport(), TaxKind.INCOME to "10.00"))
 
         assertNull(component.message.value, "the component shows only the payload report")
+    }
+
+    @Test
+    fun `report with only zero rounded lines shows nothing and does not pause`() {
+        val events = eventFlow()
+        val ticker = PartyTestTicker()
+        val component = createComponent(events, ticker)
+
+        events.emitEvent(
+            monthClosed(
+                PayoutReport(
+                    items = listOf(
+                        PayoutItem(
+                            kind = PayoutKind.INCOME_TAX,
+                            amount = BigDecimal("-0.49"),
+                            direction = PayoutDirection.WRITE_OFF,
+                        ),
+                    ),
+                    total = MoneyMath.of(0),
+                ),
+            ),
+        )
+
+        assertNull(component.message.value, "zero rounded lines must not open a report")
+        assertEquals(emptyList(), ticker.calls, "a fully zero report must not pause the ticker")
+        assertFalse(component.paused.value)
+
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the next month report works")
+        assertNotNull(component.message.value?.payoutReport)
+    }
+
+    @Test
+    fun `bank update payout and repayment fields never become report lines`() {
+        val events = eventFlow()
+        val component = createComponent(events)
+
+        events.emitEvent(
+            monthClosed(TaxKind.INCOME to "10.00").copy(
+                bankUpdate = BankUpdate(
+                    deposits = MoneyDelta(
+                        previous = BigDecimal("2400.00"),
+                        current = BigDecimal("400.00"),
+                    ),
+                    loans = MoneyDelta(
+                        previous = BigDecimal("5000.00"),
+                        current = BigDecimal("2000.00"),
+                    ),
+                    depositPayout = BigDecimal("2000.00"),
+                    loanRepayment = BigDecimal("3000.00"),
+                ),
+            ),
+        )
+
+        val report = assertNotNull(component.message.value?.payoutReport)
+        assertEquals(listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")), report.items)
+        assertFalse(report.items.any { row -> row.label == MonthMessages.DEPOSIT_PAYOUT_TITLE })
+        assertFalse(report.items.any { row -> row.label == MonthMessages.LOAN_REPAYMENT_TITLE })
     }
 
     @Test
@@ -211,9 +270,9 @@ class PartyComponentTest {
         val report = assertNotNull(component.message.value?.payoutReport)
         assertEquals(
             listOf(
-                "${MonthMessages.LAND_TITLE} — -100",
-                "${MonthMessages.INCOME_TAX_TITLE} — -200",
-                "${MonthMessages.HOUSE_TITLE} — -300",
+                reportLine(MonthMessages.LAND_TITLE, "100"),
+                reportLine(MonthMessages.INCOME_TAX_TITLE, "200"),
+                reportLine(MonthMessages.HOUSE_TITLE, "300"),
             ),
             report.items,
         )
@@ -261,14 +320,14 @@ class PartyComponentTest {
         events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
 
         assertEquals(
-            listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+            listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")),
             component.message.value?.payoutReport?.items,
         )
 
         component.confirmCurrentMessage()
 
         assertEquals(
-            listOf("${MonthMessages.HOUSE_TITLE} — -20"),
+            listOf(reportLine(MonthMessages.HOUSE_TITLE, "20")),
             component.message.value?.payoutReport?.items,
         )
 
@@ -307,7 +366,7 @@ class PartyComponentTest {
 
         events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
         assertEquals(
-            listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+            listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")),
             component.message.value?.payoutReport?.items,
         )
 
@@ -595,7 +654,7 @@ class PartyComponentTest {
         assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
         assertTrue(component.paused.value)
         assertEquals(
-            listOf("${MonthMessages.HOUSE_TITLE} — -20"),
+            listOf(reportLine(MonthMessages.HOUSE_TITLE, "20")),
             component.message.value?.payoutReport?.items,
         )
 
@@ -993,7 +1052,7 @@ class PartyComponentTest {
 
         events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
         val first = assertNotNull(component.message.value)
-        assertEquals(listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"), first.payoutReport?.items)
+        assertEquals(listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")), first.payoutReport?.items)
 
         events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
 
@@ -1003,7 +1062,7 @@ class PartyComponentTest {
         component.confirmCurrentMessage()
 
         assertEquals(
-            listOf("${MonthMessages.HOUSE_TITLE} — -20"),
+            listOf(reportLine(MonthMessages.HOUSE_TITLE, "20")),
             component.message.value?.payoutReport?.items,
         )
 
@@ -1183,7 +1242,7 @@ class PartyComponentTest {
 
             assertNull(component.estatePanel.value)
             assertEquals(
-                listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+                listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")),
                 component.message.value?.payoutReport?.items,
                 "the open report stays on top",
             )
@@ -1580,7 +1639,7 @@ class PartyComponentTest {
 
             component.confirmCurrentMessage()
             assertEquals(
-                listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+                listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")),
                 component.message.value?.payoutReport?.items,
             )
 
@@ -1650,7 +1709,7 @@ class PartyComponentTest {
             }
 
             assertEquals(
-                listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+                listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")),
                 active.component.message.value?.payoutReport?.items,
             )
         }
@@ -1803,6 +1862,10 @@ class PartyComponentTest {
         val total = items.fold(MoneyMath.of(0)) { sum, item -> sum + item.amount }
         return PayoutReport(items = items, total = MoneyMath.normalize(total))
     }
+
+    /** Строка отчёта в ожиданиях: подпись из контента ядра и положительная сумма. */
+    private fun reportLine(label: String, amount: String): PayoutReportLine =
+        PayoutReportLine(label = label, amount = amount)
 
     private companion object {
         /** Размер буфера фиктивного потока: тесты подают не больше десятка событий. */

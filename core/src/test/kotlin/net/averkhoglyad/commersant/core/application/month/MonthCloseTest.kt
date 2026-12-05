@@ -1249,7 +1249,7 @@ class MonthCloseTest {
         assertEquals(30, result.session.world.debtInterest)
     }
 
-    // Отчёт о выплатах (change add-month-payout-report): состав, знаки и итог
+    // Отчёт о расходах месяца (change polish-month-report): состав, фильтрация и итог
 
     @Test
     fun `payout report always carries three tax items in fixed order with negative amounts`() {
@@ -1259,7 +1259,7 @@ class MonthCloseTest {
                 closedMonth = 5,
                 incomeChargeCents = 10_000,
                 houseChargeCents = 20_000,
-                landChargeCents = 5_000,
+                landChargeCents = 30_000,
             ),
         )
 
@@ -1270,13 +1270,14 @@ class MonthCloseTest {
             report.items.map { item -> item.kind },
         )
         assertEquals(
-            listOf(BigDecimal("-100.00"), BigDecimal("-200.00"), BigDecimal("-50.00")),
+            listOf(BigDecimal("-100.00"), BigDecimal("-200.00"), BigDecimal("-300.00")),
             report.items.map { item -> item.amount },
         )
         assertEquals(
             listOf(PayoutDirection.WRITE_OFF, PayoutDirection.WRITE_OFF, PayoutDirection.WRITE_OFF),
             report.items.map { item -> item.direction },
         )
+        assertEquals(BigDecimal("-600.00"), report.total)
         assertEquals(emptyList(), report.items.filter { item -> item.amount.signum() == 0 })
     }
 
@@ -1322,5 +1323,99 @@ class MonthCloseTest {
         assertEquals(3, report.items.size)
         assertEquals(BigDecimal("-3000.00"), report.total)
         assertTrue(report.total.signum() < 0)
+    }
+
+    // Критерий приёмки T1 №3, delta-сценарий «Строка, округляющаяся до нуля, скрыта»:
+    // 100.00, 0.49, 50.00 → строки -100.00 и -50.00, итог -150.00.
+
+    @Test
+    fun `payout report drops a charge that rounds to zero grobels`() {
+        val result = close(
+            session(),
+            monthRandom(
+                closedMonth = 5,
+                incomeChargeCents = 10_000,
+                houseChargeCents = 49,
+                landChargeCents = 5_000,
+            ),
+        )
+
+        val report = result.event.payoutReport
+
+        assertEquals(
+            listOf(PayoutKind.INCOME_TAX, PayoutKind.LAND_BILL),
+            report.items.map { item -> item.kind },
+        )
+        assertEquals(
+            listOf(BigDecimal("-100.00"), BigDecimal("-50.00")),
+            report.items.map { item -> item.amount },
+        )
+        assertEquals(BigDecimal("-150.00"), report.total)
+        // Начисления месяца не фильтруются: скрывается только строка отчёта.
+        assertEquals(
+            listOf(BigDecimal("100.00"), BigDecimal("0.49"), BigDecimal("50.00")),
+            result.event.taxes.map { charge -> charge.amount },
+        )
+    }
+
+    // Критерии приёмки T1 №3 и №5: -0.49 скрыт, -0.50 показан; итог — сумма
+    // округлённых отображаемых строк: 0.50 + 0.50 → -2.00.
+
+    @Test
+    fun `payout report keeps half grobel rows and totals their rounded values`() {
+        val result = close(
+            session(),
+            monthRandom(
+                closedMonth = 5,
+                incomeChargeCents = 50,
+                houseChargeCents = 50,
+                landChargeCents = 49,
+            ),
+        )
+
+        val report = result.event.payoutReport
+
+        assertEquals(
+            listOf(PayoutKind.INCOME_TAX, PayoutKind.HOUSE_BILL),
+            report.items.map { item -> item.kind },
+        )
+        assertEquals(
+            listOf(BigDecimal("-0.50"), BigDecimal("-0.50")),
+            report.items.map { item -> item.amount },
+        )
+        assertEquals(BigDecimal("-2.00"), report.total)
+    }
+
+    // Критерий приёмки T1 №4: все суб-гроблевые начисления дают пустой отчёт с итогом
+    // 0.00; начисления и прочие поля payload сохраняются, лишних розыгрышей нет.
+
+    @Test
+    fun `payout report is empty when every charge is sub-grobel`() {
+        val random = monthRandom(
+            closedMonth = 5,
+            incomeChargeCents = 49,
+            houseChargeCents = 30,
+            landChargeCents = 49,
+        )
+
+        val result = close(session(), random)
+
+        val report = result.event.payoutReport
+
+        assertEquals(emptyList(), report.items)
+        assertEquals(BigDecimal("0.00"), report.total)
+        assertEquals(
+            listOf(TaxKind.INCOME, TaxKind.HOUSE, TaxKind.LAND),
+            result.event.taxes.map { charge -> charge.kind },
+        )
+        assertEquals(
+            listOf(BigDecimal("0.49"), BigDecimal("0.30"), BigDecimal("0.49")),
+            result.event.taxes.map { charge -> charge.amount },
+        )
+        assertEquals(BigDecimal("998.72"), result.session.player.balance)
+        assertNull(result.event.bankUpdate.depositPayout)
+        assertNull(result.event.bankUpdate.loanRepayment)
+        assertEquals(emptyList(), result.event.priceUpdates)
+        assertEquals(0, random.remaining)
     }
 }

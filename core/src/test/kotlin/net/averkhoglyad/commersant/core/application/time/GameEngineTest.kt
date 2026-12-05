@@ -423,7 +423,7 @@ class GameEngineTest {
     }
 
     @Test
-    fun `month close report includes both term events consistent with bank update`() = runTest {
+    fun `month close report stays on charges while bank update carries both term events`() = runTest {
         val base = moneySession(oilPrice = "160.00")
         val session = base.copy(
             bank = base.bank.copy(
@@ -445,30 +445,24 @@ class GameEngineTest {
         val taxesTotal = event.taxes.fold(BigDecimal.ZERO) { sum, charge -> sum.add(charge.amount) }
 
         // Начисления 100/200/50; слот вклада 1000.00 × 10 % → 1100.00 выплаты,
-        // слот кредита 500.00 × 20 % → 600.00 погашения; отчёт несёт пять пунктов.
+        // слот кредита 500.00 × 20 % → 600.00 погашения. В отчёт попадают только
+        // начисления; банковские суммы остаются полями BankUpdate.
         assertEquals(BigDecimal("1100.00"), update.depositPayout)
         assertEquals(BigDecimal("600.00"), update.loanRepayment)
         assertEquals(
-            listOf(
-                PayoutKind.INCOME_TAX,
-                PayoutKind.HOUSE_BILL,
-                PayoutKind.LAND_BILL,
-                PayoutKind.DEPOSIT_PAYOUT,
-                PayoutKind.LOAN_REPAYMENT,
-            ),
+            listOf(PayoutKind.INCOME_TAX, PayoutKind.HOUSE_BILL, PayoutKind.LAND_BILL),
             report.items.map { item -> item.kind },
         )
         assertEquals(
             event.taxes.map { charge -> charge.amount.negate() },
-            report.items.take(3).map { item -> item.amount },
+            report.items.map { item -> item.amount },
         )
-        assertEquals(update.depositPayout, report.items[3].amount)
-        assertEquals(PayoutDirection.RECEIPT, report.items[3].direction)
-        assertEquals(update.loanRepayment!!.negate(), report.items[4].amount)
-        assertEquals(PayoutDirection.WRITE_OFF, report.items[4].direction)
-        assertEquals(taxesTotal.negate().add(report.items[3].amount).add(report.items[4].amount), report.total)
-        // −350.00 начислений + 1100.00 выплаты − 600.00 погашения.
-        assertEquals(BigDecimal("150.00"), report.total)
+        assertEquals(
+            listOf(PayoutDirection.WRITE_OFF, PayoutDirection.WRITE_OFF, PayoutDirection.WRITE_OFF),
+            report.items.map { item -> item.direction },
+        )
+        assertEquals(taxesTotal.negate(), report.total)
+        assertEquals(BigDecimal("-350.00"), report.total)
     }
 
     @Test

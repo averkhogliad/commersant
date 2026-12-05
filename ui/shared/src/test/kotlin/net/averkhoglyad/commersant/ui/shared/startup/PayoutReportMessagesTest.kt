@@ -7,16 +7,19 @@ import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.PayoutReport
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.util.Locale
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
- * Фабрика сообщения-отчёта о выплатах: одно сообщение на непустой отчёт, подписи из
- * контента ядра, знак списания из знаковой суммы payload и плюс поступления по явному
- * направлению, суммы целыми гроблями, итог как есть; пустой отчёт не создаёт сообщения
- * (spec `game/month-messages`, design `add-month-payout-report` §«Одно сообщение-отчёт
- * в общей очереди UI»).
+ * Фабрика сообщения-отчёта о расходах: одно сообщение на непустой отчёт, подписи из
+ * контента ядра, суммы положительными целыми гроблями с разделителем тысяч, итог —
+ * пара «Итого» и абсолютная сумма; пустой или полностью нулевой отчёт не создаёт
+ * сообщения, а существующий формат без группировки не меняется (spec
+ * `game/month-messages`, design `polish-month-report` §«Сообщение-отчёт как
+ * структурированные строки», R7).
  */
 class PayoutReportMessagesTest {
 
@@ -31,7 +34,20 @@ class PayoutReportMessagesTest {
     }
 
     @Test
-    fun `tax report becomes one message with canonical title and labels`() {
+    fun `report with only zero rounded lines produces no message`() {
+        val report = PayoutReport(
+            items = listOf(
+                item(PayoutKind.INCOME_TAX, "-0.49", PayoutDirection.WRITE_OFF),
+                item(PayoutKind.HOUSE_BILL, "0.00", PayoutDirection.WRITE_OFF),
+            ),
+            total = BigDecimal("0.00"),
+        )
+
+        assertNull(PayoutReportMessages.from(report))
+    }
+
+    @Test
+    fun `tax report becomes structured lines with canonical labels and positive amounts`() {
         val message = assertNotNull(PayoutReportMessages.from(taxReport()))
 
         assertNull(message.title, "the report text lives in the form, not in the generic title")
@@ -42,58 +58,89 @@ class PayoutReportMessagesTest {
         assertEquals(MonthMessages.REPORT_TITLE, report.title)
         assertEquals(
             listOf(
-                "${MonthMessages.INCOME_TAX_TITLE} — -100",
-                "${MonthMessages.HOUSE_TITLE} — -200",
-                "${MonthMessages.LAND_TITLE} — -300",
+                line(MonthMessages.INCOME_TAX_TITLE, "100"),
+                line(MonthMessages.HOUSE_TITLE, "200"),
+                line(MonthMessages.LAND_TITLE, "300"),
             ),
             report.items,
         )
-        assertEquals("${MonthMessages.TOTAL_TITLE} — -600", report.total)
-    }
-
-    @Test
-    fun `both bank items use new labels direction signs and the payload total`() {
-        val message = assertNotNull(PayoutReportMessages.from(bankReport()))
-        val report = assertNotNull(message.payoutReport)
-
-        assertEquals(
-            listOf(
-                "${MonthMessages.INCOME_TAX_TITLE} — -100",
-                "${MonthMessages.DEPOSIT_PAYOUT_TITLE} — +200",
-                "${MonthMessages.LOAN_REPAYMENT_TITLE} — -300",
-            ),
-            report.items,
-        )
-        assertEquals(
-            "${MonthMessages.TOTAL_TITLE} — -200",
-            report.total,
-            "a negative total is rendered as is",
+        assertEquals(line(MonthMessages.TOTAL_TITLE, "600"), report.total)
+        assertFalse(
+            report.items.any { row -> row.amount.startsWith("+") || row.amount.startsWith("-") },
+            "report amounts carry no direction sign",
         )
     }
 
     @Test
-    fun `amounts are whole grobels rounded half up`() {
-        val message = assertNotNull(
-            PayoutReportMessages.from(
-                PayoutReport(
-                    items = listOf(
-                        item(PayoutKind.HOUSE_BILL, "-100.49", PayoutDirection.WRITE_OFF),
-                        item(PayoutKind.INCOME_TAX, "-100.50", PayoutDirection.WRITE_OFF),
-                    ),
-                    total = BigDecimal("-200.99"),
-                ),
+    fun `zero rounded lines are dropped while boundary half up stays visible`() {
+        val report = PayoutReport(
+            items = listOf(
+                item(PayoutKind.INCOME_TAX, "-100.49", PayoutDirection.WRITE_OFF),
+                item(PayoutKind.HOUSE_BILL, "-0.49", PayoutDirection.WRITE_OFF),
+                item(PayoutKind.LAND_BILL, "-100.50", PayoutDirection.WRITE_OFF),
             ),
+            total = BigDecimal("-201.00"),
         )
-        val report = assertNotNull(message.payoutReport)
+
+        val message = assertNotNull(PayoutReportMessages.from(report))
+        val structured = assertNotNull(message.payoutReport)
 
         assertEquals(
             listOf(
-                "${MonthMessages.HOUSE_TITLE} — -100",
-                "${MonthMessages.INCOME_TAX_TITLE} — -101",
+                line(MonthMessages.INCOME_TAX_TITLE, "100"),
+                line(MonthMessages.LAND_TITLE, "101"),
             ),
-            report.items,
+            structured.items,
         )
-        assertEquals("${MonthMessages.TOTAL_TITLE} — -201", report.total)
+        assertEquals(line(MonthMessages.TOTAL_TITLE, "201"), structured.total)
+    }
+
+    @Test
+    fun `amounts use a positive thousands separator`() {
+        val report = PayoutReport(
+            items = listOf(item(PayoutKind.INCOME_TAX, "-1234567.00", PayoutDirection.WRITE_OFF)),
+            total = BigDecimal("-1234567.00"),
+        )
+
+        val message = assertNotNull(PayoutReportMessages.from(report))
+        val structured = assertNotNull(message.payoutReport)
+
+        assertEquals(listOf(line(MonthMessages.INCOME_TAX_TITLE, "1 234 567")), structured.items)
+        assertEquals(line(MonthMessages.TOTAL_TITLE, "1 234 567"), structured.total)
+    }
+
+    @Test
+    fun `grouped format prints positive whole grobels with spaces every three digits`() {
+        assertEquals("1 000", PartyMoneyFormat.formatGrobelsGrouped(BigDecimal("1000")))
+        assertEquals("1 234 567", PartyMoneyFormat.formatGrobelsGrouped(BigDecimal("1234567.00")))
+        assertEquals("1 000 000", PartyMoneyFormat.formatGrobelsGrouped(BigDecimal("1000000")))
+        assertEquals("999", PartyMoneyFormat.formatGrobelsGrouped(BigDecimal("999.49")))
+        assertEquals("1 001", PartyMoneyFormat.formatGrobelsGrouped(BigDecimal("-1000.50")))
+        assertEquals("0", PartyMoneyFormat.formatGrobelsGrouped(BigDecimal("-0.49")))
+    }
+
+    @Test
+    fun `grouped format is independent of the default locale`() {
+        val default = Locale.getDefault()
+        try {
+            listOf("de-DE", "fr-FR", "ru-RU", "en-US").forEach { tag ->
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                assertEquals(
+                    "1 234 567",
+                    PartyMoneyFormat.formatGrobelsGrouped(BigDecimal("1234567")),
+                    "grouped format must not depend on the $tag locale",
+                )
+            }
+        } finally {
+            Locale.setDefault(default)
+        }
+    }
+
+    @Test
+    fun `existing grobels format keeps the ungrouped view`() {
+        assertEquals("400", PartyMoneyFormat.formatGrobels(BigDecimal("400.00")))
+        assertEquals("1234567", PartyMoneyFormat.formatGrobels(BigDecimal("1234567.00")))
+        assertEquals("-101", PartyMoneyFormat.formatGrobels(BigDecimal("-100.50")))
     }
 
     @Test
@@ -110,6 +157,9 @@ class PayoutReportMessagesTest {
         assertNull(greeting.payoutReport)
     }
 
+    private fun line(label: String, amount: String): PayoutReportLine =
+        PayoutReportLine(label = label, amount = amount)
+
     private fun taxReport(): PayoutReport =
         PayoutReport(
             items = listOf(
@@ -118,16 +168,6 @@ class PayoutReportMessagesTest {
                 item(PayoutKind.LAND_BILL, "-300.00", PayoutDirection.WRITE_OFF),
             ),
             total = BigDecimal("-600.00"),
-        )
-
-    private fun bankReport(): PayoutReport =
-        PayoutReport(
-            items = listOf(
-                item(PayoutKind.INCOME_TAX, "-100.00", PayoutDirection.WRITE_OFF),
-                item(PayoutKind.DEPOSIT_PAYOUT, "200.00", PayoutDirection.RECEIPT),
-                item(PayoutKind.LOAN_REPAYMENT, "-300.00", PayoutDirection.WRITE_OFF),
-            ),
-            total = BigDecimal("-200.00"),
         )
 
     private fun item(

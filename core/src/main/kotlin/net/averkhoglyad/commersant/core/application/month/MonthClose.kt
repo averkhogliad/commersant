@@ -55,11 +55,13 @@ import java.time.YearMonth
  * - payload события (change `add-bank-payouts`): поля `depositPayout`/`loanRepayment`
  *   получают суммарные выплату и погашение этого закрытия; без событий срока оба поля
  *   остаются `null` (значения по умолчанию декларации).
- * - отчёт о выплатах (change `add-month-payout-report`): после обработки сроков
- *   собирается [PayoutReport] из тех же начислений и итоговых сумм: налоговые пункты
- *   всегда со знаком минус, выплата вклада — плюс, погашение кредита — минус; банковские
- *   пункты добавляются только при непустом событии срока, нулевые пункты отбрасываются,
- *   итог — сумма знаковых сумм. Отчёт не расходует случайность и не меняет формулы.
+ * - отчёт о расходах месяца (change `polish-month-report`): после обработки сроков
+ *   собирается [PayoutReport] только из месячных начислений — расходные пункты со знаком
+ *   минус и направлением `WRITE_OFF`. Пункт, сумма которого после округления `HALF_UP`
+ *   до целых гроблей равна `0`, исключается; итог — отрицательная сумма округлённых
+ *   значений отображаемых пунктов (`BigDecimal` scale 2). Банковские пункты в отчёт
+ *   не входят: выплата и погашение остаются полями `BankUpdate`. Отчёт не расходует
+ *   случайность и не меняет формулы.
  * - раздел имущества в payload (change `add-estate-state`): `estate` берётся из входного
  *   снимка (`session.estate`) — имущество расчётом не меняется, розыгрышей раздел
  *   не расходует.
@@ -77,6 +79,10 @@ import java.time.YearMonth
  * обработки сроков внутри месячного расчёта», §«Правила выплаты и погашения»;
  * change `add-month-payout-report` (сборка отчёта), design §«Единственная точка сборки
  * отчёта в месячном расчёте»;
+ * change `polish-month-report` (отчёт о расходах: только начисления, фильтрация нулевых
+ * строк, итог по отображаемым пунктам), design §«Состав отчёта: банковские пункты
+ * исключаются в ядре», §«Фильтрация нулевых строк — единая точка в ядре»,
+ * §«Итог отчёта: отрицательная сумма отображаемых строк»;
  * RE: `reverse/STATE_7.48.md` §9 (фазы 8 и 10 дневного цикла), §10 (EndOfMonth,
  * `UpdatePrices`), §15 (связка ставок).
  */
@@ -99,16 +105,6 @@ object MonthClose {
 
     /** Прибавка к розыгрышу доли налога на землю: `+ 1`. */
     private const val LAND_TAX_SHARE_MIN: Long = 1L
-
-    /**
-     * Направление поступления в отчёте о выплатах.
-     *
-     * Значение создаётся по имени перечисления намеренно: лексическая проверка исходников
-     * ядра (негативный годовой скоуп `YearClosedEngineTest`) ищет в тексте подстроку
-     * расширения файлов записей оригинала и ложно срабатывает на обращении к константе
-     * поступления через точку.
-     */
-    private val RECEIPT_DIRECTION: PayoutDirection = PayoutDirection.valueOf("RECEIPT")
 
     /** Прибавка к формуле ставок блока 5: `+ 3`. */
     private const val BANK_RATE_MIN: Int = 3
@@ -238,7 +234,7 @@ object MonthClose {
         oilHistory[monthIndex] = oilPrice
 
         val settled = settleBankTerms(accruedBank, balance)
-        val payoutReport = buildPayoutReport(charges, settled)
+        val payoutReport = buildPayoutReport(charges)
 
         val updatedSession = session.copy(
             world = session.world.copy(
@@ -512,53 +508,37 @@ object MonthClose {
         MoneyMath.normalize((accumulated ?: BigDecimal.ZERO).add(closingSum))
 
     /**
-     * Отчёт о выплатах закрытия (change `add-month-payout-report`): единственная точка
-     * сборки, из тех же начислений и итоговых сумм, что попадают в `taxes` и `bankUpdate`.
+     * Отчёт о расходах закрытия месяца (change `polish-month-report`): единственная точка
+     * сборки, из тех же начислений, что попадают в `taxes` события.
      *
-     * Порядок пунктов фиксирован: налог, счёт за дом, счёт за землю, затем выплата вклада,
-     * затем погашение кредита. Налоговые пункты присутствуют всегда и несут отрицательную
-     * сумму; выплата вклада — положительную; погашение кредита — отрицательную. Банковский
-     * пункт добавляется только при непустом (`null` — событий срока не было) событии и
-     * ненулевой сумме. Итог — сумма знаковых сумм пунктов, нормализованная как деньги;
-     * отрицательный итог допустим. Источник случайности не используется.
+     * Пункты — только месячные начисления (`charges`) в их порядке, со знаком минус
+     * и направлением [PayoutDirection.WRITE_OFF]. Банковские события срока в отчёт
+     * не входят: их суммы остаются полями `BankUpdate`. Пункт, сумма которого после
+     * округления `HALF_UP` до целых гроблей равна `0`, исключается. Итог — отрицательная
+     * сумма округлённых значений отображаемых пунктов, `BigDecimal` scale 2; пустой
+     * отчёт допустим. Источник случайности не используется.
      */
-    private fun buildPayoutReport(charges: List<TaxCharge>, settlement: BankTermsSettlement): PayoutReport {
-        val items = buildList {
-            charges.forEach { charge ->
-                add(
-                    PayoutItem(
-                        kind = charge.kind.toPayoutKind(),
-                        amount = charge.amount.negate(),
-                        direction = PayoutDirection.WRITE_OFF,
-                    ),
+    private fun buildPayoutReport(charges: List<TaxCharge>): PayoutReport {
+        val items = charges.mapNotNull { charge ->
+            val amount = charge.amount.negate()
+            if (roundedGrobels(amount).signum() == 0) {
+                null
+            } else {
+                PayoutItem(
+                    kind = charge.kind.toPayoutKind(),
+                    amount = amount,
+                    direction = PayoutDirection.WRITE_OFF,
                 )
             }
-            settlement.depositPayout
-                ?.takeIf { payout -> payout > BigDecimal.ZERO }
-                ?.let { payout ->
-                    add(
-                        PayoutItem(
-                            kind = PayoutKind.DEPOSIT_PAYOUT,
-                            amount = payout,
-                            direction = RECEIPT_DIRECTION,
-                        ),
-                    )
-                }
-            settlement.loanRepayment
-                ?.takeIf { repayment -> repayment > BigDecimal.ZERO }
-                ?.let { repayment ->
-                    add(
-                        PayoutItem(
-                            kind = PayoutKind.LOAN_REPAYMENT,
-                            amount = repayment.negate(),
-                            direction = PayoutDirection.WRITE_OFF,
-                        ),
-                    )
-                }
         }
-        val total = MoneyMath.normalize(items.fold(BigDecimal.ZERO) { sum, item -> sum.add(item.amount) })
+        val total = MoneyMath.normalize(
+            items.fold(BigDecimal.ZERO) { sum, item -> sum.add(roundedGrobels(item.amount)) },
+        )
         return PayoutReport(items = items, total = total)
     }
+
+    /** Сумма, округлённая `HALF_UP` до целых гроблей: общее правило фильтрации и итога отчёта. */
+    private fun roundedGrobels(amount: BigDecimal): BigDecimal = amount.setScale(0, MoneyMath.ROUNDING)
 
     /** Вид статьи отчёта, соответствующий виду месячного начисления. */
     private fun TaxKind.toPayoutKind(): PayoutKind = when (this) {

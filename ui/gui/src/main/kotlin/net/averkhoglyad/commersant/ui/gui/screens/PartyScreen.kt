@@ -3,12 +3,15 @@ package net.averkhoglyad.commersant.ui.gui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,6 +50,7 @@ import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
 import net.averkhoglyad.commersant.ui.shared.startup.EstateTradeDirection
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
+import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportLine
 import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportMessage
 import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
 
@@ -72,10 +76,11 @@ internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
  * рендеринга по локали (`DateTimeFormatter`). Space — intent паузы, обработчик
  * клавиатуры единый на экран.
  *
- * Сообщение партии — модальный оверлей поверх доски: отчёт о выплатах месяца, годовое
+ * Сообщение партии — модальный оверлей поверх доски: отчёт о расходах месяца, годовое
  * поздравление или результат банковской операции. Отчёт — форма из готовых строк
- * [PartyMessage.payoutReport]: заголовок, строки статей и итог; верстка их только
- * размещает и не вычисляет суммы. Для начисления прежней формы — заголовок (если
+ * [PartyMessage.payoutReport]: заголовок, двухколоночные строки статей (подписи слева,
+ * суммы справа) и итог с тем же выравниванием; верстка их только размещает и не
+ * вычисляет суммы. Для начисления прежней формы — заголовок (если
  * канонический заголовок есть) и готовая строка из [PartyMessage]; верстка не собирает
  * игровые тексты и не форматирует сумму. Годовое поздравление — то же окно с баннером
  * из двух строк сообщения (`yearGreeting`), без денежных строк и числа года. Enter
@@ -249,8 +254,9 @@ fun PartyScreen(
 /**
  * Модальный оверлей сообщения поверх доски.
  *
- * Отчёт о выплатах: форма из готовых строк [PartyMessage.payoutReport] — заголовок,
- * строки статей и отдельная строка итога; одно подтверждение закрывает весь отчёт.
+ * Отчёт о расходах: форма из готовых строк [PartyMessage.payoutReport] — заголовок,
+ * двухколоночные строки статей и отдельная строка итога с тем же выравниванием; одно
+ * подтверждение закрывает весь отчёт.
  * Месячное начисление прежней формы: строки берутся из [PartyMessage] как есть — заголовок
  * показывается только при наличии канонического заголовка, строка начисления — только
  * при непустом значении (у отказа без канонического объяснения строка механически
@@ -306,35 +312,67 @@ private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
 }
 
 /**
- * Форма отчёта о выплатах: заголовок, строки «статья — сумма» и отдельная строка итога.
+ * Форма отчёта о расходах: заголовок, двухколоночные строки «статья — сумма» и отдельная
+ * строка итога с тем же выравниванием.
  *
  * Строки приходят готовыми из [PartyMessage.payoutReport]: подписи — контент ядра,
- * суммы — целые гробли со знаком направления. Вёрстка их только размещает: игровые
- * тексты не хранит, суммы и итог не вычисляет (ADR 0004 §3.4). Каждая строка — отдельный
- * текстовый узел; подтверждение одно на всю форму — его обрабатывает общий оверлей.
+ * суммы — положительные целые гробли с разделителем тысяч. Вёрстка их только размещает:
+ * подпись прижата влево, сумма — вправо, правые края сумм строк и итога совпадают;
+ * игровые тексты не хранятся, суммы и итог не вычисляются (ADR 0004 §3.4; spec
+ * `game/gui-layout`, ADDED «Форма отчёта о расходах в модальном окне»). Подтверждение
+ * одно на всю форму — его обрабатывает общий оверлей.
  */
 @Composable
 private fun PayoutReportForm(report: PayoutReportMessage) {
-    Column(modifier = Modifier.testTag(PAYOUT_REPORT_FORM_TAG)) {
+    // Общая ширина по самой широкой строке: колонки сумм всех строк и итога совпадают.
+    Column(
+        modifier = Modifier
+            .width(IntrinsicSize.Max)
+            .testTag(PAYOUT_REPORT_FORM_TAG),
+    ) {
         Text(
             text = report.title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
         )
         report.items.forEach { line ->
-            Text(
-                text = line,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            PayoutReportRow(line = line, modifier = Modifier.padding(top = 8.dp))
         }
-        Text(
-            text = report.total,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
+        PayoutReportRow(
+            line = report.total,
             modifier = Modifier.padding(top = 8.dp),
+            emphasized = true,
+        )
+    }
+}
+
+/**
+ * Двухколоночная строка отчёта: подпись у левого края, сумма у правого.
+ *
+ * Строка занимает ширину формы, поэтому правые края сумм всех строк и итога совпадают
+ * независимо от размеров шрифта; игровые тексты и суммы приходят готовыми.
+ */
+@Composable
+private fun PayoutReportRow(
+    line: PayoutReportLine,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = line.label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = line.amount,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (emphasized) FontWeight.Medium else null,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 16.dp),
         )
     }
 }

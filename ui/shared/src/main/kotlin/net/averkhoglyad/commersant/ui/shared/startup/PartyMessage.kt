@@ -7,7 +7,8 @@ package net.averkhoglyad.commersant.ui.shared.startup
  * Сообщение-отчёт собирается фабрикой [PayoutReportMessages] из payload `MonthClosed`
  * (форма [PayoutReportMessage]); поздравление — из констант `YearGreeting` без чисел
  * и сумм, результат операции — из фабрик [BankOperationMessages]/[EstateOperationMessages].
- * Верстка получает строки как есть и не хранит игровые тексты (ADR 0004 §3.4).
+ * Верстка получает подписи и суммы отчёта раздельно, а строки прочих сообщений — как
+ * есть, и не хранит игровые тексты (ADR 0004 §3.4).
  *
  * Формы взаимоисключающие по смыслу: у сообщения-отчёта заполнена [payoutReport], у
  * поздравления — [yearGreeting], у результата операции — [title]/[line]. Прежние формы
