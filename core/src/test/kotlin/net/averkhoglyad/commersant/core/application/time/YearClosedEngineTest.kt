@@ -14,6 +14,10 @@ import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
+import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
+import net.averkhoglyad.commersant.core.domain.event.PayoutItem
+import net.averkhoglyad.commersant.core.domain.event.PayoutKind
+import net.averkhoglyad.commersant.core.domain.event.PayoutReport
 import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
@@ -213,6 +217,8 @@ private fun expectedAfterDecemberClose(
  *
  * Блок 4 по RE-формуле: слот вклада `1000.00 × 10 % / 100 = 100.00` → `1100.00`,
  * слот кредита `500.00 × 20 % / 100 = 100.00` → `600.00`; итоги — пересумма слотов.
+ * Отчёт о выплатах: три налоговых пункта `-100.00`, `-200.00`, `-50.00` и итог `-350.00`;
+ * событий срока нет — банковских пунктов нет.
  */
 private fun expectedDecemberMonthClosed(): MonthClosed = MonthClosed(
     closedMonth = YearMonth.of(1999, 12),
@@ -234,6 +240,14 @@ private fun expectedDecemberMonthClosed(): MonthClosed = MonthClosed(
         loans = MoneyDelta(previous = BigDecimal("500.00"), current = BigDecimal("600.00")),
     ),
     priceUpdates = emptyList(),
+    payoutReport = PayoutReport(
+        items = listOf(
+            PayoutItem(kind = PayoutKind.INCOME_TAX, amount = BigDecimal("-100.00"), direction = PayoutDirection.WRITE_OFF),
+            PayoutItem(kind = PayoutKind.HOUSE_BILL, amount = BigDecimal("-200.00"), direction = PayoutDirection.WRITE_OFF),
+            PayoutItem(kind = PayoutKind.LAND_BILL, amount = BigDecimal("-50.00"), direction = PayoutDirection.WRITE_OFF),
+        ),
+        total = BigDecimal("-350.00"),
+    ),
 )
 
 private fun TestScope.collectEvents(engine: GameEngine): MutableList<GameEvent> {
@@ -560,6 +574,7 @@ class YearClosedEngineTest {
                 "taxes" to List::class.java,
                 "bankUpdate" to BankUpdate::class.java,
                 "priceUpdates" to List::class.java,
+                "payoutReport" to PayoutReport::class.java,
             ),
             declaredFieldTypes(MonthClosed::class.java),
         )

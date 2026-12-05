@@ -13,6 +13,8 @@ import java.time.YearMonth
  * @property taxes начисления месяца в фиксированном порядке: налог, счёт за дом, счёт за землю
  * @property bankUpdate предыдущие и текущие суммы вкладов и кредитов игрока
  * @property priceUpdates обновления цен активов за закрытый месяц
+ * @property payoutReport отчёт о выплатах месяца: пункты и итог-сальдо; строится
+ *   движком после расчёта, по умолчанию пуст до сборки отчёта
  */
 data class MonthClosed(
     val closedMonth: YearMonth,
@@ -20,4 +22,5 @@ data class MonthClosed(
     val taxes: List<TaxCharge>,
     val bankUpdate: BankUpdate,
     val priceUpdates: List<PriceUpdate>,
+    val payoutReport: PayoutReport = PayoutReport(),
 ) : GameEvent

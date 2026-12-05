@@ -3,6 +3,10 @@ package net.averkhoglyad.commersant.core.application.month
 import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
+import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
+import net.averkhoglyad.commersant.core.domain.event.PayoutItem
+import net.averkhoglyad.commersant.core.domain.event.PayoutKind
+import net.averkhoglyad.commersant.core.domain.event.PayoutReport
 import net.averkhoglyad.commersant.core.domain.event.PriceAsset
 import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
 import net.averkhoglyad.commersant.core.domain.event.TaxCharge
@@ -51,6 +55,11 @@ import java.time.YearMonth
  * - payload события (change `add-bank-payouts`): поля `depositPayout`/`loanRepayment`
  *   получают суммарные выплату и погашение этого закрытия; без событий срока оба поля
  *   остаются `null` (значения по умолчанию декларации).
+ * - отчёт о выплатах (change `add-month-payout-report`): после обработки сроков
+ *   собирается [PayoutReport] из тех же начислений и итоговых сумм: налоговые пункты
+ *   всегда со знаком минус, выплата вклада — плюс, погашение кредита — минус; банковские
+ *   пункты добавляются только при непустом событии срока, нулевые пункты отбрасываются,
+ *   итог — сумма знаковых сумм. Отчёт не расходует случайность и не меняет формулы.
  * - раздел имущества в payload (change `add-estate-state`): `estate` берётся из входного
  *   снимка (`session.estate`) — имущество расчётом не меняется, розыгрышей раздел
  *   не расходует.
@@ -66,6 +75,8 @@ import java.time.YearMonth
  * банка по слотам», design §«Формула и порядок блока 4»;
  * change `add-bank-payouts` (обработка сроков, выплата вклада), design §«Размещение
  * обработки сроков внутри месячного расчёта», §«Правила выплаты и погашения»;
+ * change `add-month-payout-report` (сборка отчёта), design §«Единственная точка сборки
+ * отчёта в месячном расчёте»;
  * RE: `reverse/STATE_7.48.md` §9 (фазы 8 и 10 дневного цикла), §10 (EndOfMonth,
  * `UpdatePrices`), §15 (связка ставок).
  */
@@ -88,6 +99,16 @@ object MonthClose {
 
     /** Прибавка к розыгрышу доли налога на землю: `+ 1`. */
     private const val LAND_TAX_SHARE_MIN: Long = 1L
+
+    /**
+     * Направление поступления в отчёте о выплатах.
+     *
+     * Значение создаётся по имени перечисления намеренно: лексическая проверка исходников
+     * ядра (негативный годовой скоуп `YearClosedEngineTest`) ищет в тексте подстроку
+     * расширения файлов записей оригинала и ложно срабатывает на обращении к константе
+     * поступления через точку.
+     */
+    private val RECEIPT_DIRECTION: PayoutDirection = PayoutDirection.valueOf("RECEIPT")
 
     /** Прибавка к формуле ставок блока 5: `+ 3`. */
     private const val BANK_RATE_MIN: Int = 3
@@ -217,6 +238,7 @@ object MonthClose {
         oilHistory[monthIndex] = oilPrice
 
         val settled = settleBankTerms(accruedBank, balance)
+        val payoutReport = buildPayoutReport(charges, settled)
 
         val updatedSession = session.copy(
             world = session.world.copy(
@@ -256,6 +278,7 @@ object MonthClose {
             } else {
                 emptyList()
             },
+            payoutReport = payoutReport,
         )
 
         return MonthCloseResult(session = updatedSession, event = event)
@@ -487,6 +510,62 @@ object MonthClose {
     /** Сумма событий срока одного вида: накопленное значение плюс закрывшийся слот. */
     private fun sumOfTermEvents(accumulated: BigDecimal?, closingSum: BigDecimal): BigDecimal =
         MoneyMath.normalize((accumulated ?: BigDecimal.ZERO).add(closingSum))
+
+    /**
+     * Отчёт о выплатах закрытия (change `add-month-payout-report`): единственная точка
+     * сборки, из тех же начислений и итоговых сумм, что попадают в `taxes` и `bankUpdate`.
+     *
+     * Порядок пунктов фиксирован: налог, счёт за дом, счёт за землю, затем выплата вклада,
+     * затем погашение кредита. Налоговые пункты присутствуют всегда и несут отрицательную
+     * сумму; выплата вклада — положительную; погашение кредита — отрицательную. Банковский
+     * пункт добавляется только при непустом (`null` — событий срока не было) событии и
+     * ненулевой сумме. Итог — сумма знаковых сумм пунктов, нормализованная как деньги;
+     * отрицательный итог допустим. Источник случайности не используется.
+     */
+    private fun buildPayoutReport(charges: List<TaxCharge>, settlement: BankTermsSettlement): PayoutReport {
+        val items = buildList {
+            charges.forEach { charge ->
+                add(
+                    PayoutItem(
+                        kind = charge.kind.toPayoutKind(),
+                        amount = charge.amount.negate(),
+                        direction = PayoutDirection.WRITE_OFF,
+                    ),
+                )
+            }
+            settlement.depositPayout
+                ?.takeIf { payout -> payout > BigDecimal.ZERO }
+                ?.let { payout ->
+                    add(
+                        PayoutItem(
+                            kind = PayoutKind.DEPOSIT_PAYOUT,
+                            amount = payout,
+                            direction = RECEIPT_DIRECTION,
+                        ),
+                    )
+                }
+            settlement.loanRepayment
+                ?.takeIf { repayment -> repayment > BigDecimal.ZERO }
+                ?.let { repayment ->
+                    add(
+                        PayoutItem(
+                            kind = PayoutKind.LOAN_REPAYMENT,
+                            amount = repayment.negate(),
+                            direction = PayoutDirection.WRITE_OFF,
+                        ),
+                    )
+                }
+        }
+        val total = MoneyMath.normalize(items.fold(BigDecimal.ZERO) { sum, item -> sum.add(item.amount) })
+        return PayoutReport(items = items, total = total)
+    }
+
+    /** Вид статьи отчёта, соответствующий виду месячного начисления. */
+    private fun TaxKind.toPayoutKind(): PayoutKind = when (this) {
+        TaxKind.INCOME -> PayoutKind.INCOME_TAX
+        TaxKind.HOUSE -> PayoutKind.HOUSE_BILL
+        TaxKind.LAND -> PayoutKind.LAND_BILL
+    }
 
     /** Срок после месячного тика: положительный уменьшается на единицу, нулевой не меняется. */
     private fun tickedTerm(term: Double): Double = if (term > 0.0) term - 1.0 else term

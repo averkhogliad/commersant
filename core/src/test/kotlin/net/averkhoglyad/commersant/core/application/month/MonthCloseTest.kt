@@ -2,6 +2,8 @@ package net.averkhoglyad.commersant.core.application.month
 
 import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
+import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
+import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.PriceAsset
 import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
@@ -14,6 +16,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -1244,5 +1247,80 @@ class MonthCloseTest {
         // Блок 5 после начисления процентов заменяет обе ставки.
         assertEquals(1545, result.session.world.creditInterest)
         assertEquals(30, result.session.world.debtInterest)
+    }
+
+    // Отчёт о выплатах (change add-month-payout-report): состав, знаки и итог
+
+    @Test
+    fun `payout report always carries three tax items in fixed order with negative amounts`() {
+        val result = close(
+            session(),
+            monthRandom(
+                closedMonth = 5,
+                incomeChargeCents = 10_000,
+                houseChargeCents = 20_000,
+                landChargeCents = 5_000,
+            ),
+        )
+
+        val report = result.event.payoutReport
+
+        assertEquals(
+            listOf(PayoutKind.INCOME_TAX, PayoutKind.HOUSE_BILL, PayoutKind.LAND_BILL),
+            report.items.map { item -> item.kind },
+        )
+        assertEquals(
+            listOf(BigDecimal("-100.00"), BigDecimal("-200.00"), BigDecimal("-50.00")),
+            report.items.map { item -> item.amount },
+        )
+        assertEquals(
+            listOf(PayoutDirection.WRITE_OFF, PayoutDirection.WRITE_OFF, PayoutDirection.WRITE_OFF),
+            report.items.map { item -> item.direction },
+        )
+        assertEquals(emptyList(), report.items.filter { item -> item.amount.signum() == 0 })
+    }
+
+    @Test
+    fun `payout report tax items and total equal negative charges without bank events`() {
+        val result = close(
+            session(),
+            monthRandom(
+                closedMonth = 5,
+                incomeChargeCents = 10_000,
+                houseChargeCents = 20_000,
+                landChargeCents = 5_000,
+            ),
+        )
+
+        val report = result.event.payoutReport
+        val chargesTotal = result.event.taxes.fold(BigDecimal.ZERO) { sum, charge -> sum.add(charge.amount) }
+        val itemsTotal = report.items.fold(BigDecimal.ZERO) { sum, item -> sum.add(item.amount) }
+
+        assertEquals(chargesTotal.negate(), itemsTotal)
+        assertEquals(itemsTotal, report.total)
+        assertEquals(BigDecimal("-350.00"), report.total)
+        // Без событий срока банковских пунктов нет; отчёт непуст за счёт трёх налоговых.
+        assertEquals(3, report.items.size)
+        assertNull(result.event.bankUpdate.depositPayout)
+        assertNull(result.event.bankUpdate.loanRepayment)
+    }
+
+    @Test
+    fun `payout report allows a negative total and stays non-empty without bank items`() {
+        val result = close(
+            session(balance = "100000.00"),
+            monthRandom(
+                closedMonth = 5,
+                incomeChargeCents = 100_000,
+                houseChargeCents = 100_000,
+                landChargeCents = 100_000,
+            ),
+        )
+
+        val report = result.event.payoutReport
+
+        assertEquals(3, report.items.size)
+        assertEquals(BigDecimal("-3000.00"), report.total)
+        assertTrue(report.total.signum() < 0)
     }
 }

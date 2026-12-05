@@ -1,11 +1,12 @@
 package net.averkhoglyad.commersant.core.domain.content
 
+import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import java.math.BigDecimal
 import java.math.RoundingMode
 
 /**
- * Тексты месячных сообщений — контент ядра дословно (ADR 0004).
+ * Тексты месячных сообщений и отчёта о выплатах — контент ядра дословно (ADR 0004).
  *
  * Источник: корпус контента `docs/original/9_content_catalog.md` §13, CS `0000`
  * (CP866 — UTF-8, без нормализации; внутренние пробелы сохранены как в дампе):
@@ -22,6 +23,24 @@ object MonthMessages {
     /** Префикс строки начисления: `0000:01E9`; завершающий пробел сохранён. */
     const val CHARGE_PREFIX: String = "Вы должны "
 
+    /** Заголовок отчёта о выплатах: `0000:0189`; дефис и завершающий пробел сохранены. */
+    const val REPORT_TITLE: String = "С Вас за прошлый месяц - "
+
+    /** Подпись налогового пункта отчёта (подоходный налог): `0000:01A3`. */
+    const val INCOME_TAX_TITLE: String = "Налоговая инспекция"
+
+    /**
+     * Подпись пункта выплаты вклада. В корпусе `docs/original/9_content_catalog.md`
+     * такой строки нет: новая минимальная константа контента ядра, не текст UI.
+     */
+    const val DEPOSIT_PAYOUT_TITLE: String = "Выплата вклада"
+
+    /** Подпись пункта погашения кредита; в корпусе строки нет — новая константа контента ядра. */
+    const val LOAN_REPAYMENT_TITLE: String = "Погашение кредита"
+
+    /** Подпись строки итога отчёта; в корпусе строки нет — новая константа контента ядра. */
+    const val TOTAL_TITLE: String = "Итого"
+
     /**
      * Канонический заголовок сообщения для вида начисления [kind].
      *
@@ -33,6 +52,22 @@ object MonthMessages {
         TaxKind.INCOME -> null
         TaxKind.HOUSE -> HOUSE_TITLE
         TaxKind.LAND -> LAND_TITLE
+    }
+
+    /**
+     * Подпись пункта отчёта о выплатах для вида статьи [kind].
+     *
+     * Налоговые подписи — канонические строки корпуса; для счёта за дом и счёт за землю
+     * используются существующие [HOUSE_TITLE]/[LAND_TITLE]; подписи банковских пунктов
+     * и итога — новые константы. `when` исчерпывающий: новый вид статьи ломает
+     * компиляцию.
+     */
+    fun payoutLabel(kind: PayoutKind): String = when (kind) {
+        PayoutKind.INCOME_TAX -> INCOME_TAX_TITLE
+        PayoutKind.HOUSE_BILL -> HOUSE_TITLE
+        PayoutKind.LAND_BILL -> LAND_TITLE
+        PayoutKind.DEPOSIT_PAYOUT -> DEPOSIT_PAYOUT_TITLE
+        PayoutKind.LOAN_REPAYMENT -> LOAN_REPAYMENT_TITLE
     }
 
     /**

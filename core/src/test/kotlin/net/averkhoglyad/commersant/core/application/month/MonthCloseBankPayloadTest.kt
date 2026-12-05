@@ -2,6 +2,8 @@ package net.averkhoglyad.commersant.core.application.month
 
 import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
+import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
+import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
@@ -214,5 +216,147 @@ class MonthCloseBankPayloadTest {
         assertEquals(withoutPayoutResult.event.taxes, withPayoutResult.event.taxes)
         assertEquals(withoutPayoutResult.event.priceUpdates, withPayoutResult.event.priceUpdates)
         assertEquals(withoutPayoutResult.session.world, withPayoutResult.session.world)
+    }
+
+    // change add-month-payout-report: банковские пункты и итог связаны с банковским
+    // обновлением и начислениями
+    @Test
+    fun `deposit payout adds a positive receipt item after tax items`() {
+        val result = close(session(depositSlots = mapOf(0 to ("200.00" to 1.0))))
+
+        val report = result.event.payoutReport
+        val taxesTotal = result.event.taxes.fold(BigDecimal.ZERO) { sum, charge -> sum.add(charge.amount) }
+
+        assertEquals(
+            listOf(PayoutKind.INCOME_TAX, PayoutKind.HOUSE_BILL, PayoutKind.LAND_BILL, PayoutKind.DEPOSIT_PAYOUT),
+            report.items.map { item -> item.kind },
+        )
+        val payout = report.items.last()
+        assertEquals(BigDecimal("200.00"), payout.amount)
+        assertEquals(PayoutDirection.RECEIPT, payout.direction)
+        assertEquals(result.event.bankUpdate.depositPayout, payout.amount)
+        assertEquals(taxesTotal.negate().add(payout.amount), report.total)
+        assertEquals(BigDecimal("199.97"), report.total)
+    }
+
+    @Test
+    fun `loan repayment adds a negative write-off item after tax items`() {
+        val result = close(session(loanSlots = mapOf(2 to ("300.00" to 1.0))))
+
+        val report = result.event.payoutReport
+        val taxesTotal = result.event.taxes.fold(BigDecimal.ZERO) { sum, charge -> sum.add(charge.amount) }
+
+        assertEquals(
+            listOf(PayoutKind.INCOME_TAX, PayoutKind.HOUSE_BILL, PayoutKind.LAND_BILL, PayoutKind.LOAN_REPAYMENT),
+            report.items.map { item -> item.kind },
+        )
+        val repayment = report.items.last()
+        assertEquals(BigDecimal("-300.00"), repayment.amount)
+        assertEquals(PayoutDirection.WRITE_OFF, repayment.direction)
+        assertEquals(result.event.bankUpdate.loanRepayment!!.negate(), repayment.amount)
+        assertEquals(taxesTotal.negate().add(repayment.amount), report.total)
+        assertEquals(BigDecimal("-300.03"), report.total)
+    }
+
+    @Test
+    fun `both term events give five rows and the report total follows the sign rule`() {
+        val result = close(
+            session(
+                depositSlots = mapOf(0 to ("200.00" to 1.0)),
+                loanSlots = mapOf(1 to ("300.00" to 1.0)),
+            ),
+        )
+
+        val report = result.event.payoutReport
+        val update = result.event.bankUpdate
+
+        assertEquals(
+            listOf(
+                PayoutKind.INCOME_TAX,
+                PayoutKind.HOUSE_BILL,
+                PayoutKind.LAND_BILL,
+                PayoutKind.DEPOSIT_PAYOUT,
+                PayoutKind.LOAN_REPAYMENT,
+            ),
+            report.items.map { item -> item.kind },
+        )
+        assertEquals(5, report.items.size)
+        assertEquals(update.depositPayout, report.items[3].amount)
+        assertEquals(PayoutDirection.RECEIPT, report.items[3].direction)
+        assertEquals(update.loanRepayment!!.negate(), report.items[4].amount)
+        assertEquals(PayoutDirection.WRITE_OFF, report.items[4].direction)
+        assertEquals(
+            report.items.fold(BigDecimal.ZERO) { sum, item -> sum.add(item.amount) },
+            report.total,
+        )
+        // −(0.03 начислений) + 200.00 выплаты − 300.00 погашения.
+        assertEquals(BigDecimal("-100.03"), report.total)
+    }
+
+    @Test
+    fun `several deposit slots closing in one close give one summed payout item`() {
+        val result = close(
+            session(
+                depositSlots = mapOf(
+                    0 to ("100.00" to 1.0),
+                    6 to ("100.00" to 1.0),
+                ),
+            ),
+        )
+
+        val report = result.event.payoutReport
+
+        assertEquals(4, report.items.size)
+        assertEquals(1, report.items.count { item -> item.kind == PayoutKind.DEPOSIT_PAYOUT })
+        assertEquals(BigDecimal("200.00"), report.items.last().amount)
+        assertEquals(result.event.bankUpdate.depositPayout, report.items.last().amount)
+    }
+
+    @Test
+    fun `zero payout with reached term creates no bank item`() {
+        val result = close(
+            session(
+                depositSlots = mapOf(0 to ("0.00" to 1.0)),
+                loanSlots = mapOf(1 to ("0.00" to 1.0)),
+            ),
+        )
+
+        val report = result.event.payoutReport
+
+        assertEquals(
+            listOf(PayoutKind.INCOME_TAX, PayoutKind.HOUSE_BILL, PayoutKind.LAND_BILL),
+            report.items.map { item -> item.kind },
+        )
+        assertNull(result.event.bankUpdate.depositPayout)
+        assertNull(result.event.bankUpdate.loanRepayment)
+        assertEquals(BigDecimal("-0.03"), report.total)
+    }
+
+    @Test
+    fun `report tax and bank items match charges and bank update fields`() {
+        val result = close(
+            session(
+                depositSlots = mapOf(0 to ("200.00" to 1.0)),
+                loanSlots = mapOf(1 to ("300.00" to 1.0)),
+            ),
+        )
+
+        val report = result.event.payoutReport
+        val update = result.event.bankUpdate
+        val taxItems = report.items.filter { item ->
+            item.kind == PayoutKind.INCOME_TAX || item.kind == PayoutKind.HOUSE_BILL || item.kind == PayoutKind.LAND_BILL
+        }
+        val taxesTotal = result.event.taxes.fold(BigDecimal.ZERO) { sum, charge -> sum.add(charge.amount) }
+        val taxItemsTotal = taxItems.fold(BigDecimal.ZERO) { sum, item -> sum.add(item.amount) }
+        val depositItem = report.items.single { item -> item.kind == PayoutKind.DEPOSIT_PAYOUT }
+        val loanItem = report.items.single { item -> item.kind == PayoutKind.LOAN_REPAYMENT }
+
+        assertEquals(taxesTotal.negate(), taxItemsTotal)
+        assertEquals(update.depositPayout, depositItem.amount)
+        assertEquals(update.loanRepayment!!.negate(), loanItem.amount)
+        assertEquals(
+            taxesTotal.negate().add(depositItem.amount).add(loanItem.amount),
+            report.total,
+        )
     }
 }

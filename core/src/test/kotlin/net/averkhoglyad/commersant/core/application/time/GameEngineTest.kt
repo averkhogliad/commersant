@@ -14,6 +14,8 @@ import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
+import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
+import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.PriceAsset
 import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
@@ -380,6 +382,22 @@ class GameEngineTest {
             event.priceUpdates,
         )
 
+        // Отчёт о выплатах: непустой, три налоговых пункта без банковских событий,
+        // суммы и итог согласованы с начислениями.
+        assertEquals(
+            listOf(PayoutKind.INCOME_TAX, PayoutKind.HOUSE_BILL, PayoutKind.LAND_BILL),
+            event.payoutReport.items.map { item -> item.kind },
+        )
+        assertEquals(
+            listOf(PayoutDirection.WRITE_OFF, PayoutDirection.WRITE_OFF, PayoutDirection.WRITE_OFF),
+            event.payoutReport.items.map { item -> item.direction },
+        )
+        assertEquals(
+            event.taxes.map { charge -> charge.amount.negate() },
+            event.payoutReport.items.map { item -> item.amount },
+        )
+        assertEquals(BigDecimal("-350.00"), event.payoutReport.total)
+
         // К моменту получения события снапшот уже содержит применённые эффекты.
         val observed = stateAtEvent ?: error("event was not received")
         assertEquals(MAY_1, observed.date)
@@ -402,6 +420,55 @@ class GameEngineTest {
 
         // Потребление события не меняет снапшот.
         assertEquals(observed, engine.state.value)
+    }
+
+    @Test
+    fun `month close report includes both term events consistent with bank update`() = runTest {
+        val base = moneySession(oilPrice = "160.00")
+        val session = base.copy(
+            bank = base.bank.copy(
+                depositMaturity = base.bank.depositMaturity.toMutableList().also { it[FIXTURE_BANK_SLOT] = 1.0 },
+                loanDue = base.bank.loanDue.toMutableList().also { it[FIXTURE_BANK_SLOT] = 1.0 },
+            ),
+        )
+        val random = ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 20, 10, 5, 2)
+            .withDoubles(0.5, 0.5, 0.0, 0.0)
+        val engine = engine(backgroundScope, session, random)
+        val events = collectEvents(engine)
+
+        engine.advance(3_000)
+        runCurrent()
+
+        val event = events.single() as MonthClosed
+        val report = event.payoutReport
+        val update = event.bankUpdate
+        val taxesTotal = event.taxes.fold(BigDecimal.ZERO) { sum, charge -> sum.add(charge.amount) }
+
+        // Начисления 100/200/50; слот вклада 1000.00 × 10 % → 1100.00 выплаты,
+        // слот кредита 500.00 × 20 % → 600.00 погашения; отчёт несёт пять пунктов.
+        assertEquals(BigDecimal("1100.00"), update.depositPayout)
+        assertEquals(BigDecimal("600.00"), update.loanRepayment)
+        assertEquals(
+            listOf(
+                PayoutKind.INCOME_TAX,
+                PayoutKind.HOUSE_BILL,
+                PayoutKind.LAND_BILL,
+                PayoutKind.DEPOSIT_PAYOUT,
+                PayoutKind.LOAN_REPAYMENT,
+            ),
+            report.items.map { item -> item.kind },
+        )
+        assertEquals(
+            event.taxes.map { charge -> charge.amount.negate() },
+            report.items.take(3).map { item -> item.amount },
+        )
+        assertEquals(update.depositPayout, report.items[3].amount)
+        assertEquals(PayoutDirection.RECEIPT, report.items[3].direction)
+        assertEquals(update.loanRepayment!!.negate(), report.items[4].amount)
+        assertEquals(PayoutDirection.WRITE_OFF, report.items[4].direction)
+        assertEquals(taxesTotal.negate().add(report.items[3].amount).add(report.items[4].amount), report.total)
+        // −350.00 начислений + 1100.00 выплаты − 600.00 погашения.
+        assertEquals(BigDecimal("150.00"), report.total)
     }
 
     @Test

@@ -24,6 +24,10 @@ import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
+import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
+import net.averkhoglyad.commersant.core.domain.event.PayoutItem
+import net.averkhoglyad.commersant.core.domain.event.PayoutKind
+import net.averkhoglyad.commersant.core.domain.event.PayoutReport
 import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
@@ -68,14 +72,13 @@ class PartyComponentTest {
 
         events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
 
-        assertEquals(
-            MonthMessages.chargeLine(BigDecimal("10.00")),
-            component.message.value?.line,
-        )
+        val report = assertNotNull(component.message.value?.payoutReport)
+        assertEquals(MonthMessages.REPORT_TITLE, report.title)
+        assertEquals(listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"), report.items)
     }
 
     @Test
-    fun `shows charges in payload order and clears after the last`() {
+    fun `shows one report with items in payload order and clears after one confirmation`() {
         val events = eventFlow()
         val component = createComponent(events)
 
@@ -87,63 +90,56 @@ class PartyComponentTest {
             ),
         )
 
-        assertEquals(MonthMessages.LAND_TITLE, component.message.value?.title)
+        val report = assertNotNull(component.message.value?.payoutReport)
+        assertEquals(MonthMessages.REPORT_TITLE, report.title)
         assertEquals(
-            MonthMessages.chargeLine(BigDecimal("100.00")),
-            component.message.value?.line,
+            listOf(
+                "${MonthMessages.LAND_TITLE} — -100",
+                "${MonthMessages.INCOME_TAX_TITLE} — -200",
+                "${MonthMessages.HOUSE_TITLE} — -300",
+            ),
+            report.items,
         )
+        assertEquals("${MonthMessages.TOTAL_TITLE} — -600", report.total)
 
         component.confirmCurrentMessage()
 
-        assertNull(component.message.value?.title)
-        assertEquals(
-            MonthMessages.chargeLine(BigDecimal("200.00")),
-            component.message.value?.line,
-        )
-
-        component.confirmCurrentMessage()
-
-        assertEquals(MonthMessages.HOUSE_TITLE, component.message.value?.title)
-        assertEquals(
-            MonthMessages.chargeLine(BigDecimal("300.00")),
-            component.message.value?.line,
-        )
-
-        component.confirmCurrentMessage()
-
-        assertNull(component.message.value)
+        assertNull(component.message.value, "one confirmation closes the whole report")
     }
 
     @Test
-    fun `house charge uses the canonical title and an integer amount`() {
+    fun `report item uses the canonical house label and a whole signed amount`() {
         val events = eventFlow()
         val component = createComponent(events)
 
         events.emitEvent(monthClosed(TaxKind.HOUSE to "200.00"))
 
-        assertEquals("Счет за дом", component.message.value?.title)
-        assertTrue(component.message.value?.line.orEmpty().contains("200"))
+        val report = assertNotNull(component.message.value?.payoutReport)
+        assertEquals(listOf("${MonthMessages.HOUSE_TITLE} — -200"), report.items)
+        assertEquals("${MonthMessages.TOTAL_TITLE} — -200", report.total)
     }
 
     @Test
-    fun `income charge has no title and a non-empty line`() {
+    fun `report message carries its text in the report form only`() {
         val events = eventFlow()
         val component = createComponent(events)
 
         events.emitEvent(monthClosed(TaxKind.INCOME to "200.00"))
 
-        assertNull(component.message.value?.title)
-        assertTrue(component.message.value?.line.orEmpty().isNotBlank())
+        val message = assertNotNull(component.message.value)
+        assertNull(message.title)
+        assertEquals("", message.line)
+        assertEquals(listOf("${MonthMessages.INCOME_TAX_TITLE} — -200"), message.payoutReport?.items)
     }
 
     @Test
-    fun `empty charges show nothing`() {
+    fun `empty report shows nothing even when taxes are present`() {
         val events = eventFlow()
         val component = createComponent(events)
 
-        events.emitEvent(monthClosed())
+        events.emitEvent(monthClosed(PayoutReport(), TaxKind.INCOME to "10.00"))
 
-        assertNull(component.message.value)
+        assertNull(component.message.value, "the component shows only the payload report")
     }
 
     @Test
@@ -199,7 +195,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `december transition shows charges in payload order and then the greeting`() {
+    fun `december transition shows one report and then the greeting`() {
         val events = eventFlow()
         val component = createComponent(events)
 
@@ -212,33 +208,21 @@ class PartyComponentTest {
         )
         events.emitEvent(YearClosed(closedYear = 1999))
 
-        assertEquals(MonthMessages.LAND_TITLE, component.message.value?.title)
+        val report = assertNotNull(component.message.value?.payoutReport)
         assertEquals(
-            MonthMessages.chargeLine(BigDecimal("100.00")),
-            component.message.value?.line,
-        )
-
-        component.confirmCurrentMessage()
-
-        assertNull(component.message.value?.title)
-        assertEquals(
-            MonthMessages.chargeLine(BigDecimal("200.00")),
-            component.message.value?.line,
-        )
-
-        component.confirmCurrentMessage()
-
-        assertEquals(MonthMessages.HOUSE_TITLE, component.message.value?.title)
-        assertEquals(
-            MonthMessages.chargeLine(BigDecimal("300.00")),
-            component.message.value?.line,
+            listOf(
+                "${MonthMessages.LAND_TITLE} — -100",
+                "${MonthMessages.INCOME_TAX_TITLE} — -200",
+                "${MonthMessages.HOUSE_TITLE} — -300",
+            ),
+            report.items,
         )
 
         component.confirmCurrentMessage()
 
         assertNotNull(
             component.message.value?.yearGreeting,
-            "confirming the last charge opens the greeting",
+            "confirming the report opens the greeting",
         )
 
         component.confirmCurrentMessage()
@@ -269,7 +253,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `second month is appended behind the open one`() {
+    fun `second month report is appended behind the open one`() {
         val events = eventFlow()
         val component = createComponent(events)
 
@@ -277,16 +261,15 @@ class PartyComponentTest {
         events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
 
         assertEquals(
-            MonthMessages.chargeLine(BigDecimal("10.00")),
-            component.message.value?.line,
+            listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+            component.message.value?.payoutReport?.items,
         )
 
         component.confirmCurrentMessage()
 
-        assertEquals(MonthMessages.HOUSE_TITLE, component.message.value?.title)
         assertEquals(
-            MonthMessages.chargeLine(BigDecimal("20.00")),
-            component.message.value?.line,
+            listOf("${MonthMessages.HOUSE_TITLE} — -20"),
+            component.message.value?.payoutReport?.items,
         )
 
         component.confirmCurrentMessage()
@@ -324,8 +307,8 @@ class PartyComponentTest {
 
         events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
         assertEquals(
-            MonthMessages.chargeLine(BigDecimal("10.00")),
-            component.message.value?.line,
+            listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+            component.message.value?.payoutReport?.items,
         )
 
         scope.cancel()
@@ -336,7 +319,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `three charges pause once before the first message and resume once after the last`() {
+    fun `report pauses once before it and resumes once after one confirmation`() {
         val events = eventFlow()
         val ticker = PartyTestTicker()
         lateinit var component: PartyComponent
@@ -355,17 +338,13 @@ class PartyComponentTest {
         )
 
         assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
-        assertNull(messagesAtPause.single(), "pause() must precede the first message")
-
-        component.confirmCurrentMessage()
-        component.confirmCurrentMessage()
-
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "no pause or resume between messages")
+        assertNull(messagesAtPause.single(), "pause() must precede the report")
 
         component.confirmCurrentMessage()
 
         assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
-        assertNull(messagesAtResume.single(), "resume() must follow the last message")
+        assertNull(messagesAtResume.single(), "resume() must follow the report")
+        assertNull(component.message.value)
     }
 
     @Test
@@ -373,7 +352,8 @@ class PartyComponentTest {
         val events = eventFlow()
         val component = createComponent(events)
 
-        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00", TaxKind.HOUSE to "20.00"))
+        events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
         assertTrue(component.paused.value)
 
         component.confirmCurrentMessage()
@@ -384,7 +364,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `empty charges neither pause nor resume`() {
+    fun `empty report neither pauses nor resumes and the next event works`() {
         val events = eventFlow()
         val ticker = PartyTestTicker()
         val component = createComponent(events, ticker)
@@ -394,10 +374,21 @@ class PartyComponentTest {
         assertNull(component.message.value)
         assertEquals(emptyList(), ticker.calls)
         assertFalse(component.paused.value)
+
+        events.emitEvent(YearClosed(closedYear = 1999))
+
+        assertNotNull(component.message.value?.yearGreeting, "the next event works after an empty report")
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+        assertTrue(component.paused.value)
+
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
+        assertFalse(component.paused.value)
     }
 
     @Test
-    fun `manual pause set before messages survives until the last message`() {
+    fun `manual pause set before the report survives its confirmation`() {
         val events = eventFlow()
         val ticker = PartyTestTicker()
         val component = createComponent(events, ticker)
@@ -414,7 +405,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `toggle pause during a message only flips the intent`() {
+    fun `toggle pause during the report only flips the intent`() {
         val events = eventFlow()
         val ticker = PartyTestTicker()
         val component = createComponent(events, ticker)
@@ -465,10 +456,21 @@ class PartyComponentTest {
 
         assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
         assertFalse(component.paused.value)
+
+        events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
+
+        assertNotNull(component.message.value?.payoutReport, "the next month report works")
+        assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME, TickerCall.PAUSE), ticker.calls)
+        assertTrue(component.paused.value)
+
+        component.confirmCurrentMessage()
+
+        assertEquals(TickerCall.RESUME, ticker.calls.last())
+        assertFalse(component.paused.value)
     }
 
     @Test
-    fun `december transition pauses once before the first message and resumes once after the greeting`() {
+    fun `december transition pauses once before the report and resumes once after the greeting`() {
         val events = eventFlow()
         val ticker = PartyTestTicker()
         lateinit var component: PartyComponent
@@ -488,13 +490,11 @@ class PartyComponentTest {
         events.emitEvent(YearClosed(closedYear = 1999))
 
         assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the whole transition pauses the ticker once")
-        assertNull(messagesAtPause.single(), "pause() must precede the first charge")
+        assertNull(messagesAtPause.single(), "pause() must precede the report")
 
         component.confirmCurrentMessage()
-        component.confirmCurrentMessage()
-        component.confirmCurrentMessage()
 
-        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "no ticker calls between confirmations")
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the greeting keeps the interval")
         assertNotNull(component.message.value?.yearGreeting, "the greeting is the last message")
 
         component.confirmCurrentMessage()
@@ -524,7 +524,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `manual pause before december messages survives every confirmation`() {
+    fun `manual pause before december report survives every confirmation`() {
         val events = eventFlow()
         val ticker = PartyTestTicker()
         val component = createComponent(events, ticker)
@@ -533,7 +533,7 @@ class PartyComponentTest {
         events.emitEvent(monthClosed(TaxKind.INCOME to "10.00", TaxKind.HOUSE to "20.00"))
         events.emitEvent(YearClosed(closedYear = 1999))
 
-        repeat(3) { component.confirmCurrentMessage() }
+        repeat(2) { component.confirmCurrentMessage() }
 
         assertTrue(
             ticker.calls.none { it == TickerCall.RESUME },
@@ -594,7 +594,10 @@ class PartyComponentTest {
 
         assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
         assertTrue(component.paused.value)
-        assertEquals(MonthMessages.HOUSE_TITLE, component.message.value?.title)
+        assertEquals(
+            listOf("${MonthMessages.HOUSE_TITLE} — -20"),
+            component.message.value?.payoutReport?.items,
+        )
 
         component.confirmCurrentMessage()
 
@@ -990,7 +993,7 @@ class PartyComponentTest {
 
         events.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
         val first = assertNotNull(component.message.value)
-        assertEquals(MonthMessages.chargeLine(BigDecimal("10.00")), first.line)
+        assertEquals(listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"), first.payoutReport?.items)
 
         events.emitEvent(monthClosed(TaxKind.HOUSE to "20.00"))
 
@@ -999,7 +1002,10 @@ class PartyComponentTest {
 
         component.confirmCurrentMessage()
 
-        assertEquals(MonthMessages.HOUSE_TITLE, component.message.value?.title)
+        assertEquals(
+            listOf("${MonthMessages.HOUSE_TITLE} — -20"),
+            component.message.value?.payoutReport?.items,
+        )
 
         component.confirmCurrentMessage()
 
@@ -1177,9 +1183,9 @@ class PartyComponentTest {
 
             assertNull(component.estatePanel.value)
             assertEquals(
-                MonthMessages.chargeLine(BigDecimal("10.00")),
-                component.message.value?.line,
-                "the open message stays on top",
+                listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+                component.message.value?.payoutReport?.items,
+                "the open report stays on top",
             )
             assertEquals(listOf(TickerCall.PAUSE), harness.ticker.calls)
         }
@@ -1574,8 +1580,8 @@ class PartyComponentTest {
 
             component.confirmCurrentMessage()
             assertEquals(
-                MonthMessages.chargeLine(BigDecimal("10.00")),
-                component.message.value?.line,
+                listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+                component.message.value?.payoutReport?.items,
             )
 
             component.confirmCurrentMessage()
@@ -1644,8 +1650,8 @@ class PartyComponentTest {
             }
 
             assertEquals(
-                MonthMessages.chargeLine(BigDecimal("10.00")),
-                active.component.message.value?.line,
+                listOf("${MonthMessages.INCOME_TAX_TITLE} — -10"),
+                active.component.message.value?.payoutReport?.items,
             )
         }
 
@@ -1747,7 +1753,19 @@ class PartyComponentTest {
         check(tryEmit(event)) { "event buffer overflow" }
     }
 
+    /**
+     * Закрытие месяца с отчётом по умолчанию, построенным из [charges] в порядке
+     * payload: налоговые пункты — списания, итог — их сумма. Тесты пустого отчёта
+     * передают отчёт явно.
+     */
     private fun monthClosed(vararg charges: Pair<TaxKind, String>): MonthClosed =
+        monthClosed(reportOf(charges), *charges)
+
+    /** Закрытие месяца с заданным отчётом; [charges] остаются прежним полем payload. */
+    private fun monthClosed(
+        report: PayoutReport,
+        vararg charges: Pair<TaxKind, String>,
+    ): MonthClosed =
         MonthClosed(
             closedMonth = YearMonth.of(1999, 1),
             estate = Estate(
@@ -1766,7 +1784,25 @@ class PartyComponentTest {
                 loans = MoneyDelta(previous = ZERO, current = ZERO),
             ),
             priceUpdates = emptyList(),
+            payoutReport = report,
         )
+
+    /** Отчёт из начислений фикстуры: каждый пункт — списание со знаком минус. */
+    private fun reportOf(charges: Array<out Pair<TaxKind, String>>): PayoutReport {
+        val items = charges.map { (kind, amount) ->
+            PayoutItem(
+                kind = when (kind) {
+                    TaxKind.INCOME -> PayoutKind.INCOME_TAX
+                    TaxKind.HOUSE -> PayoutKind.HOUSE_BILL
+                    TaxKind.LAND -> PayoutKind.LAND_BILL
+                },
+                amount = BigDecimal(amount).negate(),
+                direction = PayoutDirection.WRITE_OFF,
+            )
+        }
+        val total = items.fold(MoneyMath.of(0)) { sum, item -> sum + item.amount }
+        return PayoutReport(items = items, total = MoneyMath.normalize(total))
+    }
 
     private companion object {
         /** Размер буфера фиктивного потока: тесты подают не больше десятка событий. */

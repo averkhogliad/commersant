@@ -47,6 +47,7 @@ import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
 import net.averkhoglyad.commersant.ui.shared.startup.EstateTradeDirection
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
+import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportMessage
 import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
 
 /**
@@ -58,6 +59,9 @@ internal const val PARTY_MESSAGE_OVERLAY_TAG: String = "party-message-overlay"
 /** Тег двухстрочного годового баннера внутри общего оверлея сообщений. */
 internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
 
+/** Тег формы отчёта о выплатах внутри общего оверлея сообщений. */
+internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
+
 /**
  * Основной игровой экран: шапка даты, индикация ручной паузы и панель показателей.
  *
@@ -68,8 +72,10 @@ internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
  * рендеринга по локали (`DateTimeFormatter`). Space — intent паузы, обработчик
  * клавиатуры единый на экран.
  *
- * Сообщение партии — модальный оверлей поверх доски: начисление месяца, годовое
- * поздравление или результат банковской операции. Для начисления — заголовок (если
+ * Сообщение партии — модальный оверлей поверх доски: отчёт о выплатах месяца, годовое
+ * поздравление или результат банковской операции. Отчёт — форма из готовых строк
+ * [PartyMessage.payoutReport]: заголовок, строки статей и итог; верстка их только
+ * размещает и не вычисляет суммы. Для начисления прежней формы — заголовок (если
  * канонический заголовок есть) и готовая строка из [PartyMessage]; верстка не собирает
  * игровые тексты и не форматирует сумму. Годовое поздравление — то же окно с баннером
  * из двух строк сообщения (`yearGreeting`), без денежных строк и числа года. Enter
@@ -243,7 +249,9 @@ fun PartyScreen(
 /**
  * Модальный оверлей сообщения поверх доски.
  *
- * Месячное начисление: строки берутся из [PartyMessage] как есть — заголовок
+ * Отчёт о выплатах: форма из готовых строк [PartyMessage.payoutReport] — заголовок,
+ * строки статей и отдельная строка итога; одно подтверждение закрывает весь отчёт.
+ * Месячное начисление прежней формы: строки берутся из [PartyMessage] как есть — заголовок
  * показывается только при наличии канонического заголовка, строка начисления — только
  * при непустом значении (у отказа без канонического объяснения строка механически
  * пустая и не рисуется). Результат банковской или имущественной операции — та же форма:
@@ -254,6 +262,7 @@ fun PartyScreen(
 @Composable
 private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
     val banner = message.yearGreeting
+    val report = message.payoutReport
     val title = message.title
     Box(
         modifier = Modifier
@@ -270,27 +279,63 @@ private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
             shadowElevation = 6.dp,
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
-                if (banner != null) {
-                    YearGreetingBannerLines(banner)
-                } else {
-                    if (title != null) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (message.line.isNotEmpty()) {
-                        Text(
-                            text = message.line,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
+                when {
+                    report != null -> PayoutReportForm(report)
+                    banner != null -> YearGreetingBannerLines(banner)
+                    else -> {
+                        if (title != null) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (message.line.isNotEmpty()) {
+                            Text(
+                                text = message.line,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Форма отчёта о выплатах: заголовок, строки «статья — сумма» и отдельная строка итога.
+ *
+ * Строки приходят готовыми из [PartyMessage.payoutReport]: подписи — контент ядра,
+ * суммы — целые гробли со знаком направления. Вёрстка их только размещает: игровые
+ * тексты не хранит, суммы и итог не вычисляет (ADR 0004 §3.4). Каждая строка — отдельный
+ * текстовый узел; подтверждение одно на всю форму — его обрабатывает общий оверлей.
+ */
+@Composable
+private fun PayoutReportForm(report: PayoutReportMessage) {
+    Column(modifier = Modifier.testTag(PAYOUT_REPORT_FORM_TAG)) {
+        Text(
+            text = report.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        report.items.forEach { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        Text(
+            text = report.total,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
 }
 

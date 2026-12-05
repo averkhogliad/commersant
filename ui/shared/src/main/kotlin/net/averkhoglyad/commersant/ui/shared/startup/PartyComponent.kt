@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.averkhoglyad.commersant.core.application.time.GameEngine
 import net.averkhoglyad.commersant.core.application.time.GameTicker
-import net.averkhoglyad.commersant.core.domain.content.MonthMessages
 import net.averkhoglyad.commersant.core.domain.content.YearGreeting
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
@@ -24,11 +23,11 @@ import net.averkhoglyad.commersant.core.domain.session.GameSession
  * Движок создаётся точкой сборки при подтверждении имени (design `add-game-time`
  * §«Сборка: движок рождается при переходе в партию»).
  *
- * Подписка на [events] создаётся в [init] в переданном [scope]: `MonthClosed` наполняет
- * очередь начислениями в порядке payload, `YearClosed` — одним поздравлением с баннером
- * из контента ядра; оба вида встают в одну очередь по порядку прибытия. [message]
- * отдаёт текущее сообщение единого типа [PartyMessage], [confirmCurrentMessage]
- * открывает следующее.
+ * Подписка на [events] создаётся в [init] в переданном [scope]: `MonthClosed` кладёт
+ * ровно одно сообщение-отчёт, собранное из payload, — пустой отчёт не наполняет очередь
+ * и не открывает паузу; `YearClosed` — одно поздравление с баннером из контента ядра;
+ * оба вида встают в одну очередь по порядку прибытия. [message] отдаёт текущее
+ * сообщение единого типа [PartyMessage], [confirmCurrentMessage] открывает следующее.
  * Обработка события снапшот не меняет: [state] — единственный источник истины.
  * Жизнью подписки управляет точка сборки: scope партии отменяется вместе с партией
  * (design `add-month-events-ui` §«Потребитель событий в `PartyComponent`»).
@@ -322,20 +321,15 @@ class PartyComponent(
         }
     }
 
-    /** Начисления месяца добавляются в очередь в порядке payload; пустой список — молчание. */
+    /**
+     * Месяц закрыт: ровно одно сообщение-отчёт из `payoutReport`; пустой отчёт —
+     * молчание без очереди и паузы. Прежние поля события не разворачиваются в
+     * отдельные сообщения: пункты не додумываются из `taxes`/`bankUpdate`
+     * (spec `game/month-messages`, MODIFIED «Отображение только из payload»).
+     */
     private fun enqueueMonth(event: MonthClosed) {
-        if (event.taxes.isEmpty()) {
-            return
-        }
-
-        appendToQueue(
-            event.taxes.map { charge ->
-                PartyMessage(
-                    title = MonthMessages.title(charge.kind),
-                    line = MonthMessages.chargeLine(charge.amount),
-                )
-            },
-        )
+        val message = PayoutReportMessages.from(event.payoutReport) ?: return
+        appendToQueue(listOf(message))
     }
 
     /** `YearClosed` — ровно одно поздравление; payload года для текста не используется. */

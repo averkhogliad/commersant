@@ -1,14 +1,17 @@
 package net.averkhoglyad.commersant.core.domain.content
 
+import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
- * Тексты месячных сообщений из контента ядра (spec `add-month-events-ui`, R-MM5):
- * точные строки оригинала, отображение всех видов начисления и границы округления.
+ * Тексты месячных сообщений и отчёта о выплатах из контента ядра (spec
+ * `add-month-payout-report`): точные строки оригинала и новых констант, отображение
+ * всех видов начисления и статьи отчёта, границы округления.
  */
 class MonthMessagesTest {
 
@@ -45,6 +48,64 @@ class MonthMessagesTest {
         )
 
         assertEquals(expected, TaxKind.entries.associateWith { MonthMessages.title(it) })
+    }
+
+    // Строки CS 0000 §14.1: 0189 «С Вас за прошлый месяц - », 01A3 «Налоговая инспекция»
+
+    @Test
+    fun `report strings keep canonical and new content values`() {
+        assertEquals("С Вас за прошлый месяц - ", MonthMessages.REPORT_TITLE)
+        assertEquals("Налоговая инспекция", MonthMessages.INCOME_TAX_TITLE)
+        assertEquals("Выплата вклада", MonthMessages.DEPOSIT_PAYOUT_TITLE)
+        assertEquals("Погашение кредита", MonthMessages.LOAN_REPAYMENT_TITLE)
+        assertEquals("Итого", MonthMessages.TOTAL_TITLE)
+    }
+
+    @Test
+    fun `report title keeps canonical hyphen and trailing space`() {
+        assertTrue(MonthMessages.REPORT_TITLE.endsWith(" - "))
+    }
+
+    @Test
+    fun `payout label resolves every payout kind`() {
+        val expected = mapOf(
+            PayoutKind.INCOME_TAX to "Налоговая инспекция",
+            PayoutKind.HOUSE_BILL to "Счет за дом",
+            PayoutKind.LAND_BILL to "Счет за землю",
+            PayoutKind.DEPOSIT_PAYOUT to "Выплата вклада",
+            PayoutKind.LOAN_REPAYMENT to "Погашение кредита",
+        )
+
+        assertEquals(expected, PayoutKind.entries.associateWith { MonthMessages.payoutLabel(it) })
+    }
+
+    @Test
+    fun `payout label reuses existing bill titles`() {
+        assertEquals(MonthMessages.HOUSE_TITLE, MonthMessages.payoutLabel(PayoutKind.HOUSE_BILL))
+        assertEquals(MonthMessages.LAND_TITLE, MonthMessages.payoutLabel(PayoutKind.LAND_BILL))
+    }
+
+    @Test
+    fun `bill titles are declared once`() {
+        val stringConstants = MonthMessages::class.java.declaredFields
+            .filter { field -> field.type == String::class.java }
+            .associate { field -> field.name to field.get(null) as String }
+
+        assertEquals(
+            listOf("HOUSE_TITLE"),
+            stringConstants.filterValues { value -> value == "Счет за дом" }.keys.toList(),
+        )
+        assertEquals(
+            listOf("LAND_TITLE"),
+            stringConstants.filterValues { value -> value == "Счет за землю" }.keys.toList(),
+        )
+    }
+
+    @Test
+    fun `payout labels are distinct per kind`() {
+        val labels = PayoutKind.entries.map { kind -> MonthMessages.payoutLabel(kind) }
+
+        assertEquals(labels.size, labels.toSet().size)
     }
 
     // Границы округления представления: 200.49 → 200, 200.50 → 201
