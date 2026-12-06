@@ -21,6 +21,7 @@ import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import net.averkhoglyad.commersant.ui.shared.content.PlayerNameDefaults
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -61,7 +62,7 @@ class NameInputComponentTest {
     fun `starts with default name`() {
         val component = NameInputComponent(onConfirm = {})
 
-        assertEquals(PlayerName.DEFAULT, component.state.value.value)
+        assertEquals(PlayerNameDefaults.DEFAULT, component.state.value.value)
         assertTrue(component.state.value.isConfirmEnabled)
     }
 
@@ -158,9 +159,9 @@ class RootComponentTest {
         root.newParty()
         root.nameInput().onConfirm()
 
-        assertEquals(listOf(PlayerName.DEFAULT), startedNames)
+        assertEquals(listOf(PlayerNameDefaults.DEFAULT), startedNames)
         val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
-        assertEquals(PlayerName.DEFAULT, party.component.state.value.player.name)
+        assertEquals(PlayerNameDefaults.DEFAULT, party.component.state.value.player.name)
     }
 
     @Test
@@ -242,7 +243,7 @@ class RootComponentTest {
         root.newParty()
         root.nameInput().onConfirm()
 
-        assertEquals(listOf(PlayerName.DEFAULT), startedNames)
+        assertEquals(listOf(PlayerNameDefaults.DEFAULT), startedNames)
         val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
 
         // Поток состояния активен: снапшот доступен сразу, без дополнительного ввода игрока
@@ -306,7 +307,7 @@ class RootComponentTest {
 
         // Эталон: тот же сид, старт израсходовал те же розыгрыши, месяц — следующие.
         val referenceRandom = SeededRandomSource(seed = 42)
-        val referenceStart = startNewGame(PlayerName.DEFAULT, StartGameConfig(), referenceRandom)
+        val referenceStart = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), referenceRandom)
         val referenceMonth = MonthClose.close(
             session = referenceStart,
             previousDate = JANUARY_31,
@@ -332,7 +333,7 @@ class RootComponentTest {
         root.nameInput().onConfirm()
 
         val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
-        val expected = startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
+        val expected = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
 
         assertEquals(expected, party.component.state.value)
     }

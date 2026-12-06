@@ -12,9 +12,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.math.BigDecimal
 import java.util.Locale
-import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Player
+import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

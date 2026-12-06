@@ -26,9 +26,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import net.averkhoglyad.commersant.core.domain.content.BankMessages
-import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.ui.shared.content.BankMessages
+import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.BankOperationKind
 import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
 import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat

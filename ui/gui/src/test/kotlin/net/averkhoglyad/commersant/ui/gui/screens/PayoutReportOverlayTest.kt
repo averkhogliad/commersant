@@ -21,12 +21,12 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.math.BigDecimal
-import net.averkhoglyad.commersant.core.domain.content.MonthMessages
-import net.averkhoglyad.commersant.core.domain.content.YearGreeting
 import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
 import net.averkhoglyad.commersant.core.domain.event.PayoutItem
 import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.PayoutReport
+import net.averkhoglyad.commersant.ui.shared.content.MonthMessages
+import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
 import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.party.PayoutReportLine
 import net.averkhoglyad.commersant.ui.shared.party.PayoutReportMessage

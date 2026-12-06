@@ -37,12 +37,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToLong
-import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.World
+import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.BankOperationKind
 import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
 import net.averkhoglyad.commersant.ui.shared.party.EstateAsset

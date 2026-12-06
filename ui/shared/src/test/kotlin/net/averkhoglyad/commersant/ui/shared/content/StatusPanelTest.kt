@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.core.domain.content
+package net.averkhoglyad.commersant.ui.shared.content
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

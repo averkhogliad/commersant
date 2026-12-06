@@ -1,9 +1,9 @@
-package net.averkhoglyad.commersant.core.domain.content
+package net.averkhoglyad.commersant.ui.shared.content
 
 import kotlin.math.roundToInt
 
 /**
- * Тексты панели статуса — контент ядра дословно (ADR 0004).
+ * Тексты панели статуса — контент-слой общего UI-модуля дословно.
  *
  * Источник: корпус контента `docs/original/9_content_catalog.md` §13 «Панель статуса»,
  * CS `0000` (внутренние пробелы сохранены как в дампе; CP866 — UTF-8, без нормализации).

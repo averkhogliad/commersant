@@ -6,11 +6,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import net.averkhoglyad.commersant.core.application.time.GameEngine
 import net.averkhoglyad.commersant.core.application.time.GameTicker
-import net.averkhoglyad.commersant.core.domain.content.YearGreeting
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
 
 /**
  * Партия: живой движок, поток его полного снапшота и координация модальных сцен.

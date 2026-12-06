@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
+import net.averkhoglyad.commersant.ui.shared.content.PlayerNameDefaults
 
 /**
  * Состояние диалога ввода имени.
@@ -28,7 +29,7 @@ class NameInputComponent(
     private val onConfirm: (String) -> Unit,
 ) {
 
-    private val _state = MutableStateFlow(NameInputState(value = PlayerName.DEFAULT))
+    private val _state = MutableStateFlow(NameInputState(value = PlayerNameDefaults.DEFAULT))
 
     val state: StateFlow<NameInputState> = _state.asStateFlow()
 

@@ -21,8 +21,8 @@ import net.averkhoglyad.commersant.core.application.time.GameTicker
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.Estate
-import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import net.averkhoglyad.commersant.ui.shared.content.PlayerNameDefaults
 import java.math.BigDecimal
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -236,7 +236,7 @@ internal fun createEstateEngine(
     scope: CoroutineScope,
     balance: String = "50000.00",
 ): GameEngine {
-    val base = startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
+    val base = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
     val zero = BigDecimal("0.00")
     val session = base.copy(
         player = base.player.copy(balance = BigDecimal(balance)),

@@ -26,9 +26,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
 import kotlin.math.roundToLong
-import net.averkhoglyad.commersant.core.domain.content.EstateMessages
-import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
+import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
 import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
 import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat

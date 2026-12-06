@@ -11,9 +11,6 @@ object PlayerName {
     /** Предельная длина имени в символах. */
     const val MAX_LENGTH: Int = 10
 
-    /** Значение поля по умолчанию в диалоге ввода имени. */
-    const val DEFAULT: String = "Игрок"
-
     /** Имя допустимо, если оно непусто и не длиннее [MAX_LENGTH]. */
     fun isValid(name: String): Boolean = name.isNotBlank() && name.length <= MAX_LENGTH
 }

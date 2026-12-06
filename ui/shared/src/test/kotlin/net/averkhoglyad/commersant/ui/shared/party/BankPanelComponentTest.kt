@@ -5,9 +5,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import net.averkhoglyad.commersant.core.application.time.GameEngine
-import net.averkhoglyad.commersant.core.domain.content.BankMessages
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationRejectionReason
+import net.averkhoglyad.commersant.ui.shared.content.BankMessages
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import kotlin.test.assertEquals

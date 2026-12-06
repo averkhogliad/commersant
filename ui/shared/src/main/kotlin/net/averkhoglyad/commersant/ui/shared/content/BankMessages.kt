@@ -1,7 +1,7 @@
-package net.averkhoglyad.commersant.core.domain.content
+package net.averkhoglyad.commersant.ui.shared.content
 
 /**
- * Тексты банка (F1) — контент ядра дословно (ADR 0004).
+ * Тексты банка (F1) — контент-слой общего UI-модуля дословно.
  *
  * Источник: корпус контента `docs/original/9_content_catalog.md` §14.3 «Банк (F1)»,
  * CS `0000` (CP866 — UTF-8, без нормализации; завершающие `:`, `&` и `!` — часть

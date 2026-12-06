@@ -1,7 +1,7 @@
-package net.averkhoglyad.commersant.core.domain.content
+package net.averkhoglyad.commersant.ui.shared.content
 
 /**
- * Тексты годового баннера YearGreeting — контент ядра дословно (ADR 0004).
+ * Тексты годового баннера YearGreeting — контент-слой общего UI-модуля дословно.
  *
  * Источник: `reverse/disasm/strings.txt` @0c46c/@0c475 (CS `0ab6:190C`/`0ab6:1915`),
  * `STATE_7.48` §13.Y: две раздельные строки с сохранёнными граничными пробелами.

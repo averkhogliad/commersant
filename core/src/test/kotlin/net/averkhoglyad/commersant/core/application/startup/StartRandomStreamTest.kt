@@ -2,7 +2,6 @@ package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.application.month.MonthClose
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import java.math.BigDecimal
@@ -45,7 +44,7 @@ class StartRandomStreamTest {
     fun `start spends the reference draws and leaves the month script untouched`() {
         val random = StartThenMonthScriptedRandomSource(seed = SEED, monthScript = maySevenDrawScript())
 
-        startNewGame(PlayerName.DEFAULT, StartGameConfig(), random)
+        startNewGame("Игрок", StartGameConfig(), random)
 
         // Эталон старта: 40 целочисленных розыгрышей (мир 4, истории цен 24, глобальные
         // параметры 5, имущество и баланс 5, паспорт 2) и 50 дробных (заметность и
@@ -61,7 +60,7 @@ class StartRandomStreamTest {
     @Test
     fun `after start the same source continues the canonical may close script`() {
         val random = StartThenMonthScriptedRandomSource(seed = SEED, monthScript = maySevenDrawScript())
-        val started = startNewGame(PlayerName.DEFAULT, StartGameConfig(), random)
+        val started = startNewGame("Игрок", StartGameConfig(), random)
 
         assertEquals(START_INT_DRAWS, random.startIntDraws)
         assertEquals(START_DOUBLE_DRAWS, random.startDoubleDraws)
@@ -85,7 +84,7 @@ class StartRandomStreamTest {
     }
 
     private fun newSession(seed: Long): GameSession =
-        startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed))
+        startNewGame("Игрок", StartGameConfig(), SeededRandomSource(seed))
 
     /**
      * Сессия закрытия мая с параметрами канонического сценария `MonthDrawOrderTest`:

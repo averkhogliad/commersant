@@ -46,7 +46,7 @@ class StartNewGameTest {
 
     @Test
     fun `draws unrelated global parameters by separate source calls`() {
-        val session = startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeparateDrawsRandomSource(seed = 42))
+        val session = startNewGame("Игрок", StartGameConfig(), SeparateDrawsRandomSource(seed = 42))
         val world = session.world
 
         assertEquals(8, world.creditInterest)
@@ -107,7 +107,7 @@ class StartNewGameTest {
         val estate = session.estate
         val world = session.world
 
-        assertEquals(PlayerName.DEFAULT, player.name)
+        assertEquals("Игрок", player.name)
         assertInRange(estate.land, 50.0, 99.0)
         assertInRange(estate.oil, 150.0, 299.0)
         assertInRange(player.balance, 30_000, 79_500)
@@ -231,7 +231,7 @@ class StartNewGameTest {
     fun `generates price tables once per player with expected number of draws`() {
         val random = RecordingRandomSource(seed = 42)
 
-        val session = startNewGame(PlayerName.DEFAULT, StartGameConfig(), random)
+        val session = startNewGame("Игрок", StartGameConfig(), random)
 
         val threshold = maxOf(
             minOf((session.player.notability / 20.0).toInt() + 6, AssetPrices.LEVELS_COUNT),
@@ -307,7 +307,7 @@ class StartNewGameTest {
     fun `initialises zero bank state without extra random draws`() {
         val random = RecordingRandomSource(seed = 42)
 
-        val bank = startNewGame(PlayerName.DEFAULT, StartGameConfig(), random).bank
+        val bank = startNewGame("Игрок", StartGameConfig(), random).bank
 
         assertEquals(MoneyMath.of(0), bank.depositsTotal)
         assertEquals(MoneyMath.of(0), bank.loansTotal)
@@ -367,7 +367,7 @@ class StartNewGameTest {
     }
 
     private fun newSession(seed: Long): GameSession =
-        startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed))
+        startNewGame("Игрок", StartGameConfig(), SeededRandomSource(seed))
 
     private fun assertInRange(value: Double, min: Double, max: Double) {
         assertTrue(value in min..max, "$value is out of [$min..$max]")

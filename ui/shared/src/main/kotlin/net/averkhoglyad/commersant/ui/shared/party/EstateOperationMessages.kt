@@ -1,13 +1,13 @@
 package net.averkhoglyad.commersant.ui.shared.party
 
-import net.averkhoglyad.commersant.core.domain.content.EstateMessages
-import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeRejectionReason
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
+import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
+import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 
 /**
  * Фабрика сообщений результата операции с имуществом для единой очереди сообщений партии.

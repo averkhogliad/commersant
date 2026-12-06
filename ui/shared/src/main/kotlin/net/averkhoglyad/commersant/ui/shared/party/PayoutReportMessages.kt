@@ -1,8 +1,8 @@
 package net.averkhoglyad.commersant.ui.shared.party
 
-import net.averkhoglyad.commersant.core.domain.content.MonthMessages
 import net.averkhoglyad.commersant.core.domain.event.PayoutItem
 import net.averkhoglyad.commersant.core.domain.event.PayoutReport
+import net.averkhoglyad.commersant.ui.shared.content.MonthMessages
 
 /**
  * Строка отчёта о расходах: подпись статьи и готовая сумма раздельно.

@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.core.domain.content
+package net.averkhoglyad.commersant.ui.shared.content
 
 import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
@@ -9,7 +9,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 /**
- * Тексты месячных сообщений и отчёта о выплатах из контента ядра (spec
+ * Тексты месячных сообщений и отчёта о выплатах из контент-слоя общего UI-модуля (spec
  * `add-month-payout-report`): точные строки оригинала и новых констант, отображение
  * всех видов начисления и статьи отчёта, границы округления.
  */

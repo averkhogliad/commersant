@@ -1,7 +1,7 @@
-package net.averkhoglyad.commersant.core.domain.content
+package net.averkhoglyad.commersant.ui.shared.content
 
 /**
- * Тексты панели имущества и торговых операций — контент ядра дословно (ADR 0004).
+ * Тексты панели имущества и торговых операций — контент-слой общего UI-модуля дословно.
  *
  * Источник: корпус контента `docs/original/9_content_catalog.md` §14.4–§14.6, CS `0000`
  * (CP866 — UTF-8, без нормализации; ведущие пробелы единиц сохранены как в дампе).

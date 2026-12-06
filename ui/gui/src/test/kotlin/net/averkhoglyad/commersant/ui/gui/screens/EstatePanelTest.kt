@@ -18,7 +18,6 @@ import java.nio.file.Paths
 import java.util.Locale
 import kotlinx.coroutines.flow.StateFlow
 import net.averkhoglyad.commersant.core.application.estate.EstateTrade
-import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
@@ -27,6 +26,7 @@ import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
+import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.PartyComponent
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach

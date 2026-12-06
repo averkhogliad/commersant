@@ -1,10 +1,10 @@
 package net.averkhoglyad.commersant.ui.shared.party
 
-import net.averkhoglyad.commersant.core.domain.content.MonthMessages
 import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
 import net.averkhoglyad.commersant.core.domain.event.PayoutItem
 import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.PayoutReport
+import net.averkhoglyad.commersant.ui.shared.content.MonthMessages
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.util.Locale

@@ -16,10 +16,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import net.averkhoglyad.commersant.core.application.startup.StartGameConfig
 import net.averkhoglyad.commersant.core.application.startup.startNewGame
 import net.averkhoglyad.commersant.core.application.time.GameEngine
-import net.averkhoglyad.commersant.core.domain.content.BankMessages
-import net.averkhoglyad.commersant.core.domain.content.EstateMessages
-import net.averkhoglyad.commersant.core.domain.content.MonthMessages
-import net.averkhoglyad.commersant.core.domain.content.YearGreeting
 import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
@@ -37,9 +33,13 @@ import net.averkhoglyad.commersant.core.domain.session.BankOperationRejectionRea
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
-import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import net.averkhoglyad.commersant.ui.shared.content.BankMessages
+import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
+import net.averkhoglyad.commersant.ui.shared.content.MonthMessages
+import net.averkhoglyad.commersant.ui.shared.content.PlayerNameDefaults
+import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.YearMonth
@@ -1952,7 +1952,7 @@ class PartyComponentTest {
     private fun createEngine(): GameEngine =
         GameEngine(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-            session = startNewGame(PlayerName.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42)),
+            session = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42)),
             random = SeededRandomSource(seed = 42),
             ticker = PartyTestTicker(),
         )

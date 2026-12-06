@@ -1,8 +1,8 @@
 package net.averkhoglyad.commersant.ui.shared.party
 
-import net.averkhoglyad.commersant.core.domain.content.BankMessages
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationRejectionReason
+import net.averkhoglyad.commersant.ui.shared.content.BankMessages
 
 /**
  * Фабрика сообщений результата банковской операции для единой очереди сообщений партии.
