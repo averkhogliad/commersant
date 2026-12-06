@@ -50,7 +50,7 @@ class PartyScreenTest {
         setContent { PartyScreen(TestSessions.startOfDay, paused = false, onTogglePause = {}) }
 
         onNodeWithText("Сегодня :").assertExists()
-        onNodeWithText("1.1.1999, Пятница").assertExists()
+        onNodeWithText("1.1.2000, Суббота").assertExists()
     }
 
     @Test
@@ -62,7 +62,7 @@ class PartyScreenTest {
 
         runOnIdle { session.value = TestSessions.nextDay }
 
-        onNodeWithText("2.1.1999, Суббота").assertExists()
+        onNodeWithText("2.1.2000, Воскресенье").assertExists()
     }
 
     @Test

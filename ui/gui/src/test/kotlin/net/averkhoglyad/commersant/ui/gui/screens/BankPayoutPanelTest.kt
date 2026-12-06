@@ -92,13 +92,13 @@ class BankPayoutPanelTest {
     private val monthWithoutEvents = snapshot("61000.00", "2400.00", "5000.00")
 
     /** Следующий месяц без событий: меняется только дата. */
-    private val monthWithoutEventsNext = monthWithoutEvents.copy(date = LocalDate.of(1999, 2, 1))
+    private val monthWithoutEventsNext = monthWithoutEvents.copy(date = LocalDate.of(2000, 2, 1))
 
     /** Нулевые итоги вкладов и кредитов: обе банковские строки показывают `0`. */
     private val zeroTotals = snapshot("61000.00", "0.00", "0.00")
 
     /** Тот же нулевой банк после смены месяца: меняется только дата. */
-    private val zeroTotalsNext = zeroTotals.copy(date = LocalDate.of(1999, 2, 1))
+    private val zeroTotalsNext = zeroTotals.copy(date = LocalDate.of(2000, 2, 1))
 
     /** Подписи панели — контент ядра; набор не зависит от значений снапшота. */
     private val panelLabels = listOf(
@@ -269,15 +269,15 @@ class BankPayoutPanelTest {
         setContent { PartyScreen(session.value, paused = false, onTogglePause = {}) }
 
         val textsBefore = textNodeCount()
-        assertShownOnce("1.1.1999, Пятница")
+        assertShownOnce("1.1.2000, Суббота")
         assertShownOnce("61000", "2400", "5000")
 
         // Закрытие месяца без событий срока: меняется только дата
         runOnIdle { session.value = monthWithoutEventsNext }
 
         // Финансовые строки не меняются: те же значения по одному узлу
-        assertAbsent("1.1.1999, Пятница")
-        assertShownOnce("1.2.1999, Понедельник")
+        assertAbsent("1.1.2000, Суббота")
+        assertShownOnce("1.2.2000, Вторник")
         assertShownOnce("61000", "2400", "5000")
         assertAbsent("0")
         assertStablePanelRows()
@@ -291,7 +291,7 @@ class BankPayoutPanelTest {
         setContent { PartyScreen(session.value, paused = false, onTogglePause = {}) }
 
         val textsBefore = textNodeCount()
-        assertShownOnce("1.1.1999, Пятница")
+        assertShownOnce("1.1.2000, Суббота")
         assertShownOnce("61000")
         onAllNodesWithText("0").assertCountEquals(2)
         onAllNodesWithText("0.00").assertCountEquals(0)
@@ -300,8 +300,8 @@ class BankPayoutPanelTest {
         runOnIdle { session.value = zeroTotalsNext }
 
         // Баланс остаётся одним узлом; ровно две банковские строки показывают `0`
-        assertAbsent("1.1.1999, Пятница")
-        assertShownOnce("1.2.1999, Понедельник")
+        assertAbsent("1.1.2000, Суббота")
+        assertShownOnce("1.2.2000, Вторник")
         assertShownOnce("61000")
         onAllNodesWithText("0").assertCountEquals(2)
         onAllNodesWithText("0.00").assertCountEquals(0)

@@ -299,7 +299,7 @@ class RootComponentTest {
 
         val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
 
-        // Январь 1999: 31 смена дня доводит дату до 1 февраля и закрывает месяц.
+        // Январь 2000: 31 смена дня доводит дату до 1 февраля и закрывает месяц.
         repeat(JANUARY_DAYS) { ticker.tick(GameTimeConfig.DEFAULT_DAY_DURATION_MILLIS) }
 
         assertEquals(FEBRUARY_1, party.component.state.value.date)
@@ -371,10 +371,10 @@ class RootComponentTest {
         assertIs<RootChild.NameInput>(childStack.value.active.instance).component
 
     private companion object {
-        /** Дней от 1 января до 1 февраля 1999 года. */
+        /** Дней от 1 января до 1 февраля 2000 года. */
         const val JANUARY_DAYS = 31
 
-        val JANUARY_31: LocalDate = LocalDate.of(1999, 1, 31)
-        val FEBRUARY_1: LocalDate = LocalDate.of(1999, 2, 1)
+        val JANUARY_31: LocalDate = LocalDate.of(2000, 1, 31)
+        val FEBRUARY_1: LocalDate = LocalDate.of(2000, 2, 1)
     }
 }

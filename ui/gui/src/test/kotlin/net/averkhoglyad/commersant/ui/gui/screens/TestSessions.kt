@@ -32,7 +32,7 @@ object TestSessions {
     private const val LEVELS: Int = 11
 
     val startOfDay: GameSession = GameSession(
-        date = LocalDate.of(1999, 1, 1),
+        date = LocalDate.of(2000, 1, 1),
         world = World(
             houseTaxMultiplier = 0.07,
             landTaxMultiplier = 0.06,
@@ -81,6 +81,6 @@ object TestSessions {
         ),
     )
 
-    /** Снапшот после смены дня: 2.1.1999, следующий день недели. */
-    val nextDay: GameSession = startOfDay.copy(date = LocalDate.of(1999, 1, 2))
+    /** Снапшот после смены дня: 2.1.2000, следующий день недели. */
+    val nextDay: GameSession = startOfDay.copy(date = LocalDate.of(2000, 1, 2))
 }

@@ -610,7 +610,7 @@ private fun PanelRow(label: String, value: String) {
     }
 }
 
-/** Формат даты «1.1.1999» — слой рендеринга, без вычислений над значениями. */
+/** Формат даты «1.1.2000» — слой рендеринга, без вычислений над значениями. */
 private fun formatDate(date: LocalDate): String =
     "${date.dayOfMonth}.${date.monthValue}.${date.year}"
 

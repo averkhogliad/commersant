@@ -248,7 +248,7 @@ class StartNewGameTest {
     fun `initialises passport by honest calendar`() {
         val birthday = newSession(seed = 42).player.birthday
 
-        assertEquals(LocalDate.of(1999, 1, 1).year, birthday.year)
+        assertEquals(LocalDate.of(2000, 1, 1).year, birthday.year)
         assertTrue(birthday.monthValue in 1..12)
         assertTrue(birthday.dayOfMonth in 1..daysInMonth(birthday.year, birthday.monthValue))
     }
@@ -272,9 +272,9 @@ class StartNewGameTest {
     }
 
     @Test
-    fun `starts party at 1 january 1999`() {
+    fun `starts party at 1 january 2000`() {
         assertEquals(GameSession.START_DATE, newSession(seed = 42).date)
-        assertEquals(LocalDate.of(1999, 1, 1), newSession(seed = 42).date)
+        assertEquals(LocalDate.of(2000, 1, 1), newSession(seed = 42).date)
     }
 
     @Test

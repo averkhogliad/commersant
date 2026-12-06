@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * Панель состояния после декабрьского перехода: снимок партии от 1.1.2000
+ * Панель состояния после декабрьского перехода: снимок партии от 1.1.2001
  * ([net.averkhoglyad.commersant.core.domain.session.GameSession]) отображается
  * панелью как есть — дата, денежные величины и ставки ровно из снапшота.
  *
@@ -54,13 +54,13 @@ class YearPanelTest {
     }
 
     /**
-     * Снапшот «после декабря»: дата 1.1.2000, баланс и обязательства пересчитаны,
+     * Снапшот «после декабря»: дата 1.1.2001, баланс и обязательства пересчитаны,
      * активы, ставки, цены и заметность — новые значения. Значения выбраны так, чтобы не
      * совпадать ни с [TestSessions.startOfDay], ни между собой: отсутствие прежних
      * проверяется точным совпадением текста узла.
      */
     private val afterYear = TestSessions.startOfDay.copy(
-        date = LocalDate.of(2000, 1, 1),
+        date = LocalDate.of(2001, 1, 1),
         world = TestSessions.startOfDay.world.copy(
             houseTaxMultiplier = 0.10,
             landTaxMultiplier = 0.08,
@@ -112,7 +112,7 @@ class YearPanelTest {
         setContent { PartyScreen(afterYear, paused = false, onTogglePause = {}) }
 
         // Новая дата и значения панели — ровно поля снапшота
-        onAllNodesWithText("1.1.2000", substring = true).assertCountEquals(1)
+        onAllNodesWithText("1.1.2001", substring = true).assertCountEquals(1)
         panelValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }
 
         // Значения прежнего снапшота и прежняя дата не остаются на панели
@@ -133,7 +133,7 @@ class YearPanelTest {
             "6000",
         )
         stale.forEach { onAllNodesWithText(it).assertCountEquals(0) }
-        onAllNodesWithText("1.1.1999", substring = true).assertCountEquals(0)
+        onAllNodesWithText("1.1.2000", substring = true).assertCountEquals(0)
 
         // Форматирование сумм прежнее: денежные BigDecimal — целый вид, без scale 2
         val fractional = listOf(
@@ -165,7 +165,7 @@ class YearPanelTest {
             // Декабрьский переход: смена снапшота — актуализация без переверстки
             runOnIdle { session.value = afterYear }
 
-            onAllNodesWithText("1.1.2000", substring = true).assertCountEquals(1)
+            onAllNodesWithText("1.1.2001", substring = true).assertCountEquals(1)
             onAllNodesWithText("61000").assertCountEquals(1)
             assertEquals(textsBefore, textNodeCount(), "панель не добавляет узлов после декабря")
 
@@ -230,7 +230,7 @@ class YearPanelTest {
 
         // Панель показывает ровно снапшот: поздравление не подмешивает ни баланс, ни итоги
         panelValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }
-        onAllNodesWithText("1.1.2000", substring = true).assertCountEquals(1)
+        onAllNodesWithText("1.1.2001", substring = true).assertCountEquals(1)
 
         val summaryFields = listOf("Итоги года", "Итог года", "Итоги", "Итог", "Сводка года")
         summaryFields.forEach { onAllNodesWithText(it).assertCountEquals(0) }

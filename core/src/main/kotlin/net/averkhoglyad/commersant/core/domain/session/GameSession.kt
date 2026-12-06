@@ -22,7 +22,6 @@ data class GameSession(
     val prices: AssetPrices,
 ) {
     companion object {
-        /** Стартовая дата партии — 1.1.1999. */
-        val START_DATE: LocalDate = LocalDate.of(1999, 1, 1)
+        val START_DATE: LocalDate = LocalDate.of(2000, 1, 1)
     }
 }

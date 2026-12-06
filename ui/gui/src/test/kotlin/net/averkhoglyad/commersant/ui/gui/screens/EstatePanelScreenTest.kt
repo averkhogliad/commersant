@@ -181,7 +181,7 @@ class EstatePanelScreenTest {
 
             onAllNodesWithTag(ESTATE_PANEL_OVERLAY_TAG).assertCountEquals(0)
             onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
-            onAllNodesWithText("1.1.1999, Пятница").assertCountEquals(1)
+            onAllNodesWithText("1.1.2000, Суббота").assertCountEquals(1)
         }
 
     @Test
@@ -197,7 +197,7 @@ class EstatePanelScreenTest {
 
         onAllNodesWithTag(ESTATE_PANEL_OVERLAY_TAG).assertCountEquals(1)
         // Доска остаётся под панелью — панель не заменяет экран
-        onAllNodesWithText("1.1.1999, Пятница").assertCountEquals(1)
+        onAllNodesWithText("1.1.2000, Суббота").assertCountEquals(1)
     }
 
     // AC3: содержимое из снапшота, проверки по тегам.

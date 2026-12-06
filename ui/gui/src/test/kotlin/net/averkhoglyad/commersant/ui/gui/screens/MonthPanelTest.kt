@@ -55,7 +55,7 @@ class MonthPanelTest {
      * новое значение не совпадало со старым: отсутствие старых проверяется точно.
      */
     private val afterMonth = TestSessions.startOfDay.copy(
-        date = LocalDate.of(1999, 2, 1),
+        date = LocalDate.of(2000, 2, 1),
         world = TestSessions.startOfDay.world.copy(
             houseTaxMultiplier = 0.11,
             landTaxMultiplier = 0.08,
@@ -187,7 +187,7 @@ class MonthPanelTest {
     private val emptyAccrual = TestSessions.startOfDay.copy(bank = emptyAccrualBank)
 
     /** Тот же пустой банк после закрытия месяца: меняется только дата. */
-    private val emptyAccrualAfterMonth = emptyAccrual.copy(date = LocalDate.of(1999, 2, 1))
+    private val emptyAccrualAfterMonth = emptyAccrual.copy(date = LocalDate.of(2000, 2, 1))
 
     @Test
     fun `panel shows exactly the snapshot values after month`() = runDesktopComposeUiTest {
