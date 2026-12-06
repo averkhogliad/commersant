@@ -5,8 +5,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Тексты банка из контента ядра (spec `polish-estate-bank-panels`, требование
- * «Тексты банка и хром»): точная строка режима §14.3 и неизменность прежних
+ * Тексты банка из контент-слоя общего UI-модуля (spec `polish-estate-bank-panels`,
+ * требование «Тексты банка и хром»): точная строка режима §14.3 и неизменность прежних
  * констант.
  */
 class BankMessagesTest {

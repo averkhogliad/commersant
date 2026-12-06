@@ -62,7 +62,7 @@ class BankPanelTest {
         ),
     )
 
-    /** Подписи панели — контент ядра; набор не зависит от банковских массивов. */
+    /** Подписи панели — контент-слой общего UI-модуля; набор не зависит от банковских массивов. */
     private val panelLabels = listOf(
         StatusPanel.TODAY,
         StatusPanel.ON_ACCOUNT,
@@ -92,7 +92,7 @@ class BankPanelTest {
         onAllNodesWithText("1200").assertCountEquals(0)
         onAllNodesWithText("3000").assertCountEquals(0)
 
-        // Подписи строк — контент ядра, по одному узлу
+        // Подписи строк — контент-слой общего UI-модуля, по одному узлу
         listOf(StatusPanel.OWED_TO_YOU, StatusPanel.YOU_OWE)
             .forEach { onAllNodesWithText(it).assertCountEquals(1) }
     }

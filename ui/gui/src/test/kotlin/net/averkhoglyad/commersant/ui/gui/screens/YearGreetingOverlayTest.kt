@@ -31,7 +31,7 @@ import kotlin.test.assertEquals
  * механика (Enter, NumPadEnter, клик), Space остаётся intent паузы, доска под
  * оверлеем остаётся.
  *
- * Строки баннера берутся из контента ядра, как и сообщение в `PartyComponent`:
+ * Строки баннера берутся из контент-слоя общего UI-модуля, как и сообщение в `PartyComponent`:
  * верстка обязана показать их дословно, не собирая игровые тексты сама.
  */
 class YearGreetingOverlayTest {

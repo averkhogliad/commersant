@@ -100,7 +100,7 @@ class BankPayoutPanelTest {
     /** Тот же нулевой банк после смены месяца: меняется только дата. */
     private val zeroTotalsNext = zeroTotals.copy(date = LocalDate.of(2000, 2, 1))
 
-    /** Подписи панели — контент ядра; набор не зависит от значений снапшота. */
+    /** Подписи панели — контент-слой общего UI-модуля; набор не зависит от значений снапшота. */
     private val panelLabels = listOf(
         StatusPanel.TODAY,
         StatusPanel.ON_ACCOUNT,

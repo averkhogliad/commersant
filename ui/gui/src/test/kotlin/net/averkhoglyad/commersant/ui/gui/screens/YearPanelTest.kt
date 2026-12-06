@@ -169,7 +169,7 @@ class YearPanelTest {
             onAllNodesWithText("61000").assertCountEquals(1)
             assertEquals(textsBefore, textNodeCount(), "панель не добавляет узлов после декабря")
 
-            // Все подписи контента ядра на месте — ровно по одному разу
+            // Все подписи контент-слоя общего UI-модуля на месте — ровно по одному разу
             val labels = listOf(
                 StatusPanel.TODAY,
                 StatusPanel.ON_ACCOUNT,
@@ -203,9 +203,10 @@ class YearPanelTest {
 
     @Test
     fun `open year greeting does not change panel values`() = runDesktopComposeUiTest {
-        // Поздравление — тот же payload, что собирает PartyComponent: баннер из контента
-        // ядра, переданный production-параметром PartyScreen(message = …). Посторонних
-        // узлов нет; блоки панели читают только снапшот.
+        // Поздравление — тот же payload, что собирает PartyComponent: баннер из
+        // контент-слоя общего UI-модуля, переданный production-параметром
+        // PartyScreen(message = …). Посторонних узлов нет; блоки панели читают
+        // только снапшот.
         val greeting = PartyMessage(
             title = null,
             line = "",

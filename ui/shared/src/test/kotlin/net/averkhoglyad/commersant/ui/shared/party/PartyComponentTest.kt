@@ -203,7 +203,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `year closed alone creates a single greeting from the core banner`() {
+    fun `year closed alone creates a single greeting from the content-layer banner`() {
         val events = eventFlow()
         val component = createComponent(events)
 
@@ -2015,7 +2015,7 @@ class PartyComponentTest {
         return PayoutReport(items = items, total = MoneyMath.normalize(total))
     }
 
-    /** Строка отчёта в ожиданиях: подпись из контента ядра и положительная сумма. */
+    /** Строка отчёта в ожиданиях: подпись из контент-слоя общего UI-модуля и положительная сумма. */
     private fun reportLine(label: String, amount: String): PayoutReportLine =
         PayoutReportLine(label = label, amount = amount)
 

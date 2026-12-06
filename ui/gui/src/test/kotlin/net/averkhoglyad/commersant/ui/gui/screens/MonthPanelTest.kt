@@ -110,7 +110,7 @@ class MonthPanelTest {
         ),
     )
 
-    /** Подписи панели — контент ядра; набор не зависит от значений снапшота. */
+    /** Подписи панели — контент-слой общего UI-модуля; набор не зависит от значений снапшота. */
     private val panelLabels = listOf(
         StatusPanel.TODAY,
         StatusPanel.ON_ACCOUNT,
@@ -251,7 +251,7 @@ class MonthPanelTest {
 
     @Test
     fun `open month message does not change panel values`() = runDesktopComposeUiTest {
-        // Сообщение месяца — тот же payload, что собирает PartyComponent (контент ядра),
+        // Сообщение месяца — тот же payload, что собирает PartyComponent (контент-слой общего UI-модуля),
         // и передаётся через production-параметр PartyScreen(message = …): посторонних
         // узлов-сиблингов нет. Оверлей блоки панели не трогает — они читают снапшот.
         val message = PartyMessage(
@@ -361,7 +361,7 @@ class MonthPanelTest {
         onAllNodesWithText("46000").assertCountEquals(1)
         assertEquals(textsBefore, textNodeCount(), "панель не добавляет узлов после месяца")
 
-        // Все подписи контента ядра на месте — ровно по одному разу
+        // Все подписи контент-слоя общего UI-модуля на месте — ровно по одному разу
         val labels = listOf(
             StatusPanel.TODAY,
             StatusPanel.ON_ACCOUNT,

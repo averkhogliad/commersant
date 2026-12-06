@@ -69,7 +69,7 @@ class PartyScreenTest {
     fun `panel labels come from kernel content verbatim`() = runDesktopComposeUiTest {
         setContent { PartyScreen(TestSessions.startOfDay, paused = false, onTogglePause = {}) }
 
-        // Подписи контента ядра — корпус `docs/original/9` §13, дословно
+        // Подписи контент-слоя общего UI-модуля — корпус `docs/original/9` §13, дословно
         val labels = listOf(
             "Сегодня :",
             "У Вас на счету:",
@@ -84,7 +84,7 @@ class PartyScreenTest {
         )
         labels.forEach { onAllNodesWithText(it).assertCountEquals(1) }
 
-        // Подписи цен — константы контента ядра вне корпуса §13 (минимальные наименования)
+        // Подписи цен — константы контент-слоя общего UI-модуля вне корпуса §13 (минимальные наименования)
         listOf(StatusPanel.LAND_PRICE, StatusPanel.OIL_PRICE)
             .forEach { onAllNodesWithText(it).assertCountEquals(1) }
     }
