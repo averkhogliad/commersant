@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import net.averkhoglyad.commersant.ui.shared.startup.NameInputComponent
+import net.averkhoglyad.commersant.ui.shared.party.NameInputComponent
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.ui.shared.startup
+package net.averkhoglyad.commersant.ui.shared.party
 
 /**
  * Модальное сообщение партии единой очереди: отчёт о выплатах месяца, годовое

@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.ui.shared.startup
+package net.averkhoglyad.commersant.ui.shared.party
 
 import com.arkivanov.decompose.ComponentContext
 import com.arkivanov.decompose.router.stack.ChildStack
@@ -6,7 +6,6 @@ import com.arkivanov.decompose.router.stack.StackNavigation
 import com.arkivanov.decompose.router.stack.childStack
 import com.arkivanov.decompose.value.Value
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -39,13 +38,17 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
  * когда партия покидает стек.
  *
  * Источник: design `add-game-startup` §«FSM запуска».
+ *
+ * Scope движка подаётся точкой сборки явно (design `refactor-party-machinery` §D4):
+ * фреймворк-нейтральный модуль не знает о диспетчере платформы; выбор диспетчера —
+ * забота адаптера.
  */
 class RootComponent(
     private val componentContext: ComponentContext,
     private val randomSourceFactory: () -> RandomSource = defaultRandomSourceFactory,
     private val startGame: (name: String, random: RandomSource) -> GameSession = defaultStartGame,
     private val exitApplication: () -> Unit,
-    private val engineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    private val engineScope: CoroutineScope,
     private val tickerFactory: (CoroutineScope) -> GameTicker =
         { scope -> MonotonicGameTicker(clock = SystemClock, scope = scope) },
 ) {

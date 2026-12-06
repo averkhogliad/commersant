@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.ui.shared.startup
+package net.averkhoglyad.commersant.ui.shared.party
 
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset

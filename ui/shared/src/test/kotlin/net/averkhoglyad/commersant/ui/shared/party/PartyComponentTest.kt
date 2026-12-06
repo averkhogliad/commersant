@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.ui.shared.startup
+package net.averkhoglyad.commersant.ui.shared.party
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

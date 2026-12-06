@@ -17,7 +17,7 @@ import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.content.MonthMessages
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.BankState
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
+import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

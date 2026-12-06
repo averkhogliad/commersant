@@ -10,12 +10,18 @@ import com.arkivanov.essenty.lifecycle.LifecycleRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import net.averkhoglyad.commersant.ui.gui.screens.CommersantApp
-import net.averkhoglyad.commersant.ui.shared.startup.RootComponent
+import net.averkhoglyad.commersant.ui.shared.party.RootComponent
 
 /**
  * Точка входа GUI: root-компонент запуска ведёт стек
  * «Меню → Новая игра → Партия» (change `add-gui-layout`).
+ *
+ * Scope движка подаётся точкой сборки явно (design `refactor-party-machinery` §D4):
+ * эквивалент прежнего дефолта компонента — `SupervisorJob` на диспетчере UI-потока.
  */
 fun main() {
     val lifecycle = LifecycleRegistry()
@@ -26,6 +32,7 @@ fun main() {
         RootComponent(
             componentContext = DefaultComponentContext(lifecycle = lifecycle),
             exitApplication = { exitApp() },
+            engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
         )
     }
 

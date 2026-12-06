@@ -3,7 +3,7 @@ package net.averkhoglyad.commersant.ui.gui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import net.averkhoglyad.commersant.ui.gui.theme.CommersantTheme
-import net.averkhoglyad.commersant.ui.shared.startup.RootComponent
+import net.averkhoglyad.commersant.ui.shared.party.RootComponent
 
 /**
  * Корневая точка GUI-адаптера: тема + вёрстка стека состояний root-компонента.

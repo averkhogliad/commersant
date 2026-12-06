@@ -29,9 +29,9 @@ import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.core.domain.content.BankMessages
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-import net.averkhoglyad.commersant.ui.shared.startup.BankOperationKind
-import net.averkhoglyad.commersant.ui.shared.startup.BankPanelState
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
+import net.averkhoglyad.commersant.ui.shared.party.BankOperationKind
+import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
+import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat
 
 /** Тег модального оверлея банковской панели поверх доски экрана партии. */
 internal const val BANK_PANEL_OVERLAY_TAG: String = "bank-panel-overlay"

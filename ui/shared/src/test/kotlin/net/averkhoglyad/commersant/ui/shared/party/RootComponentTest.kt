@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.ui.shared.startup
+package net.averkhoglyad.commersant.ui.shared.party
 
 import com.arkivanov.decompose.DefaultComponentContext
 import com.arkivanov.decompose.DecomposeSettings

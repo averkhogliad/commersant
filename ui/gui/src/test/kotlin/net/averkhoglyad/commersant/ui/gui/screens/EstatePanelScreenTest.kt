@@ -27,10 +27,10 @@ import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.content.EstateMessages
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.Estate
-import net.averkhoglyad.commersant.ui.shared.startup.BankPanelState
-import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
-import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
+import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
+import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
+import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
+import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

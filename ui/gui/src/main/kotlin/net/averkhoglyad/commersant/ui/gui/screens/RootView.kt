@@ -5,8 +5,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
-import net.averkhoglyad.commersant.ui.shared.startup.RootChild
-import net.averkhoglyad.commersant.ui.shared.startup.RootComponent
+import net.averkhoglyad.commersant.ui.shared.party.RootChild
+import net.averkhoglyad.commersant.ui.shared.party.RootComponent
 
 /**
  * Вёрстка корневого стека состояний запуска (ChildStack): экран меню, экран

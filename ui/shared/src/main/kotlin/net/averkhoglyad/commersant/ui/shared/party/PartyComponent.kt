@@ -1,0 +1,310 @@
+package net.averkhoglyad.commersant.ui.shared.party
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import net.averkhoglyad.commersant.core.application.time.GameEngine
+import net.averkhoglyad.commersant.core.application.time.GameTicker
+import net.averkhoglyad.commersant.core.domain.content.YearGreeting
+import net.averkhoglyad.commersant.core.domain.event.GameEvent
+import net.averkhoglyad.commersant.core.domain.event.MonthClosed
+import net.averkhoglyad.commersant.core.domain.event.YearClosed
+import net.averkhoglyad.commersant.core.domain.session.GameSession
+
+/**
+ * Партия: живой движок, поток его полного снапшота и координация модальных сцен.
+ *
+ * Движок создаётся точкой сборки при подтверждении имени (design `add-game-time`
+ * §«Сборка: движок рождается при переходе в партию»). Сцены разрезаны на компоненты
+ * того же пакета (design `refactor-party-machinery` D3): очередь сообщений ведёт
+ * [MessageCenter], банковскую панель — [BankPanelComponent], панель имущества —
+ * [EstatePanelComponent]. Координация транслирует их intents, подписывается на события
+ * движка, применяет правила приоритета (сообщение выше панелей, одновременно открыта
+ * не более одной панели) и синхронизирует единый интервал удержания [PauseHoldComponent]
+ * после каждой мутации сцен.
+ *
+ * Подписка на [events] создаётся в [init] в переданном [scope]: `MonthClosed` кладёт
+ * ровно одно сообщение-отчёт, собранное из payload, — пустой или полностью нулевой
+ * отчёт не наполняет очередь и не открывает паузу; `YearClosed` — одно поздравление
+ * с баннером из контента ядра; оба вида встают в одну очередь по порядку прибытия.
+ * [message] отдаёт текущее сообщение единого типа [PartyMessage], [confirmCurrentMessage]
+ * открывает следующее. Обработка события снапшот не меняет: [state] — единственный
+ * источник истины. Жизнью подписки управляет точка сборки: scope партии отменяется
+ * вместе с партией (design `add-month-events-ui` §«Потребитель событий в `PartyComponent`»).
+ *
+ * Ручная пауза: intent [togglePause] транслируется в [GameTicker.pause]/[GameTicker.resume];
+ * факт паузы публикуется [paused] для индикации на верстке (design `add-gui-layout`
+ * §«Клавиатурная карта»). Решения о движении времени остаются движку и тикеру.
+ *
+ * Пауза на время сообщений и панелей: интервал удержания ведёт [PauseHoldComponent] —
+ * он открывается при первом удержании сцены и закрывается, когда удержаний не осталось;
+ * в нём компонент ставит тикер на паузу и запоминает намерение ручной паузы. Пока
+ * интервал открыт, [togglePause] переключает только это намерение, а тикер остаётся
+ * на паузе. Интервал «сообщение или панель» синхронизируется с состояниями сцен после
+ * каждой мутации: он открывается при первом удержании и закрывается, когда удержаний
+ * не осталось, с сохранением ручного намерения (design `add-month-events-ui`
+ * §«Очередь сообщений и пауза», `add-bank-mechanics-ui` §1–§3).
+ *
+ * Приоритет модальных сцен: при открытом или ожидающем сообщении панель не открывается;
+ * одновременно открыта не более одной панели; сообщение всегда показывается поверх
+ * панели (ADR 0009 §3.3, ADR 0010 §3, design `refactor-party-machinery` D3).
+ */
+class PartyComponent(
+    private val engine: GameEngine,
+    private val ticker: GameTicker,
+    scope: CoroutineScope,
+    events: Flow<GameEvent> = engine.events,
+) {
+
+    /** Наблюдаемое состояние партии: полный иммутабельный снапшот движка. */
+    val state: StateFlow<GameSession> = engine.state
+
+    /** Ручная пауза: источник правды — тикер, компонент не дублирует состояние. */
+    val paused: StateFlow<Boolean> = ticker.paused
+
+    /** Единственный держатель интервала удержания: поля инварианта живут в нём. */
+    private val pauseHold = PauseHoldComponent(ticker)
+
+    /** Единая очередь сообщений: текущее сообщение и ожидающие по прибытию. */
+    private val messageCenter = MessageCenter()
+
+    /** Банковская панель: шаг операции и вызов движка. */
+    private val bankPanelComponent = BankPanelComponent(engine) { messages -> appendToQueue(messages) }
+
+    /** Панель имущества: шаг продажи и торговая операция. */
+    private val estatePanelComponent = EstatePanelComponent(engine) { messages -> appendToQueue(messages) }
+
+    /** Текущее модальное сообщение; `null` — открытых сообщений нет. */
+    val message: StateFlow<PartyMessage?> = messageCenter.message
+
+    /** Банковская панель; `null` — панель закрыта. */
+    val bankPanel: StateFlow<BankPanelState?> = bankPanelComponent.bankPanel
+
+    /**
+     * Панель имущества; `null` — панель закрыта.
+     *
+     * Панель удерживает единый интервал паузы партии: пока она открыта, время стоит.
+     * Намерение ручной паузы фиксируется при открытии панели и восстанавливается после
+     * закрытия, поэтому [togglePause] внутри интервала меняет только намерение, а тикер
+     * остаётся на паузе. Результат операции попадает в единую очередь сообщений
+     * (месячные, годовые и операционные) и показывается через [message]: отдельного
+     * канала, оверлея и паузы у операций нет; сообщение имеет приоритет ввода над
+     * панелью (design `add-estate-trade-ui` §1, §4).
+     */
+    val estatePanel: StateFlow<EstatePanelState?> = estatePanelComponent.estatePanel
+
+    /** Открыто или ожидает ли сообщение: приоритетная модальная сцена. */
+    private val messagesOpen: Boolean
+        get() = messageCenter.isOpen
+
+    /**
+     * Открыта ли хотя бы одна модальная сцена: сообщение, банковская панель или панель
+     * имущества. Значение вычисляется из состояний сцен и передаётся
+     * [PauseHoldComponent.reconcile] после каждой мутации сцен; сам интервал удержания
+     * и его поля принадлежат [PauseHoldComponent], координация лишь вызывает
+     * синхронизацию — отдельных флагов паузы и счётчиков в ней нет
+     * (design `add-bank-mechanics-ui` §3, `refactor-party-machinery` D2).
+     */
+    private val anySceneOpen: Boolean
+        get() = messagesOpen || bankPanel.value != null || estatePanel.value != null
+
+    init {
+        scope.launch {
+            events.collect { event ->
+                when (event) {
+                    is MonthClosed -> enqueueMonth(event)
+                    is YearClosed -> enqueueYearGreeting()
+                }
+            }
+        }
+    }
+
+    /**
+     * Intent паузы. Вне удержаний переключает тикер между pause и resume; пока открыт
+     * единый интервал удержания (сообщение или панель) — переключает только
+     * намерение ручной паузы, тикер остаётся на паузе (время партии не движется, пока
+     * открыто любое сообщение или панель).
+     */
+    fun togglePause() {
+        if (pauseHold.isOpen) {
+            pauseHold.toggleManualIntent()
+            return
+        }
+
+        if (ticker.paused.value) {
+            ticker.resume()
+        } else {
+            ticker.pause()
+        }
+    }
+
+    /**
+     * Intent входа в банковскую панель. При открытом или ожидающем сообщении — no-op:
+     * сообщение — приоритетная модальная сцена. При открытой панели имущества — no-op:
+     * одновременно открыта не более одной панели. Иначе панель открывается в состоянии
+     * по умолчанию и своим появлением удерживает тикер на паузе.
+     * Повторный вызов при открытой панели — no-op.
+     */
+    fun openBankPanel() {
+        if (messagesOpen || bankPanel.value != null || estatePanel.value != null) {
+            return
+        }
+
+        bankPanelComponent.openBankPanel()
+        pauseHold.reconcile(anySceneOpen)
+    }
+
+    /**
+     * Intent выхода из банковской панели. Закрывает панель; если других удержаний нет —
+     * закрывает единый интервал и снимает паузу, когда ручного намерения не было.
+     * При открытом сообщении удержание остаётся: сообщение продолжает показываться.
+     */
+    fun closeBankPanel() {
+        if (bankPanel.value == null) {
+            return
+        }
+
+        bankPanelComponent.closeBankPanel()
+        pauseHold.reconcile(anySceneOpen)
+    }
+
+    /** Трансляция выбора операции в компонент банковской панели. */
+    fun selectBankOperation(kind: BankOperationKind) {
+        bankPanelComponent.selectBankOperation(kind)
+    }
+
+    /** Трансляция отмены шага в компонент банковской панели. */
+    fun cancelBankStep() {
+        bankPanelComponent.cancelBankStep()
+    }
+
+    /** Трансляция ввода суммы в компонент банковской панели. */
+    fun updateBankAmount(text: String) {
+        bankPanelComponent.updateBankAmount(text)
+    }
+
+    /**
+     * Трансляция подтверждения операции в компонент банковской панели: движок
+     * вызывается только при построенном интенте, результат встаёт в единую очередь.
+     */
+    fun confirmBankOperation() {
+        bankPanelComponent.confirmBankOperation()
+    }
+
+    /**
+     * Intent входа в панель имущества. No-op при открытом или ожидающем сообщении
+     * (сообщение — приоритетная модальная сцена), при открытой банковской панели и при
+     * уже открытой панели имущества: одновременно открыта не более одной панели. Иначе
+     * панель открывается в состоянии по умолчанию (актив не выбран) и своим появлением
+     * удерживает тикер на паузе (design `add-estate-trade-ui` §1).
+     */
+    fun openEstatePanel() {
+        if (messagesOpen || bankPanel.value != null || estatePanel.value != null) {
+            return
+        }
+
+        estatePanelComponent.openEstatePanel()
+        pauseHold.reconcile(anySceneOpen)
+    }
+
+    /**
+     * Intent выхода из панели имущества. Закрывает панель; если других удержаний нет —
+     * закрывает единый интервал и снимает паузу, когда ручного намерения не было.
+     * При открытом сообщении удержание остаётся: сообщение продолжает показываться.
+     */
+    fun closeEstatePanel() {
+        if (estatePanel.value == null) {
+            return
+        }
+
+        estatePanelComponent.closeEstatePanel()
+        pauseHold.reconcile(anySceneOpen)
+    }
+
+    /** Трансляция выбора актива в компонент панели имущества. */
+    fun selectEstateAsset(asset: EstateAsset) {
+        estatePanelComponent.selectEstateAsset(asset)
+    }
+
+    /** Трансляция отмены шага продажи в компонент панели имущества. */
+    fun cancelEstateStep() {
+        estatePanelComponent.cancelEstateStep()
+    }
+
+    /** Трансляция ввода количества в компонент панели имущества. */
+    fun updateEstateAmount(text: String) {
+        estatePanelComponent.updateEstateAmount(text)
+    }
+
+    /**
+     * Трансляция подтверждения операции в компонент панели имущества: движок
+     * вызывается только при построенном интенте, сообщение результата строится из
+     * снапшота после сделки и встаёт в единую очередь.
+     */
+    fun confirmEstateOperation() {
+        estatePanelComponent.confirmEstateOperation()
+    }
+
+    /**
+     * Intent подтверждения текущего сообщения: открывает следующее из очереди, после
+     * последнего — открытых сообщений не остаётся. Без открытого сообщения — no-op.
+     * Интервал закрывается, только если после подтверждения не осталось других удержаний
+     * (например, открытой банковской панели).
+     */
+    fun confirmCurrentMessage() {
+        if (message.value == null) {
+            return
+        }
+
+        messageCenter.confirmCurrentMessage()
+        pauseHold.reconcile(anySceneOpen)
+    }
+
+    /**
+     * Месяц закрыт: ровно одно сообщение-отчёт из `payoutReport`; пустой или
+     * полностью нулевой (округлённо) отчёт — молчание без очереди и паузы. Прежние
+     * поля события не разворачиваются в отдельные сообщения: пункты не додумываются
+     * из `taxes`/`bankUpdate` (spec `game/month-messages`, ADDED «Единственное
+     * сообщение из payload закрытия месяца»).
+     */
+    private fun enqueueMonth(event: MonthClosed) {
+        val message = PayoutReportMessages.from(event.payoutReport) ?: return
+        appendToQueue(listOf(message))
+    }
+
+    /** `YearClosed` — ровно одно поздравление; payload года для текста не используется. */
+    private fun enqueueYearGreeting() {
+        appendToQueue(
+            listOf(
+                PartyMessage(
+                    title = null,
+                    line = "",
+                    yearGreeting = YearGreetingBanner(
+                        prefix = YearGreeting.BANNER_PREFIX,
+                        suffix = YearGreeting.BANNER_SUFFIX,
+                    ),
+                ),
+            ),
+        )
+    }
+
+    /**
+     * Единая точка наполнения очереди: месячные начисления, поздравление и результат
+     * банковской или имущественной операции встают в один поток по порядку прибытия.
+     * Пауза ставится при первом удержании, до показа первого сообщения: интервал
+     * синхронизируется до того, как [MessageCenter.enqueue] выставит текущее сообщение;
+     * если интервал уже открыт (сообщением или панелью), повторной паузы нет. Пустой
+     * список интервал не открывает: инвариант «интервал открыт ⇔ есть удержание»
+     * держится и на этом входе.
+     */
+    private fun appendToQueue(messages: List<PartyMessage>) {
+        if (messages.isEmpty()) {
+            return
+        }
+
+        // Порядок «pause → сообщение»: интервал открывается до показа первого сообщения.
+        pauseHold.reconcile(anySceneOpen = true)
+        messageCenter.enqueue(messages)
+    }
+}

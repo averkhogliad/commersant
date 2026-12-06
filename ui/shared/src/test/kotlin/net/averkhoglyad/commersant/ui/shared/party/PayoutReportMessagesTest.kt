@@ -1,4 +1,4 @@
-package net.averkhoglyad.commersant.ui.shared.startup
+package net.averkhoglyad.commersant.ui.shared.party
 
 import net.averkhoglyad.commersant.core.domain.content.MonthMessages
 import net.averkhoglyad.commersant.core.domain.event.PayoutDirection

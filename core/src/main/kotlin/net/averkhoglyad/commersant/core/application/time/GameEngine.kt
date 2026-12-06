@@ -102,6 +102,18 @@ class GameEngine(
         }
     }
 
+    /**
+     * Единая точка публикации снапшота и потока имущества (design D1
+     * `openspec/changes/refactor-party-machinery/design.md`): внутренний [current] и оба
+     * потока обновляются одним блоком, поэтому [estate] всегда равен
+     * [GameSession.estate] актуального [state]. Поле [current] присваивается только здесь.
+     */
+    private fun publish(session: GameSession) {
+        current = session
+        mutableState.value = session
+        mutableEstate.value = session.estate
+    }
+
     /** Подача дельты активного времени, мс; одна смена дня за дельту, избыток отбрасывается. */
     @Synchronized
     fun advance(deltaMillis: Long) {
@@ -117,9 +129,7 @@ class GameEngine(
         val nextDate = GameCalendar.nextDay(previousDate)
 
         if (nextDate.dayOfMonth != 1) {
-            current = current.copy(date = nextDate)
-            mutableState.value = current
-            mutableEstate.value = current.estate
+            publish(current.copy(date = nextDate))
             return
         }
 
@@ -131,9 +141,7 @@ class GameEngine(
         )
 
         // Снапшот обновляется до события: подписчик в обработчике видит уже применённые эффекты.
-        current = monthClose.session.copy(date = nextDate)
-        mutableState.value = current
-        mutableEstate.value = current.estate
+        publish(monthClose.session.copy(date = nextDate))
         mutableEvents.tryEmit(monthClose.event)
 
         // Декабрьская граница месяца совпадает с границей года: наступившее 1 января —
@@ -171,8 +179,7 @@ class GameEngine(
     fun bank(operation: BankOperation): BankOperationResult {
         val outcome = BankOperations.apply(operation, current)
         if (outcome.result is BankOperationResult.Accepted) {
-            current = outcome.session
-            mutableState.value = current
+            publish(outcome.session)
         }
         return outcome.result
     }
@@ -194,9 +201,7 @@ class GameEngine(
     fun trade(intent: EstateTradeIntent): EstateTradeResult {
         val outcome = EstateTrade.apply(intent, current)
         if (outcome.result is EstateTradeResult.Accepted) {
-            current = outcome.session
-            mutableState.value = current
-            mutableEstate.value = current.estate
+            publish(outcome.session)
         }
         return outcome.result
     }

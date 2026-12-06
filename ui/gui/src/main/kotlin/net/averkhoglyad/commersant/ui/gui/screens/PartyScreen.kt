@@ -43,15 +43,15 @@ import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.World
-import net.averkhoglyad.commersant.ui.shared.startup.BankOperationKind
-import net.averkhoglyad.commersant.ui.shared.startup.BankPanelState
-import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
-import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
-import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportLine
-import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportMessage
-import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
+import net.averkhoglyad.commersant.ui.shared.party.BankOperationKind
+import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
+import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
+import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
+import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
+import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat
+import net.averkhoglyad.commersant.ui.shared.party.PayoutReportLine
+import net.averkhoglyad.commersant.ui.shared.party.PayoutReportMessage
+import net.averkhoglyad.commersant.ui.shared.party.YearGreetingBanner
 
 /**
  * Тег корня экрана партии: владелец клавиатуры и фокуса доски и модальных сцен.

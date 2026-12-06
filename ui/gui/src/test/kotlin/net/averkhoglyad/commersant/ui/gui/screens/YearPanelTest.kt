@@ -14,8 +14,8 @@ import java.time.LocalDate
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.content.YearGreeting
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
-import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
+import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
+import net.averkhoglyad.commersant.ui.shared.party.YearGreetingBanner
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

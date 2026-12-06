@@ -17,9 +17,9 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
-import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
-import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
+import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
+import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
+import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test

@@ -27,11 +27,11 @@ import net.averkhoglyad.commersant.core.domain.event.PayoutDirection
 import net.averkhoglyad.commersant.core.domain.event.PayoutItem
 import net.averkhoglyad.commersant.core.domain.event.PayoutKind
 import net.averkhoglyad.commersant.core.domain.event.PayoutReport
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
-import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportLine
-import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportMessage
-import net.averkhoglyad.commersant.ui.shared.startup.PayoutReportMessages
-import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
+import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
+import net.averkhoglyad.commersant.ui.shared.party.PayoutReportLine
+import net.averkhoglyad.commersant.ui.shared.party.PayoutReportMessage
+import net.averkhoglyad.commersant.ui.shared.party.PayoutReportMessages
+import net.averkhoglyad.commersant.ui.shared.party.YearGreetingBanner
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull

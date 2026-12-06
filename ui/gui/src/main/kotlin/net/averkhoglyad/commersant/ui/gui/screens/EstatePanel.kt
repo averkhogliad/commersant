@@ -29,9 +29,9 @@ import kotlin.math.roundToLong
 import net.averkhoglyad.commersant.core.domain.content.EstateMessages
 import net.averkhoglyad.commersant.core.domain.content.StatusPanel
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-import net.averkhoglyad.commersant.ui.shared.startup.EstateAsset
-import net.averkhoglyad.commersant.ui.shared.startup.EstatePanelState
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMoneyFormat
+import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
+import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
+import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat
 
 /** Тег модального оверлея панели имущества поверх доски экрана партии. */
 internal const val ESTATE_PANEL_OVERLAY_TAG: String = "estate-panel-overlay"

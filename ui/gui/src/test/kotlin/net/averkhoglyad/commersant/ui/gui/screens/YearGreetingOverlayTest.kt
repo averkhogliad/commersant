@@ -20,8 +20,8 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.math.BigDecimal
 import net.averkhoglyad.commersant.core.domain.content.MonthMessages
 import net.averkhoglyad.commersant.core.domain.content.YearGreeting
-import net.averkhoglyad.commersant.ui.shared.startup.PartyMessage
-import net.averkhoglyad.commersant.ui.shared.startup.YearGreetingBanner
+import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
+import net.averkhoglyad.commersant.ui.shared.party.YearGreetingBanner
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 

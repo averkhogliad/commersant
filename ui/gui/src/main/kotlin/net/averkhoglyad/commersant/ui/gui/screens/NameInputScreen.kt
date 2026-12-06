@@ -25,7 +25,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
-import net.averkhoglyad.commersant.ui.shared.startup.NameInputComponent
+import net.averkhoglyad.commersant.ui.shared.party.NameInputComponent
 
 /**
  * Экран «Новая игра»: заголовок, поле ввода имени со значением state,
