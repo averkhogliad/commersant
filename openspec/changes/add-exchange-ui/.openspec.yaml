@@ -1,0 +1,4 @@
+schema: agentic
+created: 2026-12-09
+goal: "GUI exchange window (F3): year-by-month price table from the snapshot and
+  oil/land purchase via the existing BuyStockAsset contract"
