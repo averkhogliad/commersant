@@ -1,0 +1,4 @@
+schema: agentic
+created: 2026-12-09
+goal: Enrich the game-session snapshot with full monthly price histories (oil,
+  land) in engine state; single write point on price change
