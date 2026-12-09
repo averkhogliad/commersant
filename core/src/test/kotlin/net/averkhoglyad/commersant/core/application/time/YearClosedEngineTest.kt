@@ -190,9 +190,9 @@ private fun expectedAfterDecemberClose(
             landPrice = BigDecimal(landPrice),
             globalOilPrice = BigDecimal(oilPrice),
             heatingOilCost = BigDecimal(heatingOilCost),
-            // Блок 5: 8000 × (0.1 + 0 + 0.5/3) → 2136; clamp 6a заменяет долговую на 30.
+            // Блок 5: 8000 × (0.1 + 0 + 0.5/3) → 2136; clamp 6a заменяет долговую на 31.
             creditInterest = 2136,
-            debtInterest = 30,
+            debtInterest = 31,
         ),
         player = base.player.copy(
             balance = BigDecimal(balance),
@@ -300,7 +300,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
 
         engine.advance(DAY_MILLIS)
@@ -326,7 +326,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
 
         engine.advance(DAY_MILLIS) // декабрь закрыт без подписчика
@@ -346,7 +346,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             session,
-            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
 
         // Коллекторы на UnconfinedTestDispatcher возобновляются синхронно внутри tryEmit:
@@ -396,7 +396,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
 
         engine.advance(DAY_MILLIS)
@@ -461,7 +461,7 @@ class YearClosedEngineTest {
             val engine = engine(
                 backgroundScope,
                 moneySession(date = previousDate),
-                CountingRandomSource(1, 1, 1, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+                CountingRandomSource(1, 1, 1, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
             )
             val events = collectEvents(engine)
 
@@ -496,7 +496,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
         val events = collectEvents(engine)
 
@@ -536,7 +536,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
         engine.advance(DAY_MILLIS)
         runCurrent()
@@ -558,7 +558,7 @@ class YearClosedEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(date = DEC_31_1999),
-            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
         val events = collectEvents(engine)
 
@@ -584,18 +584,18 @@ class YearClosedEngineTest {
 
     @Test
     fun `year transition adds no random draws beyond the december close`() = runTest {
-        val random = CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75)
+        val random = CountingRandomSource(10_000, 20_000, 5_000, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75)
         val engine = engine(backgroundScope, moneySession(date = DEC_31_1999), random)
 
         engine.advance(DAY_MILLIS)
         runCurrent()
 
         assertEquals(
-            listOf(1..100_000, 1..100_000, 1..100_000, 0..14, 0..6, 0..9),
+            listOf(1..100_000, 1..100_000, 1..100_000, 0..14, 0..6, 0..8),
             random.requestedBounds,
         )
         assertEquals(6, random.drawCount)
-        assertEquals(4, random.doubleCount)
+        assertEquals(6, random.doubleCount)
         assertEquals(0, random.remaining)
     }
 }

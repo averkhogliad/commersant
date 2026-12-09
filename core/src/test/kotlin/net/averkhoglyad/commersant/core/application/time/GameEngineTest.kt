@@ -333,7 +333,7 @@ class GameEngineTest {
     fun `april close publishes one month closed with full payload after snapshot update`() = runTest {
         val session = moneySession(oilPrice = "160.00")
         val random = ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 20, 10, 5, 2)
-            .withDoubles(0.5, 0.5, 0.0, 0.0)
+            .withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.0)
         val engine = engine(backgroundScope, session, random)
 
         // Коллектор подписан на UnconfinedTestDispatcher: его возобновление происходит синхронно
@@ -376,7 +376,7 @@ class GameEngineTest {
         )
         assertEquals(
             listOf(
-                PriceUpdate(PriceAsset.LAND, BigDecimal("250.00"), BigDecimal("260.00")),
+                PriceUpdate(PriceAsset.LAND, BigDecimal("250.00"), BigDecimal("240.00")),
                 PriceUpdate(PriceAsset.OIL, BigDecimal("160.00"), BigDecimal("163.00")),
             ),
             event.priceUpdates,
@@ -404,16 +404,17 @@ class GameEngineTest {
         assertEquals(BigDecimal("650.00"), observed.player.balance)
         assertEquals(BigDecimal("1100.00"), observed.bank.depositsTotal)
         assertEquals(BigDecimal("600.00"), observed.bank.loansTotal)
-        assertEquals(BigDecimal("260.00"), observed.world.landPrice)
+        assertEquals(BigDecimal("240.00"), observed.world.landPrice)
         assertEquals(BigDecimal("163.00"), observed.world.globalOilPrice)
-        assertEquals(BigDecimal("260.00"), observed.monthly.landHistory[MAY_1.monthValue - 1])
+        assertEquals(BigDecimal("240.00"), observed.monthly.landHistory[MAY_1.monthValue - 1])
         assertEquals(BigDecimal("163.00"), observed.monthly.oilHistory[MAY_1.monthValue - 1])
 
         // Движок взял розыгрыши из переданного источника и не создал собственный:
         // три начисления, доля земли (апрель кратен четырём), clamp долговой ставки,
-        // порог блока 6c и розыгрыши формул цен земли и нефти.
+        // порог блока 6c и raw-розыгрыши формул цен: земля — вычитаемое, добавка;
+        // нефть — добавка, вычитаемое.
         assertEquals(
-            listOf(1..100_000, 1..100_000, 1..100_000, 0..6, 0..9, 1..200, 1..100, 1..10, 1..20),
+            listOf(1..100_000, 1..100_000, 1..100_000, 0..6, 0..8, 0..99, 0..199, 0..9, 0..19),
             random.requestedBounds,
         )
         assertEquals(0, random.remaining)
@@ -432,7 +433,7 @@ class GameEngineTest {
             ),
         )
         val random = ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 20, 10, 5, 2)
-            .withDoubles(0.5, 0.5, 0.0, 0.0)
+            .withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.0)
         val engine = engine(backgroundScope, session, random)
         val events = collectEvents(engine)
 
@@ -482,8 +483,8 @@ class GameEngineTest {
     @Test
     fun `december close publishes closed december and moves to january first`() = runTest {
         val session = moneySession(date = LocalDate.of(1999, 12, 31), oilPrice = "160.00")
-        val random = ScriptedRandomSource(1, 1, 1, 0, 0, 0, 10, 1, 2, 1)
-            .withDoubles(0.5, 0.5, 0.0, 0.0)
+        val random = ScriptedRandomSource(1, 1, 1, 0, 0, 0, 10, 1, 1, 2)
+            .withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.0)
         val engine = engine(backgroundScope, session, random)
         val events = collectEvents(engine)
 
@@ -500,13 +501,13 @@ class GameEngineTest {
         assertEquals(3, monthEvent.taxes.size)
         assertEquals(2, monthEvent.priceUpdates.size)
         assertEquals(YearClosed(closedYear = 1999), events[1])
-        assertEquals(BigDecimal("259.00"), engine.state.value.monthly.landHistory[0])
-        assertEquals(BigDecimal("161.00"), engine.state.value.monthly.oilHistory[0])
+        // Земля: 250 − 10 + 1 = 241; нефть: 160 + 1 − 2 = 159.
+        assertEquals(BigDecimal("241.00"), engine.state.value.monthly.landHistory[0])
+        assertEquals(BigDecimal("159.00"), engine.state.value.monthly.oilHistory[0])
 
-        // Годовой переход не добавляет розыгрышей сверх месячных: восемь целых
-        // (три начисления, две доли декабря, clamp долговой ставки, две прибавки цен)
-        // и четыре дробных (отопление, два nextDouble ставок, порог блока 6c);
-        // вычитаемые цен — тоже целые розыгрыши.
+        // Годовой переход не добавляет розыгрышей сверх месячных: десять целых
+        // (три начисления, две доли декабря, clamp долговой ставки, четыре raw-розыгрыша
+        // UpdatePrices) и шесть дробных (отопление, четыре nextDouble ставок, порог блока 6c).
         assertEquals(
             listOf(
                 1..100_000,
@@ -514,11 +515,11 @@ class GameEngineTest {
                 1..100_000,
                 0..14,
                 0..6,
-                0..9,
-                1..200,
-                1..20,
-                1..2,
-                1..20,
+                0..8,
+                0..19,
+                0..199,
+                0..1,
+                0..19,
             ),
             random.requestedBounds,
         )
@@ -531,8 +532,8 @@ class GameEngineTest {
         val engine = engine(
             backgroundScope,
             session,
-            ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 0, 10, 1, 2, 1)
-                .withDoubles(0.5, 0.5, 0.0, 0.0),
+            ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 0, 10, 1, 1, 2)
+                .withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.0),
         )
 
         // Коллектор на UnconfinedTestDispatcher возобновляется синхронно внутри tryEmit:
@@ -560,17 +561,17 @@ class GameEngineTest {
             assertEquals(BigDecimal("650.00"), snapshot.player.balance)
             assertEquals(BigDecimal("1100.00"), snapshot.bank.depositsTotal)
             assertEquals(BigDecimal("600.00"), snapshot.bank.loansTotal)
-            assertEquals(BigDecimal("259.00"), snapshot.world.landPrice)
-            assertEquals(BigDecimal("161.00"), snapshot.world.globalOilPrice)
-            assertEquals(BigDecimal("259.00"), snapshot.monthly.landHistory[0])
-            assertEquals(BigDecimal("161.00"), snapshot.monthly.oilHistory[0])
+            assertEquals(BigDecimal("241.00"), snapshot.world.landPrice)
+            assertEquals(BigDecimal("159.00"), snapshot.world.globalOilPrice)
+            assertEquals(BigDecimal("241.00"), snapshot.monthly.landHistory[0])
+            assertEquals(BigDecimal("159.00"), snapshot.monthly.oilHistory[0])
         }
     }
 
     @Test
     fun `january close publishes month without year closed`() = runTest {
         val session = moneySession(date = LocalDate.of(1999, 1, 31))
-        val engine = engine(backgroundScope, session, ScriptedRandomSource(1, 1, 1, 0).withDoubles(0.5, 0.5, 0.0, 0.75))
+        val engine = engine(backgroundScope, session, ScriptedRandomSource(1, 1, 1, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75))
         val events = collectEvents(engine)
 
         engine.advance(3_000)
@@ -584,7 +585,7 @@ class GameEngineTest {
     @Test
     fun `long delta on december transition publishes exactly one month and year pair`() = runTest {
         val session = moneySession(date = LocalDate.of(1999, 12, 31))
-        val engine = engine(backgroundScope, session, ScriptedRandomSource(1, 1, 1, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75))
+        val engine = engine(backgroundScope, session, ScriptedRandomSource(1, 1, 1, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75))
         val events = collectEvents(engine)
 
         engine.advance(600_000) // намного больше одних игровых суток
@@ -620,7 +621,7 @@ class GameEngineTest {
             val engine = engine(
                 backgroundScope,
                 moneySession(date = previousDate),
-                ScriptedRandomSource(*draws.toIntArray()).withDoubles(0.5, 0.5, 0.0, 0.75),
+                ScriptedRandomSource(*draws.toIntArray()).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
             )
             val events = collectEvents(engine)
 
@@ -659,7 +660,7 @@ class GameEngineTest {
 
     @Test
     fun `long delta closes the month exactly once`() = runTest {
-        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75))
+        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75))
         val events = collectEvents(engine)
 
         engine.advance(600_000) // намного больше одних игровых суток
@@ -677,7 +678,7 @@ class GameEngineTest {
         val engine = engine(
             backgroundScope,
             moneySession(oilPrice = "160.00"),
-            ScriptedRandomSource(1, 1, 1, 0, 0, 20, 10, 5, 2).withDoubles(0.5, 0.5, 0.0, 0.0),
+            ScriptedRandomSource(1, 1, 1, 0, 0, 20, 10, 5, 2).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.0),
         )
 
         engine.advance(3_000)
@@ -685,13 +686,13 @@ class GameEngineTest {
 
         assertEquals(MAY_1, engine.state.value.date)
         assertEquals(BigDecimal("999.97"), engine.state.value.player.balance)
-        assertEquals(BigDecimal("260.00"), engine.state.value.world.landPrice)
+        assertEquals(BigDecimal("240.00"), engine.state.value.world.landPrice)
         assertEquals(BigDecimal("163.00"), engine.state.value.world.globalOilPrice)
     }
 
     @Test
     fun `late subscriber does not receive the old month closed`() = runTest {
-        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75))
+        val engine = engine(backgroundScope, moneySession(), ScriptedRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75))
 
         engine.advance(3_000) // апрель закрыт без подписчика
         runCurrent()
@@ -727,9 +728,9 @@ class GameEngineTest {
         val expected = closed.copy(
             world = closed.world.copy(
                 heatingOilCost = BigDecimal("11.25"),
-                // Блок 5: 8000 × (0.1 + 0 + 0.5/7) → 1374; clamp 6a заменяет долговую на 30.
+                // Блок 5: 8000 × (0.1 + 0 + 0.5/7) → 1374; clamp 6a заменяет долговую на 31.
                 creditInterest = 1374,
-                debtInterest = 30,
+                debtInterest = 31,
             ),
             monthly = session.monthly.copy(
                 landHistory = session.monthly.landHistory.toMutableList().also { it[mayIndex] = BigDecimal("250.00") },
@@ -740,7 +741,7 @@ class GameEngineTest {
         val engine = engine(
             backgroundScope,
             session,
-            ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
 
         // Оба коллектора подписаны на UnconfinedTestDispatcher: снапшот читается в обработчике
@@ -834,9 +835,9 @@ class GameEngineTest {
     @Test
     fun `slot accrual requests no random draws for non-zero and zero slots`() = runTest {
         val slottedRandom = ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 20, 10, 5, 2)
-            .withDoubles(0.5, 0.5, 0.0, 0.0)
+            .withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.0)
         val zeroRandom = ScriptedRandomSource(10_000, 20_000, 5_000, 0, 0, 20, 10, 5, 2)
-            .withDoubles(0.5, 0.5, 0.0, 0.0)
+            .withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.0)
 
         engine(backgroundScope, moneySession(oilPrice = "160.00"), slottedRandom).advance(3_000)
         engine(
@@ -938,7 +939,7 @@ class GameEngineTest {
         val engine = engine(
             backgroundScope,
             session,
-            ScriptedRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            ScriptedRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
 
         // Коллектор на UnconfinedTestDispatcher: обработчик читает поток имущества внутри
@@ -969,7 +970,7 @@ class GameEngineTest {
         val engine = engine(
             backgroundScope,
             session,
-            ScriptedRandomSource(1, 1, 1, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75),
+            ScriptedRandomSource(1, 1, 1, 0, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75),
         )
         val events = collectEvents(engine)
 

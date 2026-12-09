@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
  * [RandomSource]: два прогона с одним сидом дают равные сессии вместе с имуществом,
  * старт расходует эталонные 40 целочисленных и 50 дробных розыгрышей, а тот же экземпляр
  * источника продолжает каноническим сценарием закрытия мая (`MonthDrawOrderTest`:
- * 3 `int` + 4 `double` в прежнем порядке).
+ * 3 `int` + 6 `double` в прежнем порядке).
  *
  * Payload `MonthClosed` тест не конструирует и не читает: раздел имущества события
  * добавляется отдельной задачей (`add-estate-state`, задача 2.1) и на последовательность
@@ -42,7 +42,7 @@ class StartRandomStreamTest {
 
     @Test
     fun `start spends the reference draws and leaves the month script untouched`() {
-        val random = StartThenMonthScriptedRandomSource(seed = SEED, monthScript = maySevenDrawScript())
+        val random = StartThenMonthScriptedRandomSource(seed = SEED, monthScript = mayNineDrawScript())
 
         startNewGame("Игрок", StartGameConfig(), random)
 
@@ -54,12 +54,12 @@ class StartRandomStreamTest {
         assertEquals(START_DOUBLE_DRAWS, random.startDoubleDraws)
 
         // Скрипт месяца не тронут: старт не заглядывает в месячную последовательность.
-        assertEquals(MAY_SEVEN_DRAWS, random.remainingMonthDraws)
+        assertEquals(MAY_NINE_DRAWS, random.remainingMonthDraws)
     }
 
     @Test
     fun `after start the same source continues the canonical may close script`() {
-        val random = StartThenMonthScriptedRandomSource(seed = SEED, monthScript = maySevenDrawScript())
+        val random = StartThenMonthScriptedRandomSource(seed = SEED, monthScript = mayNineDrawScript())
         val started = startNewGame("Игрок", StartGameConfig(), random)
 
         assertEquals(START_INT_DRAWS, random.startIntDraws)
@@ -75,11 +75,11 @@ class StartRandomStreamTest {
             random = random,
         )
 
-        // Канонический сценарий закрытия мая (`MonthDrawOrderTest`): 3 int + 4 double
-        // в прежнем порядке. Лишних обращений нет — скрипт исчерпан ровно семью
+        // Канонический сценарий закрытия мая (`MonthDrawOrderTest`): 3 int + 6 double
+        // в прежнем порядке. Лишних обращений нет — скрипт исчерпан ровно девятью
         // розыгрышами, каждый совпал по типу, границам и значению.
-        assertEquals(MAY_SEVEN_DRAW_ORDER, random.monthCalls)
-        assertEquals(MAY_SEVEN_DRAWS, random.monthCalls.size)
+        assertEquals(MAY_NINE_DRAW_ORDER, random.monthCalls)
+        assertEquals(MAY_NINE_DRAWS, random.monthCalls.size)
         assertEquals(0, random.remainingMonthDraws)
     }
 
@@ -116,7 +116,7 @@ private const val START_INT_DRAWS: Int = 40
 private const val START_DOUBLE_DRAWS: Int = 50
 
 /** Число розыгрышей канонического закрытия мая (`MonthDrawOrderTest`). */
-private const val MAY_SEVEN_DRAWS: Int = 7
+private const val MAY_NINE_DRAWS: Int = 9
 
 private val MAY_31: LocalDate = LocalDate.of(1999, 5, 31)
 private val JUNE_1: LocalDate = LocalDate.of(1999, 6, 1)
@@ -146,23 +146,28 @@ private fun real(value: Double): MonthDraw = MonthDraw.Real(value)
 
 /**
  * Канонический скрипт закрытия мая без условных ветвей (`MonthDrawOrderTest`): три
- * начисления, отопление, `R1`/`R2` блока 5 и порог 6c `0.75` — пересчёта цен нет.
+ * начисления, отопление, `R1`/`R2` долговой пары блока 5, `R1`/`R2` кредитной пары
+ * и порог 6c `0.75` — пересчёта цен нет.
  */
-private fun maySevenDrawScript(): List<MonthDraw> = listOf(
+private fun mayNineDrawScript(): List<MonthDraw> = listOf(
     numbers(1, 100_001, 1), // начисление налога
     numbers(1, 100_001, 2), // счёт за дом
     numbers(1, 100_001, 3), // счёт за землю
     real(0.5), // отопление: закрылся май, K = 4
-    real(0.0), // R1 блока 5
-    real(0.0), // R2 блока 5
+    real(0.0), // R1 долговой пары блока 5
+    real(0.0), // R2 долговой пары блока 5
+    real(0.0), // R1 кредитной пары блока 5
+    real(0.0), // R2 кредитной пары блока 5
     real(0.75), // порог 6c: R >= 0.75 — пересчёта нет
 )
 
-/** Ожидаемый журнал семи розыгрышей мая: порядок и границы обращений. */
-private val MAY_SEVEN_DRAW_ORDER: List<String> = listOf(
+/** Ожидаемый журнал девяти розыгрышей мая: порядок и границы обращений. */
+private val MAY_NINE_DRAW_ORDER: List<String> = listOf(
     "int(1,100001)",
     "int(1,100001)",
     "int(1,100001)",
+    "double",
+    "double",
     "double",
     "double",
     "double",

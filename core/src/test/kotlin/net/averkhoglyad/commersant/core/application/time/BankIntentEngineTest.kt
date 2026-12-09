@@ -230,7 +230,7 @@ class BankIntentEngineTest {
     @Test
     fun `bank operation does not shift month closed sequence on next advance`() = runTest {
         val session = bankSession(date = APRIL_30, debtInterest = 20)
-        val random = ScriptedBankRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.75)
+        val random = ScriptedBankRandomSource(1, 1, 1, 0, 0).withDoubles(0.5, 0.5, 0.0, 0.5, 0.0, 0.75)
         val engine = bankEngine(backgroundScope, session, random)
 
         val events = mutableListOf<GameEvent>()
@@ -257,7 +257,7 @@ class BankIntentEngineTest {
         // Банковский интент не израсходовал ни одного розыгрыша: набор и порядок диапазонов
         // месячного расчёта — прежний (три начисления, доля земли апреля, clamp долговой).
         assertEquals(
-            listOf(1..100_000, 1..100_000, 1..100_000, 0..6, 0..9),
+            listOf(1..100_000, 1..100_000, 1..100_000, 0..6, 0..8),
             random.requestedBounds,
         )
         assertEquals(0, random.remaining)

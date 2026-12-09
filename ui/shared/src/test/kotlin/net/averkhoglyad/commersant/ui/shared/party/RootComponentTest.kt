@@ -26,9 +26,11 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -319,31 +321,176 @@ class RootComponentTest {
         assertEquals(referenceMonth.session.copy(date = FEBRUARY_1), party.component.state.value)
     }
 
+    // 5.2/5.3 Зерно RNG в точке сборки (design `validate-month-formulas`
+    // §«Точка конфигурации зерна RNG»)
+
     @Test
-    fun `default assembly uses seeded source and default start operation`() {
+    fun `default assembly with explicit seed uses seeded source and default start operation`() {
         val lifecycle = LifecycleRegistry(initialState = Lifecycle.State.RESUMED)
         val root = RootComponent(
             componentContext = DefaultComponentContext(lifecycle = lifecycle),
             exitApplication = {},
             engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             tickerFactory = { StubTicker() },
+            seed = EXPLICIT_SEED,
         )
 
         root.newParty()
         root.nameInput().onConfirm()
 
         val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
-        val expected = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
+        val expected = startNewGame(
+            PlayerNameDefaults.DEFAULT,
+            StartGameConfig(),
+            SeededRandomSource(seed = EXPLICIT_SEED),
+        )
 
         assertEquals(expected, party.component.state.value)
     }
 
+    @Test
+    fun `two assembly runs with same explicit seed give identical sessions and month closings`() {
+        fun oneRun(): List<GameSession> {
+            val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val ticker = FlowTicker()
+            val root = createRoot(
+                randomSourceFactory = null,
+                seed = EXPLICIT_SEED,
+                engineScope = engineScope,
+                tickerFactory = { ticker },
+            )
+            root.newParty()
+            root.nameInput().onConfirm()
+            val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
+
+            val snapshots = mutableListOf(party.component.state.value)
+            repeat(JANUARY_DAYS) { ticker.tick(GameTimeConfig.DEFAULT_DAY_DURATION_MILLIS) }
+            snapshots += party.component.state.value
+            repeat(FEBRUARY_DAYS) { ticker.tick(GameTimeConfig.DEFAULT_DAY_DURATION_MILLIS) }
+            snapshots += party.component.state.value
+            return snapshots
+        }
+
+        val first = oneRun()
+        val second = oneRun()
+
+        // Два прогона с одним заданным зерном: совпадают стартовая сессия и снапшоты
+        // на обеих границах месяцев.
+        assertEquals(first, second)
+        assertEquals(GameSession.START_DATE, first[0].date)
+        assertEquals(FEBRUARY_1, first[1].date)
+        assertEquals(MARCH_1, first[2].date)
+
+        // Эталон того же зерна: движок публикует MonthClosed из MonthClose.close по этому
+        // же снапшоту и потоку, поэтому совпадение снапшотов после закрытий означает
+        // совпадение последовательности MonthClosed (январь, затем февраль).
+        val referenceRandom = SeededRandomSource(seed = EXPLICIT_SEED)
+        val referenceStart = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), referenceRandom)
+        val january = MonthClose.close(
+            session = referenceStart,
+            previousDate = JANUARY_31,
+            nextDate = FEBRUARY_1,
+            random = referenceRandom,
+        )
+        val february = MonthClose.close(
+            session = january.session.copy(date = FEBRUARY_28),
+            previousDate = FEBRUARY_28,
+            nextDate = MARCH_1,
+            random = referenceRandom,
+        )
+
+        assertEquals(YearMonth.of(2000, 1), january.event.closedMonth)
+        assertEquals(YearMonth.of(2000, 2), february.event.closedMonth)
+        assertEquals(january.session.copy(date = FEBRUARY_1), first[1])
+        assertEquals(february.session.copy(date = MARCH_1), first[2])
+    }
+
+    @Test
+    fun `default assembly without seed draws a random seed`() {
+        fun oneRun(): GameSession {
+            val root = createRoot(randomSourceFactory = null)
+            root.newParty()
+            root.nameInput().onConfirm()
+            return assertIs<RootChild.Party>(root.childStack.value.active.instance).component.state.value
+        }
+
+        val fixedSeedSession = startNewGame(
+            PlayerNameDefaults.DEFAULT,
+            StartGameConfig(),
+            SeededRandomSource(seed = 42),
+        )
+        val first = oneRun()
+        val second = oneRun()
+
+        // Прод-дефолт больше не закреплён на сиде 42: два запуска без зерна расходятся.
+        assertNotEquals(fixedSeedSession, first)
+        assertNotEquals(first, second)
+    }
+
+    @Test
+    fun `default random source uses the given seed without drawing a random one`() {
+        var seedDraws = 0
+        val source = RootComponent.defaultRandomSource(seed = EXPLICIT_SEED) {
+            seedDraws += 1
+            0L
+        }
+
+        assertEquals(0, seedDraws)
+        assertSameDrawSequence(seed = EXPLICIT_SEED, source = source)
+    }
+
+    @Test
+    fun `default random source draws a random seed when none is given`() {
+        val source = RootComponent.defaultRandomSource(seed = null) { RANDOM_SEED_DRAW }
+
+        assertSameDrawSequence(seed = RANDOM_SEED_DRAW, source = source)
+    }
+
+    @Test
+    fun `injected factory wins over the seed parameter`() {
+        val root = createRoot(
+            randomSourceFactory = { SeededRandomSource(seed = 42) },
+            seed = EXPLICIT_SEED,
+        )
+
+        root.newParty()
+        root.nameInput().onConfirm()
+
+        val party = assertIs<RootChild.Party>(root.childStack.value.active.instance)
+        val factorySession = startNewGame(
+            PlayerNameDefaults.DEFAULT,
+            StartGameConfig(),
+            SeededRandomSource(seed = 42),
+        )
+        val seedSession = startNewGame(
+            PlayerNameDefaults.DEFAULT,
+            StartGameConfig(),
+            SeededRandomSource(seed = EXPLICIT_SEED),
+        )
+
+        // Документированный приоритет: инъецированная фабрика определяет источник,
+        // параметр зерна при этом игнорируется.
+        assertEquals(factorySession, party.component.state.value)
+        assertNotEquals(seedSession, party.component.state.value)
+    }
+
+    private fun assertSameDrawSequence(seed: Long, source: RandomSource) {
+        val expected = SeededRandomSource(seed = seed)
+        repeat(SEQUENCE_DRAWS) {
+            assertEquals(expected.nextDouble(), source.nextDouble())
+        }
+        repeat(SEQUENCE_DRAWS) {
+            assertEquals(expected.nextInt(0, 100), source.nextInt(0, 100))
+        }
+    }
+
     private fun createRoot(
-        randomSourceFactory: () -> RandomSource = { SeededRandomSource(seed = 42) },
+        randomSourceFactory: (() -> RandomSource)? = { SeededRandomSource(seed = 42) },
         startGame: (String, RandomSource) -> GameSession = ::newSession,
         onExit: () -> Unit = {},
         engineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         tickerFactory: (CoroutineScope) -> GameTicker = { StubTicker() },
+        seed: Long? = null,
     ): RootComponent {
         val lifecycle = LifecycleRegistry(initialState = Lifecycle.State.RESUMED)
         return RootComponent(
@@ -353,6 +500,7 @@ class RootComponentTest {
             exitApplication = onExit,
             engineScope = engineScope,
             tickerFactory = tickerFactory,
+            seed = seed,
         )
     }
 
@@ -375,7 +523,21 @@ class RootComponentTest {
         /** Дней от 1 января до 1 февраля 2000 года. */
         const val JANUARY_DAYS = 31
 
+        /** Дней от 1 февраля до 1 марта 2000 года (2000-й — високосный). */
+        const val FEBRUARY_DAYS = 29
+
+        /** Зерно точки сборки в тестах зерна; отличается от сида тест-харнесса 42. */
+        const val EXPLICIT_SEED = 7L
+
+        /** Розыгрыш зерна в детерминированном тесте дефолтной фабрики. */
+        const val RANDOM_SEED_DRAW = 123_456_789L
+
+        /** Число сверяемых розыгрышей одной последовательности. */
+        const val SEQUENCE_DRAWS = 8
+
         val JANUARY_31: LocalDate = LocalDate.of(2000, 1, 31)
         val FEBRUARY_1: LocalDate = LocalDate.of(2000, 2, 1)
+        val FEBRUARY_28: LocalDate = LocalDate.of(2000, 2, 28)
+        val MARCH_1: LocalDate = LocalDate.of(2000, 3, 1)
     }
 }

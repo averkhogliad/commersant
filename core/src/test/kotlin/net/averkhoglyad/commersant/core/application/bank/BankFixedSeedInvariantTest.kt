@@ -61,15 +61,15 @@ private val ZERO_MONEY: BigDecimal = MoneyMath.of(0)
 // повторяют текущий инвариант, закреплённый `MonthDrawOrderTest`).
 private const val HOUSE_TAX_SHARE_UNTIL: Int = 15
 private const val LAND_TAX_SHARE_UNTIL: Int = 7
-private const val DEBT_RATE_CLAMP_UNTIL: Int = 10
+private const val DEBT_RATE_CLAMP_UNTIL: Int = 9
 private const val DEBT_RATE_CLAMP_THRESHOLD: Int = 40
 private const val PRICE_RECALC_THRESHOLD: Double = 0.75
-private const val LAND_PRICE_GAIN_UNTIL: Int = 201
+private const val LAND_PRICE_GAIN_UNTIL: Int = 200
 private const val LAND_PRICE_LOSS_MONTH_FACTOR: Int = 20
 private const val LAND_PRICE_RESET_UNTIL: Int = 200
 private const val LAND_PRICE_RESET_MIN: Int = 200
 private const val OIL_PRICE_GAIN_MONTH_FACTOR: Int = 2
-private const val OIL_PRICE_LOSS_UNTIL: Int = 21
+private const val OIL_PRICE_LOSS_UNTIL: Int = 20
 private const val OIL_PRICE_RESET_UNTIL: Int = 20
 private const val OIL_PRICE_RESET_MIN: Int = 20
 private val LAND_PRICE_MIN: BigDecimal = BigDecimal.valueOf(22L)
@@ -294,8 +294,8 @@ private fun TestScope.playFixedSeedGame(
 /**
  * Проверяет, что закрытие месяца потребило ровно текущий сценарий розыгрышей
  * (`MonthDrawOrderTest`, «Порядок розыгрышей месяца»): три начисления → отопление →
- * условные доли налогов → `R1`/`R2` блока 5 → clamp 6a → порог блока 6c →
- * условные розыгрыши `UpdatePrices`. Clamp 6a при заметности фикстуры (8000)
+ * условные доли налогов → четыре `nextDouble` блока 5 (пара долговой, пара кредитной) →
+ * clamp 6a → порог блока 6c → условные розыгрыши `UpdatePrices`. Clamp 6a при заметности фикстуры (8000)
  * потребляется всегда: ставка блока 5 заведомо больше порога 40. Ролл 6b не
  * потребляется, число обращений выводится из фактических ветвей, а не из
  * устаревшей фиксированной цифры.
@@ -320,8 +320,10 @@ private fun assertMonthCloseDrawInvariant(
     if (closedMonth.monthValue % 4 == 0) {
         draw.numbers(fromInclusive = 0, untilExclusive = LAND_TAX_SHARE_UNTIL)
     }
-    draw.real() // R1 блока 5
-    draw.real() // R2 блока 5
+    draw.real() // R1 долговой пары блока 5
+    draw.real() // R2 долговой пары блока 5
+    draw.real() // R1 кредитной пары блока 5
+    draw.real() // R2 кредитной пары блока 5
     // Заметность фикстуры (8000) даёт ставку блока 5 заведомо больше порога 40,
     // поэтому clamp 6a потребляется в каждом закрытии.
     draw.numbers(fromInclusive = 0, untilExclusive = DEBT_RATE_CLAMP_UNTIL)
@@ -342,11 +344,13 @@ private fun assertMonthCloseDrawInvariant(
     )
 
     if (threshold < PRICE_RECALC_THRESHOLD) {
-        val landGain = draw.numbers(fromInclusive = 1, untilExclusive = LAND_PRICE_GAIN_UNTIL)
+        // UpdatePrices raw-розыгрыши: земля — вычитаемое, затем добавка;
+        // нефть — добавка, затем вычитаемое.
         val landLoss = draw.numbers(
-            fromInclusive = 1,
-            untilExclusive = nextMonth * LAND_PRICE_LOSS_MONTH_FACTOR + 1,
+            fromInclusive = 0,
+            untilExclusive = nextMonth * LAND_PRICE_LOSS_MONTH_FACTOR,
         )
+        val landGain = draw.numbers(fromInclusive = 0, untilExclusive = LAND_PRICE_GAIN_UNTIL)
         val recalculatedLand = MoneyMath.normalize(
             before.world.landPrice.add(BigDecimal.valueOf((landGain - landLoss).toLong())),
         )
@@ -356,8 +360,8 @@ private fun assertMonthCloseDrawInvariant(
             recalculatedLand
         }
 
-        val oilGain = draw.numbers(fromInclusive = 1, untilExclusive = nextMonth * OIL_PRICE_GAIN_MONTH_FACTOR + 1)
-        val oilLoss = draw.numbers(fromInclusive = 1, untilExclusive = OIL_PRICE_LOSS_UNTIL)
+        val oilGain = draw.numbers(fromInclusive = 0, untilExclusive = nextMonth * OIL_PRICE_GAIN_MONTH_FACTOR)
+        val oilLoss = draw.numbers(fromInclusive = 0, untilExclusive = OIL_PRICE_LOSS_UNTIL)
         val recalculatedOil = MoneyMath.normalize(
             before.world.globalOilPrice.add(BigDecimal.valueOf((oilGain - oilLoss).toLong())),
         )

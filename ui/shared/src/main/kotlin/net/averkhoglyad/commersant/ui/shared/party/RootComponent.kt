@@ -19,6 +19,7 @@ import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.ports.clock.SystemClock
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import kotlin.random.Random
 
 /**
  * Корневой компонент запуска: стек состояний «Меню → Ввод имени → Партия».
@@ -27,11 +28,18 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
  *
  * Точка сборки (design `add-game-time` §«Сборка: движок рождается при переходе в партию»,
  * design `add-month-events` §«Единый поток случайности и точка сборки»): по подтверждению
- * имени [randomSourceFactory] создаёт ОДИН источник случайности; он передаётся в операцию
- * старта [startGame] (дефолт — [defaultStartGame]) и в [GameEngine], поэтому месячные
- * расчёты продолжают последовательность старта. В [engineScope] создаются тикер
- * ([tickerFactory]) и движок. Между получением движком сессии и активным потоком
- * состояния нет дополнительного ввода игрока.
+ * имени создаётся ОДИН источник случайности — явно инъецированная [randomSourceFactory]
+ * либо [SeededRandomSource] из зерна [seed]; он передаётся в операцию старта [startGame]
+ * (дефолт — [defaultStartGame]) и в [GameEngine], поэтому месячные расчёты продолжают
+ * последовательность старта. В [engineScope] создаются тикер ([tickerFactory]) и движок.
+ * Между получением движком сессии и активным потоком состояния нет дополнительного
+ * ввода игрока.
+ *
+ * Зерно [seed] (design `validate-month-formulas` §«Точка конфигурации зерна RNG»):
+ * заданное значение делает старт и месячные расчёты воспроизводимыми; `null`
+ * (по умолчанию) — источник строится со случайным зерном `Random.nextLong()`, то есть
+ * прод-запуск недетерминирован. При явной инъекции [randomSourceFactory] зерно
+ * игнорируется: источник полностью определяет фабрика.
  *
  * Партия получает поток событий движка: для неё создаётся отдельный scope (дочерний к
  * [engineScope]), в котором [PartyComponent] подписывается на события; scope отменяется,
@@ -45,12 +53,13 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
  */
 class RootComponent(
     private val componentContext: ComponentContext,
-    private val randomSourceFactory: () -> RandomSource = defaultRandomSourceFactory,
+    private val randomSourceFactory: (() -> RandomSource)? = null,
     private val startGame: (name: String, random: RandomSource) -> GameSession = defaultStartGame,
     private val exitApplication: () -> Unit,
     private val engineScope: CoroutineScope,
     private val tickerFactory: (CoroutineScope) -> GameTicker =
         { scope -> MonotonicGameTicker(clock = SystemClock, scope = scope) },
+    private val seed: Long? = null,
 ) {
 
     private val navigation = StackNavigation<RootConfiguration>()
@@ -125,7 +134,7 @@ class RootComponent(
             return
         }
 
-        val random = randomSourceFactory()
+        val random = randomSourceFactory?.invoke() ?: defaultRandomSource(seed)
         val session = startGame(name, random)
         val ticker = tickerFactory(engineScope)
         partyEngine = GameEngine(scope = engineScope, session = session, random = random, ticker = ticker)
@@ -161,12 +170,18 @@ class RootComponent(
 
     companion object {
 
-        /** Детерминированный сид источника случайности по умолчанию. */
-        private const val DEFAULT_RANDOM_SEED: Long = 42
-
-        /** Дефолтная фабрика источника: сидированный источник — детерминированный запуск. */
-        private val defaultRandomSourceFactory: () -> RandomSource =
-            { SeededRandomSource(seed = DEFAULT_RANDOM_SEED) }
+        /**
+         * Источник случайности точки сборки: заданное [seed] — детерминированный запуск;
+         * `null` — зерно разыгрывается [nextSeed], по умолчанию `Random.nextLong()`.
+         *
+         * [nextSeed] — точка подмены розыгрыша зерна в тестах: при заданном зерне
+         * не вызывается.
+         */
+        internal fun defaultRandomSource(
+            seed: Long?,
+            nextSeed: () -> Long = { Random.nextLong() },
+        ): RandomSource =
+            SeededRandomSource(seed = seed ?: nextSeed())
 
         /** Дефолтная операция старта: тот же источник случайности, что получит движок. */
         private val defaultStartGame: (String, RandomSource) -> GameSession =

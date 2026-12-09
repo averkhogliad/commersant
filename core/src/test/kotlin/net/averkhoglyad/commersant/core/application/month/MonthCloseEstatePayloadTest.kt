@@ -15,13 +15,14 @@ private val JUNE_1 = LocalDate.of(1999, 6, 1)
 
 /**
  * Источник случайности закрытия мая без условных ветвей: три начисления, отопление,
- * `R1`/`R2` блока 5 и порог 6c `0.75` (пересчёта цен нет). Ровно семь розыгрышей;
- * [calls] фиксирует фактический порядок обращений, [remaining] — неопрошенный хвост.
+ * `R1`/`R2` долговой пары блока 5, `R1`/`R2` кредитной пары и порог 6c `0.75`
+ * (пересчёта цен нет). Ровно девять розыгрышей; [calls] фиксирует фактический порядок
+ * обращений, [remaining] — неопрошенный хвост.
  */
 private class EstateRecordingRandomSource : RandomSource {
 
     private val intQueue = ArrayDeque(listOf(1, 2, 3))
-    private val doubleQueue = ArrayDeque(listOf(0.5, 0.0, 0.0, 0.75))
+    private val doubleQueue = ArrayDeque(listOf(0.5, 0.0, 0.0, 0.0, 0.0, 0.75))
 
     /** Журнал фактических обращений в порядке вызова: `int(from,until)` и `double`. */
     val calls = mutableListOf<String>()
@@ -46,11 +47,13 @@ private class EstateRecordingRandomSource : RandomSource {
     }
 }
 
-/** Канонический журнал семи розыгрышей мая без условных ветвей (`MonthDrawOrderTest`). */
-private val MAY_SEVEN_DRAW_ORDER = listOf(
+/** Канонический журнал девяти розыгрышей мая без условных ветвей (`MonthDrawOrderTest`). */
+private val MAY_NINE_DRAW_ORDER = listOf(
     "int(1,100001)",
     "int(1,100001)",
     "int(1,100001)",
+    "double",
+    "double",
     "double",
     "double",
     "double",
@@ -60,7 +63,7 @@ private val MAY_SEVEN_DRAW_ORDER = listOf(
 /**
  * Сборная сессия закрытия мая с заданным имуществом; прочие поля — фикстура.
  * Заметность `340` даёт ставку блока 5 равной `37` — clamp 6a не потребляется,
- * поэтому скрипт закрытия мая без условных ветвей — ровно семь розыгрышей.
+ * поэтому скрипт закрытия мая без условных ветвей — ровно девять розыгрышей.
  */
 private fun maySessionWithEstate(estate: Estate): GameSession {
     val base = TestGameSessions.assembled(date = MAY_31)
@@ -175,7 +178,7 @@ class MonthCloseEstatePayloadTest {
             second,
         )
 
-        assertEquals(MAY_SEVEN_DRAW_ORDER, first.calls)
+        assertEquals(MAY_NINE_DRAW_ORDER, first.calls)
         assertEquals(first.calls, second.calls)
         assertEquals(0, first.remaining)
         assertEquals(0, second.remaining)
