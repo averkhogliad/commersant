@@ -88,14 +88,17 @@ private fun session(
 ): GameSession {
     val base = TestGameSessions.assembled()
     return base.copy(
-        world = base.world.copy(
-            landPrice = BigDecimal(landPrice),
-            globalOilPrice = BigDecimal(oilPrice),
-            creditInterest = creditInterest,
-            debtInterest = debtInterest,
-            houseTaxMultiplier = houseTaxMultiplier,
-            landTaxMultiplier = landTaxMultiplier,
-        ),
+        world = base.world
+            .withPriceRevision(
+                landPrice = BigDecimal(landPrice),
+                oilPrice = BigDecimal(oilPrice),
+            )
+            .copy(
+                creditInterest = creditInterest,
+                debtInterest = debtInterest,
+                houseTaxMultiplier = houseTaxMultiplier,
+                landTaxMultiplier = landTaxMultiplier,
+            ),
         player = base.player.copy(
             notability = notability,
             balance = BigDecimal(balance),
@@ -868,6 +871,87 @@ class MonthCloseTest {
             original.monthly.oilHistory.filterIndexed { index, _ -> index != JUNE_1.monthValue - 1 },
             result.session.monthly.oilHistory.filterIndexed { index, _ -> index != JUNE_1.monthValue - 1 },
         )
+    }
+
+    // Помесячная история цен в World (change add-price-history): закрытие месяца
+    // дописывает ровно одну запись в каждый ряд независимо от результата пересчёта.
+
+    @Test
+    fun `price recalculation appends one world history entry per series`() {
+        val original = session(landPrice = "250.00", oilPrice = "160.00")
+
+        val result = close(
+            original,
+            monthRandom(
+                closedMonth = 5,
+                priceRecalcR = 0.0,
+                landGainDraw = 20,
+                landLossDraw = 10,
+                oilGainDraw = 5,
+                oilLossDraw = 2,
+            ),
+        )
+
+        // Земля: 250 + 20 − 10 = 260; нефть: 160 + 5 − 2 = 163.
+        assertEquals(
+            listOf(BigDecimal("250.00"), BigDecimal("260.00")),
+            result.session.world.landPriceHistory,
+        )
+        assertEquals(
+            listOf(BigDecimal("160.00"), BigDecimal("163.00")),
+            result.session.world.oilPriceHistory,
+        )
+        assertEquals(result.session.world.landPrice, result.session.world.landPriceHistory.last())
+        assertEquals(result.session.world.globalOilPrice, result.session.world.oilPriceHistory.last())
+        // Негатив: прежние записи рядов не меняются закрытием.
+        assertEquals(original.world.landPriceHistory, result.session.world.landPriceHistory.dropLast(1))
+        assertEquals(original.world.oilPriceHistory, result.session.world.oilPriceHistory.dropLast(1))
+    }
+
+    @Test
+    fun `month close without recalculation appends the previous price`() {
+        val original = session(landPrice = "250.00", oilPrice = "160.00")
+
+        val result = close(original, monthRandom(closedMonth = 5, priceRecalcR = 0.75))
+
+        assertEquals(emptyList(), result.event.priceUpdates)
+        assertEquals(
+            listOf(BigDecimal("250.00"), BigDecimal("250.00")),
+            result.session.world.landPriceHistory,
+        )
+        assertEquals(
+            listOf(BigDecimal("160.00"), BigDecimal("160.00")),
+            result.session.world.oilPriceHistory,
+        )
+        assertEquals(original.world.landPriceHistory, result.session.world.landPriceHistory.dropLast(1))
+        assertEquals(original.world.oilPriceHistory, result.session.world.oilPriceHistory.dropLast(1))
+    }
+
+    @Test
+    fun `series of month closes adds exactly one entry per series per close`() {
+        var current = session(landPrice = "250.00", oilPrice = "160.00")
+        val startLandEntries = current.world.landPriceHistory.size
+        val startOilEntries = current.world.oilPriceHistory.size
+        val closes = listOf(
+            Triple(MAY_31, JUNE_1, 5),
+            Triple(LocalDate.of(1999, 6, 30), LocalDate.of(1999, 7, 1), 6),
+            Triple(LocalDate.of(1999, 7, 31), LocalDate.of(1999, 8, 1), 7),
+        )
+
+        closes.forEachIndexed { index, (previousDate, nextDate, closedMonth) ->
+            current = close(
+                current,
+                monthRandom(closedMonth = closedMonth),
+                previousDate,
+                nextDate,
+            ).session
+
+            assertEquals(startLandEntries + index + 1, current.world.landPriceHistory.size)
+            assertEquals(startOilEntries + index + 1, current.world.oilPriceHistory.size)
+            // Инвариант после каждой публикации: последняя запись равна текущей цене.
+            assertEquals(current.world.landPrice, current.world.landPriceHistory.last())
+            assertEquals(current.world.globalOilPrice, current.world.oilPriceHistory.last())
+        }
     }
 
     @Test

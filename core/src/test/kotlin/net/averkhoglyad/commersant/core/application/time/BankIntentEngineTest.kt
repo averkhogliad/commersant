@@ -92,12 +92,12 @@ private fun bankSession(
 ): GameSession {
     val base = TestGameSessions.assembled(date = date)
     return base.copy(
-        world = base.world.copy(
-            landPrice = BigDecimal("250.00"),
-            globalOilPrice = BigDecimal("30.00"),
-            creditInterest = creditInterest,
-            debtInterest = debtInterest,
-        ),
+        world = base.world
+            .withPriceRevision(landPrice = BigDecimal("250.00"), oilPrice = BigDecimal("30.00"))
+            .copy(
+                creditInterest = creditInterest,
+                debtInterest = debtInterest,
+            ),
         player = base.player.copy(balance = BigDecimal(balance)),
         bank = base.bank.copy(
             depositsTotal = BigDecimal(depositsTotal),

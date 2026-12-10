@@ -64,11 +64,12 @@ class YearPanelTest {
         world = TestSessions.startOfDay.world.copy(
             houseTaxMultiplier = 0.10,
             landTaxMultiplier = 0.08,
-            landPrice = BigDecimal("280.00"),
-            globalOilPrice = BigDecimal("33.00"),
             incomeTaxRate = 4.0,
             creditInterest = 14,
             debtInterest = 11,
+        ).withNewMonthPrices(
+            landPrice = BigDecimal("280.00"),
+            oilPrice = BigDecimal("33.00"),
         ),
         player = TestSessions.startOfDay.player.copy(
             balance = BigDecimal("61000.00"),

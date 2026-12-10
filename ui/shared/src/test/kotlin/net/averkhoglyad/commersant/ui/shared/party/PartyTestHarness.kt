@@ -248,9 +248,11 @@ internal fun createEstateEngine(
             oil = 200.0,
             land = 75.0,
         ),
-        world = base.world.copy(
-            globalOilPrice = BigDecimal("30.00"),
+        // Рыночные цены задаются ревизией ряда: фикстура не зависит от разыгранных
+        // на старте значений и валидна при любом результате `startNewGame`.
+        world = base.world.withPriceRevision(
             landPrice = BigDecimal("250.00"),
+            oilPrice = BigDecimal("30.00"),
         ),
         prices = AssetPrices(
             carByLevel = List(11) { index ->

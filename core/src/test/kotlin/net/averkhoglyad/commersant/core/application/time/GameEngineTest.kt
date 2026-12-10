@@ -116,12 +116,12 @@ private fun moneySession(
 ): GameSession {
     val base = TestGameSessions.assembled(date = date)
     return base.copy(
-        world = base.world.copy(
-            landPrice = BigDecimal(landPrice),
-            globalOilPrice = BigDecimal(oilPrice),
-            creditInterest = creditInterest,
-            debtInterest = debtInterest,
-        ),
+        world = base.world
+            .withPriceRevision(landPrice = BigDecimal(landPrice), oilPrice = BigDecimal(oilPrice))
+            .copy(
+                creditInterest = creditInterest,
+                debtInterest = debtInterest,
+            ),
         player = base.player.copy(
             balance = BigDecimal(balance),
         ),
@@ -726,12 +726,14 @@ class GameEngineTest {
             oilPrice = "30.00",
         )
         val expected = closed.copy(
-            world = closed.world.copy(
-                heatingOilCost = BigDecimal("11.25"),
-                // Блок 5: 8000 × (0.1 + 0 + 0.5/7) → 1374; clamp 6a заменяет долговую на 31.
-                creditInterest = 1374,
-                debtInterest = 31,
-            ),
+            world = closed.world
+                .withNewMonthPrices(landPrice = BigDecimal("250.00"), oilPrice = BigDecimal("30.00"))
+                .copy(
+                    heatingOilCost = BigDecimal("11.25"),
+                    // Блок 5: 8000 × (0.1 + 0 + 0.5/7) → 1374; clamp 6a заменяет долговую на 31.
+                    creditInterest = 1374,
+                    debtInterest = 31,
+                ),
             monthly = session.monthly.copy(
                 landHistory = session.monthly.landHistory.toMutableList().also { it[mayIndex] = BigDecimal("250.00") },
                 oilHistory = session.monthly.oilHistory.toMutableList().also { it[mayIndex] = BigDecimal("30.00") },

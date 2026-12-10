@@ -111,9 +111,9 @@ private val JANUARY_1 = LocalDate.of(2000, 1, 1)
 private fun maySession(notability: Double = 340.0): GameSession {
     val base = TestGameSessions.assembled()
     return base.copy(
-        world = base.world.copy(
+        world = base.world.withPriceRevision(
             landPrice = BigDecimal("250.00"),
-            globalOilPrice = BigDecimal("30.00"),
+            oilPrice = BigDecimal("30.00"),
         ),
         player = base.player.copy(notability = notability),
     )
@@ -123,9 +123,9 @@ private fun maySession(notability: Double = 340.0): GameSession {
 private fun decemberSession(notability: Double = 9_000.0): GameSession {
     val base = TestGameSessions.assembled()
     return base.copy(
-        world = base.world.copy(
+        world = base.world.withPriceRevision(
             landPrice = BigDecimal("23.00"),
-            globalOilPrice = BigDecimal("141.00"),
+            oilPrice = BigDecimal("141.00"),
         ),
         player = base.player.copy(notability = notability),
     )

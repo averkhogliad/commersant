@@ -186,7 +186,8 @@ class StartNewGameTest {
             estate.houseValue,
             session.bank.depositsTotal,
             session.bank.loansTotal,
-        ) + session.monthly.landHistory + session.monthly.oilHistory +
+        ) + world.landPriceHistory + world.oilPriceHistory +
+            session.monthly.landHistory + session.monthly.oilHistory +
             session.bank.deposits + session.bank.loans +
             session.prices.carByLevel + session.prices.houseByLevel
 
@@ -280,6 +281,33 @@ class StartNewGameTest {
     @Test
     fun `reproduces session for the same seed`() {
         assertEquals(newSession(seed = 42), newSession(seed = 42))
+    }
+
+    /**
+     * Сценарий «Старт партии» (`game/world`): каждый ряд истории содержит ровно одну
+     * запись, равную стартовой цене ряда, а текущая цена снимка равна этой записи.
+     */
+    @Test
+    fun `starts every price history with a single entry equal to the drawn price`() {
+        val world = newSession(seed = 42).world
+
+        assertEquals(1, world.landPriceHistory.size)
+        assertEquals(1, world.oilPriceHistory.size)
+        assertEquals(listOf(world.landPrice), world.landPriceHistory)
+        assertEquals(listOf(world.globalOilPrice), world.oilPriceHistory)
+    }
+
+    /**
+     * Детерминизм стартового снимка: при равном источнике случайности равны и ряды
+     * истории цен, а не только остальные поля сессии.
+     */
+    @Test
+    fun `reproduces start price histories for the same seed`() {
+        val first = newSession(seed = 42).world
+        val second = newSession(seed = 42).world
+
+        assertEquals(first.landPriceHistory, second.landPriceHistory)
+        assertEquals(first.oilPriceHistory, second.oilPriceHistory)
     }
 
     @Test

@@ -92,11 +92,15 @@ class StartRandomStreamTest {
      * clamp-а), цена земли `250.00` и мировая цена нефти `30.00`. Остальное состояние —
      * стартовая сессия: продолжение потока доказывается на реальном старте, а не на
      * сборной фикстуре.
+     *
+     * Цены задаются единой точкой изменения цены — ревизией последней записи
+     * (`World.withPriceRevision`): переход месяца не имитируется, поэтому ряд остаётся
+     * с одной записью.
      */
     private fun mayCloseSession(started: GameSession): GameSession = started.copy(
-        world = started.world.copy(
+        world = started.world.withPriceRevision(
             landPrice = BigDecimal("250.00"),
-            globalOilPrice = BigDecimal("30.00"),
+            oilPrice = BigDecimal("30.00"),
         ),
         player = started.player.copy(notability = 340.0),
     )

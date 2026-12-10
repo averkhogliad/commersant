@@ -9,6 +9,7 @@ import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
+import net.averkhoglyad.commersant.core.domain.session.World
 import java.io.File
 import java.math.BigDecimal
 import kotlin.test.Test
@@ -23,7 +24,9 @@ import kotlin.test.assertSame
  * «Покупка и продажа уровневых активов», «Покупка и продажа запасных активов»,
  * «Явный результат интента», «Отказ при недостатке средств», «Отказ на границах
  * уровней и запаса», «Отказ при неположительной величине», «Детерминированные
- * цены без источника случайности».
+ * цены без источника случайности»; границы истории цен
+ * (`openspec/changes/add-price-history/specs/game/world/spec.md`, «Торговый интент
+ * не пишет историю», «Отказ не меняет историю»).
  *
  * Фикстура по умолчанию [connected] связна по стоимостям уровней
  * (`carValue == prices.carValue(carLevel)`); фикстура [TestGameSessions.assembled]
@@ -188,7 +191,12 @@ class EstateTradeTest {
     @Test
     fun `sell land credits the current world price of the snapshot`() {
         val base = connected()
-        val input = base.copy(world = base.world.copy(landPrice = MoneyMath.of(400)))
+        val input = base.copy(
+            world = base.world.withPriceRevision(
+                landPrice = MoneyMath.of(400),
+                oilPrice = base.world.globalOilPrice,
+            ),
+        )
         val amount = 10.0
 
         val outcome = EstateTrade.apply(EstateTradeIntent.SellStockAsset(StockAsset.LAND, amount), input)
@@ -212,6 +220,76 @@ class EstateTradeTest {
         assertEquals(BigDecimal("8.33"), input.player.balance - actual.player.balance)
         assertEquals(BigDecimal("99991.67"), actual.player.balance)
         assertMoneyScale(actual.player.balance)
+    }
+
+    // Границы истории цен
+
+    // Ряды цен не меняются операциями, не меняющими цену
+    // (`openspec/changes/add-price-history/specs/game/world/spec.md`).
+
+    @Test
+    fun `successful stock buy changes balance and stock but not price history or current prices`() {
+        val input = connectedWithPriceHistory()
+        val amount = 2.5
+
+        StockAsset.entries.forEach { asset ->
+            val outcome = EstateTrade.apply(EstateTradeIntent.BuyStockAsset(asset, amount), input)
+            val actual = outcome.session
+
+            assertEquals(EstateTradeResult.Accepted, outcome.result, "asset $asset")
+            assertEquals(input.estate.stockOf(asset) + amount, actual.estate.stockOf(asset), "asset $asset")
+            assertEquals(
+                input.player.balance -
+                    MoneyMath.multiplyBy(input.world.stockPrice(asset), BigDecimal.valueOf(amount)),
+                actual.player.balance,
+                "asset $asset",
+            )
+            assertEquals(input.world.landPriceHistory, actual.world.landPriceHistory, "asset $asset")
+            assertEquals(input.world.oilPriceHistory, actual.world.oilPriceHistory, "asset $asset")
+            assertEquals(input.world.landPrice, actual.world.landPrice, "asset $asset")
+            assertEquals(input.world.globalOilPrice, actual.world.globalOilPrice, "asset $asset")
+        }
+    }
+
+    @Test
+    fun `rejected stock buy leaves the snapshot and price history untouched`() {
+        val insufficientFunds = connectedWithPriceHistory(balance = BigDecimal("62.49"))
+        val nonPositiveAmount = connectedWithPriceHistory()
+        val cases = listOf(
+            Triple(
+                EstateTradeIntent.BuyStockAsset(StockAsset.OIL, 2.5),
+                EstateTradeRejectionReason.INSUFFICIENT_FUNDS,
+                insufficientFunds,
+            ),
+            Triple(
+                EstateTradeIntent.BuyStockAsset(StockAsset.OIL, 0.0),
+                EstateTradeRejectionReason.NON_POSITIVE_AMOUNT,
+                nonPositiveAmount,
+            ),
+            Triple(
+                EstateTradeIntent.BuyStockAsset(StockAsset.LAND, -1.0),
+                EstateTradeRejectionReason.NON_POSITIVE_AMOUNT,
+                nonPositiveAmount,
+            ),
+        )
+
+        cases.forEach { (intent, reason, input) ->
+            val outcome = EstateTrade.apply(intent, input)
+
+            assertRejected(reason, outcome, input, "intent $intent")
+            assertEquals(
+                input.world.landPriceHistory,
+                outcome.session.world.landPriceHistory,
+                "intent $intent",
+            )
+            assertEquals(
+                input.world.oilPriceHistory,
+                outcome.session.world.oilPriceHistory,
+                "intent $intent",
+            )
+            assertEquals(input.world.landPrice, outcome.session.world.landPrice, "intent $intent")
+            assertEquals(input.world.globalOilPrice, outcome.session.world.globalOilPrice, "intent $intent")
+        }
     }
 
     // Отказ при недостатке средств
@@ -463,10 +541,37 @@ class EstateTradeTest {
         )
     }
 
+    /**
+     * Связная фикстура с многозаписными рядами цен: текущие цены остаются стартовыми
+     * (250 и 25), предыдущие записи отличны от последней. Замена последней записи или
+     * дописывание записи торговым интентом становятся наблюдаемыми.
+     */
+    private fun connectedWithPriceHistory(
+        balance: BigDecimal = MoneyMath.of(100_000),
+        oil: Double = 200.0,
+        land: Double = 75.0,
+    ): GameSession {
+        val base = connected(balance = balance, oil = oil, land = land)
+        return base.copy(
+            world = base.world
+                .withNewMonthPrices(landPrice = MoneyMath.of(240), oilPrice = MoneyMath.of(24))
+                .withNewMonthPrices(
+                    landPrice = base.world.landPrice,
+                    oilPrice = base.world.globalOilPrice,
+                ),
+        )
+    }
+
     private fun Estate.stockOf(asset: StockAsset): Double =
         when (asset) {
             StockAsset.OIL -> oil
             StockAsset.LAND -> land
+        }
+
+    private fun World.stockPrice(asset: StockAsset): BigDecimal =
+        when (asset) {
+            StockAsset.OIL -> globalOilPrice
+            StockAsset.LAND -> landPrice
         }
 
     /**

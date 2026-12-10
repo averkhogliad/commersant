@@ -49,7 +49,11 @@ import java.time.YearMonth
  *   за границами `[22.0..500.0]` и `[140.0..180.0]`), при `R ≥ 0.75` оставляет цены
  *   нетронутыми и публикует пустой `priceUpdates`;
  * - блок 7: записывает цены наступившего месяца в истории цен текущими значениями
- *   каждый месяц, независимо от результата блока 6c;
+ *   каждый месяц, независимо от результата блока 6c; `World` месяца формируется только
+ *   через `World.withNewMonthPrices` — в дополнение к слотам `monthly` дописывается по
+ *   одной записи в `World.landPriceHistory`/`World.oilPriceHistory` (change
+ *   `add-price-history`), поэтому инвариант «последняя запись = текущая цена» держится
+ *   и при закрытии без пересчёта;
  * - обработка сроков (change `add-bank-payouts`): после истории цен тикает сроки
  *   вкладов и кредитов по всем 12 слотам, выплачивает вклады и погашает кредиты,
  *   достигшие срока: сумма слота вклада начисляется на баланс, сумма слота кредита
@@ -247,16 +251,21 @@ object MonthClose {
         val settled = settleBankTerms(accruedBank, balance)
         val payoutReport = buildPayoutReport(charges)
 
-        val updatedSession = session.copy(
-            world = session.world.copy(
-                landPrice = landPrice,
-                globalOilPrice = oilPrice,
+        // Цена меняется только единой точкой `World`: закрытие месяца дописывает ровно
+        // одну запись в каждый ряд (в том числе при отсутствии пересчёта — значение
+        // прежней цены), инвариант «последняя запись = текущая цена» держит `init`.
+        val updatedWorld = session.world
+            .withNewMonthPrices(landPrice = landPrice, oilPrice = oilPrice)
+            .copy(
                 heatingOilCost = heatingOilCost,
                 houseTaxMultiplier = houseTaxMultiplier,
                 landTaxMultiplier = landTaxMultiplier,
                 creditInterest = creditInterest,
                 debtInterest = debtInterest,
-            ),
+            )
+
+        val updatedSession = session.copy(
+            world = updatedWorld,
             player = session.player.copy(
                 balance = settled.balance,
             ),

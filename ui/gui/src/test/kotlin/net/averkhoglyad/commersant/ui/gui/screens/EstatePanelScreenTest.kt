@@ -788,9 +788,9 @@ class EstatePanelScreenTest {
                     oil = 0.0,
                     land = 0.0,
                 ),
-                world = start.world.copy(
+                world = start.world.withPriceRevision(
                     landPrice = BigDecimal("0.00"),
-                    globalOilPrice = BigDecimal("0.00"),
+                    oilPrice = BigDecimal("0.00"),
                 ),
             )
             setContent {
@@ -883,9 +883,9 @@ class EstatePanelScreenTest {
                     oil = 321.0,
                     land = 42.0,
                 ),
-                world = start.world.copy(
+                world = start.world.withPriceRevision(
                     landPrice = BigDecimal("399.00"),
-                    globalOilPrice = BigDecimal("39.00"),
+                    oilPrice = BigDecimal("39.00"),
                 ),
             )
             runOnIdle { session.value = updated }

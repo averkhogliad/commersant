@@ -59,11 +59,12 @@ class MonthPanelTest {
         world = TestSessions.startOfDay.world.copy(
             houseTaxMultiplier = 0.11,
             landTaxMultiplier = 0.08,
-            landPrice = BigDecimal("310.00"),
-            globalOilPrice = BigDecimal("35.00"),
             incomeTaxRate = 4.0,
             creditInterest = 13,
             debtInterest = 10,
+        ).withNewMonthPrices(
+            landPrice = BigDecimal("310.00"),
+            oilPrice = BigDecimal("35.00"),
         ),
         player = TestSessions.startOfDay.player.copy(
             balance = BigDecimal("46000.00"),
@@ -92,9 +93,9 @@ class MonthPanelTest {
      * обновлений цен в payload события месяца нет.
      */
     private val monthWithoutPriceUpdate = afterMonth.copy(
-        world = afterMonth.world.copy(
+        world = afterMonth.world.withNewMonthPrices(
             landPrice = BigDecimal("250.00"),
-            globalOilPrice = BigDecimal("30.00"),
+            oilPrice = BigDecimal("30.00"),
         ),
     )
 
@@ -104,9 +105,9 @@ class MonthPanelTest {
      * ровно один раз, как цена нефти. [afterMonth] не переиспользуется: там `180` — запас.
      */
     private val boundaryPrices = TestSessions.startOfDay.copy(
-        world = TestSessions.startOfDay.world.copy(
+        world = TestSessions.startOfDay.world.withPriceRevision(
             landPrice = BigDecimal("500.00"),
-            globalOilPrice = BigDecimal("180.00"),
+            oilPrice = BigDecimal("180.00"),
         ),
     )
 
