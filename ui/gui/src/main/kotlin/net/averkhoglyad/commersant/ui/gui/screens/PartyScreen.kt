@@ -51,6 +51,7 @@ import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat
 import net.averkhoglyad.commersant.ui.shared.party.PayoutReportLine
 import net.averkhoglyad.commersant.ui.shared.party.PayoutReportMessage
+import net.averkhoglyad.commersant.ui.shared.party.SecretaryPanelState
 import net.averkhoglyad.commersant.ui.shared.party.YearGreetingBanner
 
 /**
@@ -112,6 +113,16 @@ internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
  * подтверждает сообщение; вне сообщения Space не ставит паузу и попадает в поле
  * количества запасного актива (design `add-estate-trade-ui` §6).
  *
+ * Окно Секретаря — третья модальная поверхность того же механизма: кнопка «Секретарь»
+ * и F9 открывают её, Esc и «Закрыть» закрывают. Окно информационное — шагов и операций
+ * нет; содержимое приходит готовым из [SecretaryPanelState] (сводка снимка и журнал
+ * ядра), вёрстка только размещает значения, игровых текстов не содержит. Окно рисуется
+ * после панелей и до оверлея сообщений: сообщение остаётся выше и перехватывает ввод,
+ * поэтому при открытом сообщении Enter подтверждает сообщение, а Esc, F9 и F1/F4 окно
+ * и панели не трогают. При открытом окне банк и имущество не открываются (эксклюзивность
+ * окон), Space переключает намерение паузы, Esc закрывает окно (design
+ * `add-secretary-ui` §«Компонент и GUI-хром», `game/gui-layout` R11–R13).
+ *
  * Клавиатура модальных сцен (design `polish-estate-bank-panels` §5). Сообщение сохраняет
  * приоритет: Enter подтверждает сообщение, Space ставит паузу, Esc панель не трогает.
  * Панель имущества без шага: `A`/`D`/`Z`/`N` открывают шаг авто/дома/земли/нефти, Esc
@@ -121,8 +132,10 @@ internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
  * Банковская панель без шага: `1` выбирает заём, `0` — вклад, Esc закрывает панель, Enter
  * ничего не делает, Space поглощается. С открытым шагом: Enter подтверждает при
  * `canConfirm`, Esc отменяет только шаг, цифры и Space уходят в поле суммы и операцию не
- * переключают. Фокус: шаг с полем забирает фокус в поле, после отмены, подтверждения и
- * закрытия шага корень экрана снова получает фокус, поэтому повторные нажатия работают.
+ * переключают. Окно Секретаря: Esc закрывает, Enter и символы не действуют, F1/F4 панели
+ * не открывают, Space переключает намерение паузы. Фокус: шаг с полем забирает фокус в
+ * поле, после отмены, подтверждения и закрытия шага или окна корень экрана снова получает
+ * фокус, поэтому повторные нажатия работают.
  */
 @Composable
 fun PartyScreen(
@@ -145,12 +158,16 @@ fun PartyScreen(
     onUpdateEstateAmount: (String) -> Unit = {},
     onConfirmEstateOperation: () -> Unit = {},
     onCancelEstateStep: () -> Unit = {},
+    secretaryPanel: SecretaryPanelState? = null,
+    onOpenSecretaryPanel: () -> Unit = {},
+    onCloseSecretaryPanel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
     val bank = bankPanel
     val estate = estatePanel
-    val entriesEnabled = message == null && bank == null && estate == null
+    val secretary = secretaryPanel
+    val entriesEnabled = message == null && bank == null && estate == null && secretary == null
 
         Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(
@@ -235,12 +252,29 @@ fun PartyScreen(
                                     }
                                 }
                             }
+                            secretary != null -> when (event.key) {
+                                Key.Escape -> {
+                                    onCloseSecretaryPanel()
+                                    true
+                                }
+                                Key.Enter, Key.NumPadEnter -> true
+                                Key.Spacebar -> {
+                                    onTogglePause()
+                                    true
+                                }
+                                // Символы и F1/F4 в окне не действуют: панели не открываются.
+                                else -> false
+                            }
                             event.key == Key.F1 -> {
                                 onOpenBankPanel()
                                 true
                             }
                             event.key == Key.F4 -> {
                                 onOpenEstatePanel()
+                                true
+                            }
+                            event.key == Key.F9 -> {
+                                onOpenSecretaryPanel()
                                 true
                             }
                             event.key == Key.Spacebar -> {
@@ -256,6 +290,7 @@ fun PartyScreen(
                         session = session,
                         onOpenBankPanel = onOpenBankPanel,
                         onOpenEstatePanel = onOpenEstatePanel,
+                        onOpenSecretaryPanel = onOpenSecretaryPanel,
                         entriesEnabled = entriesEnabled,
                     )
                     PauseIndicator(paused)
@@ -293,6 +328,9 @@ fun PartyScreen(
                         onClose = onCloseEstatePanel,
                     )
                 }
+                if (secretary != null) {
+                    SecretaryWindow(panel = secretary, onClose = onCloseSecretaryPanel)
+                }
                 if (message != null) {
                     PartyMessageOverlay(message = message, onConfirm = onConfirmMessage)
                 }
@@ -300,8 +338,8 @@ fun PartyScreen(
         }
 
     // Фокус: шаг с полем забирает фокус в поле (эффект панели), после отмены, подтверждения
-    // и закрытия шага корень снова получает фокус — повторные нажатия клавиш работают.
-    LaunchedEffect(estate == null, estate?.asset, bank == null, bank?.operation) {
+    // и закрытия шага или окна корень снова получает фокус — повторные нажатия клавиш работают.
+    LaunchedEffect(estate == null, estate?.asset, bank == null, bank?.operation, secretary == null) {
         val fieldOpen = estate?.isStock == true || bank?.operation != null
         if (!fieldOpen) {
             focus.requestFocus()
@@ -475,12 +513,13 @@ private fun YearGreetingBannerLines(banner: YearGreetingBanner) {
     }
 }
 
-/** Шапка: дата партии и день недели, кнопки входа в банк и имущество; смена дня обновляет дату. */
+/** Шапка: дата партии и день недели, кнопки входа в банк, имущество и окно Секретаря; смена дня обновляет дату. */
 @Composable
 private fun PartyHeader(
     session: GameSession,
     onOpenBankPanel: () -> Unit,
     onOpenEstatePanel: () -> Unit,
+    onOpenSecretaryPanel: () -> Unit,
     entriesEnabled: Boolean,
 ) {
     val weekday = remember(session.date) {
@@ -517,6 +556,13 @@ private fun PartyHeader(
             modifier = Modifier.testTag(ESTATE_ENTRY_BUTTON_TAG),
         ) {
             Text(ESTATE_ENTRY_LABEL)
+        }
+        TextButton(
+            onClick = onOpenSecretaryPanel,
+            enabled = entriesEnabled,
+            modifier = Modifier.testTag(SECRETARY_ENTRY_BUTTON_TAG),
+        ) {
+            Text(SECRETARY_ENTRY_LABEL)
         }
     }
 }
@@ -612,7 +658,7 @@ private fun PanelRow(label: String, value: String) {
 }
 
 /** Формат даты «1.1.2000» — слой рендеринга, без вычислений над значениями. */
-private fun formatDate(date: LocalDate): String =
+internal fun formatDate(date: LocalDate): String =
     "${date.dayOfMonth}.${date.monthValue}.${date.year}"
 
 /** Название дня недели по локали окружения; тесты фиксируют локаль явно. */

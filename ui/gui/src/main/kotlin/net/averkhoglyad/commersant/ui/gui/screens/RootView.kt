@@ -50,6 +50,9 @@ fun RootView(root: RootComponent, modifier: Modifier = Modifier) {
             onUpdateEstateAmount = child.component::updateEstateAmount,
             onConfirmEstateOperation = child.component::confirmEstateOperation,
             onCancelEstateStep = child.component::cancelEstateStep,
+            secretaryPanel = child.component.secretaryPanel.collectAsState().value,
+            onOpenSecretaryPanel = child.component::openSecretaryPanel,
+            onCloseSecretaryPanel = child.component::closeSecretaryPanel,
             modifier = modifier,
         )
     }
