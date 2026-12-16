@@ -1118,6 +1118,34 @@ class EstateTradeTest {
         }
     }
 
+    @Test
+    fun `nan stock buy amount is rejected as non positive and leaves input snapshot unchanged`() {
+        StockAsset.entries.forEach { asset ->
+            val input = connected()
+            val expected = connected()
+            assertNotSame(input, expected)
+            assertEquals(expected, input)
+
+            val outcome = EstateTrade.apply(
+                EstateTradeIntent.BuyStockAsset(asset, Double.NaN),
+                input,
+                ForbiddenRandomSource(),
+            )
+
+            assertRejected(
+                EstateTradeRejectionReason.NON_POSITIVE_AMOUNT,
+                outcome,
+                input,
+                "asset $asset",
+            )
+            assertEquals(expected.player.balance, outcome.session.player.balance, "asset $asset")
+            assertEquals(expected.estate.oil, outcome.session.estate.oil, "asset $asset")
+            assertEquals(expected.estate.land, outcome.session.estate.land, "asset $asset")
+            assertEquals(expected, outcome.session, "asset $asset")
+            assertEquals(expected, input, "asset $asset input snapshot must stay unchanged")
+        }
+    }
+
     // Детерминизм
 
     @Test
