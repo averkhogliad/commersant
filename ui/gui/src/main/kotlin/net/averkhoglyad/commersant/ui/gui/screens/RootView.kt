@@ -60,6 +60,13 @@ fun RootView(root: RootComponent, modifier: Modifier = Modifier) {
             onUpdateExchangeAmount = child.component::updateExchangeAmount,
             onConfirmExchangeOperation = child.component::confirmExchangeOperation,
             onCancelExchangeStep = child.component::cancelExchangeStep,
+            marketPanel = child.component.marketPanel.collectAsState().value,
+            onOpenMarketPanel = child.component::openMarketPanel,
+            onCloseMarketPanel = child.component::closeMarketPanel,
+            onSelectMarketLevel = child.component::selectMarketLevel,
+            onConfirmMarketStep = child.component::confirmMarketStep,
+            onAnswerMarketInsurance = child.component::answerMarketInsurance,
+            onCancelMarketStep = child.component::cancelMarketStep,
             modifier = modifier,
         )
     }

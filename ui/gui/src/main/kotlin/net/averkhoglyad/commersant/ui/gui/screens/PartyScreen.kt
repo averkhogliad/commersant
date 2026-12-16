@@ -40,6 +40,7 @@ import kotlin.math.roundToLong
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.domain.session.World
@@ -49,6 +50,7 @@ import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
 import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
 import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
 import net.averkhoglyad.commersant.ui.shared.party.ExchangePanelState
+import net.averkhoglyad.commersant.ui.shared.party.MarketPanelState
 import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
 import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat
 import net.averkhoglyad.commersant.ui.shared.party.PayoutReportLine
@@ -140,6 +142,19 @@ internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
  * требования «Клавиша и кнопка биржи», «Модал биржи и оверлей сообщения»,
  * «Эксклюзивность окон на основном экране»).
  *
+ * Окно рынка — пятая модальная поверхность того же механизма: кнопка «Рынок»
+ * (подпись — заголовок контент-слоя) и F2 открывают его, Esc и «Закрыть» закрывают,
+ * Esc на открытом шаге отменяет только шаг, Enter подтверждает открытый шаг, «1» в
+ * страховочном шаге отвечает «да». Содержимое приходит готовым из [MarketPanelState]
+ * ([MarketWindow] — только хром), вёрстка игровых текстов рынка не содержит и значений
+ * не вычисляет. Окно рисуется после панелей, окна Секретаря и окна биржи и до оверлея
+ * сообщений: сообщение остаётся выше и перехватывает ввод, поэтому при открытом
+ * сообщении Enter подтверждает сообщение, а Esc, «1», Space и F-клавиши шаг и окно
+ * рынка не трогают. Одновременно открыта не более одной панели/окна: F1/F2/F3/F4/F9 и
+ * кнопки входа не открывают другую поверхность при открытом окне рынка, а окно рынка
+ * не открывается при другой поверхности или сообщении (`game/market-ui`,
+ * `game/gui-layout`, добавленное требование «Окно рынка на основном экране»).
+ *
  * Клавиатура модальных сцен (design `polish-estate-bank-panels` §5). Сообщение сохраняет
  * приоритет: Enter подтверждает сообщение, Space ставит паузу, Esc панель не трогает.
  * Панель имущества без шага: `A`/`D`/`Z`/`N` открывают шаг авто/дома/земли/нефти, Esc
@@ -187,6 +202,13 @@ fun PartyScreen(
     onUpdateExchangeAmount: (String) -> Unit = {},
     onConfirmExchangeOperation: () -> Unit = {},
     onCancelExchangeStep: () -> Unit = {},
+    marketPanel: MarketPanelState? = null,
+    onOpenMarketPanel: () -> Unit = {},
+    onCloseMarketPanel: () -> Unit = {},
+    onSelectMarketLevel: (LevelAsset, Int) -> Unit = { _, _ -> },
+    onConfirmMarketStep: () -> Unit = {},
+    onAnswerMarketInsurance: (Boolean) -> Unit = {},
+    onCancelMarketStep: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val focus = remember { FocusRequester() }
@@ -194,8 +216,10 @@ fun PartyScreen(
     val estate = estatePanel
     val secretary = secretaryPanel
     val exchange = exchangePanel
+    val market = marketPanel
     val entriesEnabled =
-        message == null && bank == null && estate == null && secretary == null && exchange == null
+        message == null && bank == null && estate == null && secretary == null &&
+            exchange == null && market == null
 
         Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(
@@ -314,8 +338,46 @@ fun PartyScreen(
                                 // другие поверхности при открытом окне не открываются.
                                 else -> false
                             }
+                            market != null -> when {
+                                event.key == Key.Escape -> {
+                                    if (market.hasOpenStep) {
+                                        onCancelMarketStep()
+                                    } else {
+                                        onCloseMarketPanel()
+                                    }
+                                    true
+                                }
+                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                    if (market.hasOpenStep) {
+                                        onConfirmMarketStep()
+                                        true
+                                    } else {
+                                        // Без открытого шага Enter — no-op; событие не
+                                        // поглощается, чтобы сфокусированная строка
+                                        // раздела могла активироваться клавиатурой.
+                                        false
+                                    }
+                                }
+                                event.key == Key.One || event.key == Key.NumPad1 -> {
+                                    if (market.insurance != null) {
+                                        onAnswerMarketInsurance(true)
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                                // Без поля ввода: Space поглощается, пауза не ставится.
+                                // Символы и F1/F2/F3/F4/F9 окно не трогают: другие
+                                // поверхности при открытом окне рынка не открываются.
+                                event.key == Key.Spacebar -> true
+                                else -> false
+                            }
                             event.key == Key.F1 -> {
                                 onOpenBankPanel()
+                                true
+                            }
+                            event.key == Key.F2 -> {
+                                onOpenMarketPanel()
                                 true
                             }
                             event.key == Key.F3 -> {
@@ -342,6 +404,7 @@ fun PartyScreen(
                     PartyHeader(
                         session = session,
                         onOpenBankPanel = onOpenBankPanel,
+                        onOpenMarketPanel = onOpenMarketPanel,
                         onOpenExchangePanel = onOpenExchangePanel,
                         onOpenEstatePanel = onOpenEstatePanel,
                         onOpenSecretaryPanel = onOpenSecretaryPanel,
@@ -395,6 +458,16 @@ fun PartyScreen(
                         onClose = onCloseExchangePanel,
                     )
                 }
+                if (market != null) {
+                    MarketWindow(
+                        panel = market,
+                        onSelectLevel = onSelectMarketLevel,
+                        onConfirmStep = onConfirmMarketStep,
+                        onAnswerInsurance = onAnswerMarketInsurance,
+                        onCancelStep = onCancelMarketStep,
+                        onClose = onCloseMarketPanel,
+                    )
+                }
                 if (message != null) {
                     PartyMessageOverlay(message = message, onConfirm = onConfirmMessage)
                 }
@@ -411,6 +484,8 @@ fun PartyScreen(
         secretary == null,
         exchange == null,
         exchange?.purchaseAsset,
+        market == null,
+        market?.step,
     ) {
         val fieldOpen =
             estate?.isStock == true || bank?.operation != null || exchange?.purchaseAsset != null
@@ -586,11 +661,12 @@ private fun YearGreetingBannerLines(banner: YearGreetingBanner) {
     }
 }
 
-/** Шапка: дата партии и день недели, кнопки входа в банк, биржу, имущество и окно Секретаря; смена дня обновляет дату. */
+/** Шапка: дата партии и день недели, кнопки входа в банк, рынок, биржу, имущество и окно Секретаря; смена дня обновляет дату. */
 @Composable
 private fun PartyHeader(
     session: GameSession,
     onOpenBankPanel: () -> Unit,
+    onOpenMarketPanel: () -> Unit,
     onOpenExchangePanel: () -> Unit,
     onOpenEstatePanel: () -> Unit,
     onOpenSecretaryPanel: () -> Unit,
@@ -623,6 +699,13 @@ private fun PartyHeader(
             modifier = Modifier.testTag(BANK_ENTRY_BUTTON_TAG),
         ) {
             Text(BANK_ENTRY_LABEL)
+        }
+        TextButton(
+            onClick = onOpenMarketPanel,
+            enabled = entriesEnabled,
+            modifier = Modifier.testTag(MARKET_ENTRY_BUTTON_TAG),
+        ) {
+            Text(MARKET_ENTRY_LABEL)
         }
         TextButton(
             onClick = onOpenExchangePanel,

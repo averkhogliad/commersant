@@ -10,6 +10,7 @@ import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
 
@@ -20,11 +21,12 @@ import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
  * §«Сборка: движок рождается при переходе в партию»). Сцены разрезаны на компоненты
  * того же пакета (design `refactor-party-machinery` D3): очередь сообщений ведёт
  * [MessageCenter], банковскую панель — [BankPanelComponent], панель имущества —
- * [EstatePanelComponent], окно биржи — [ExchangePanelComponent], окно Секретаря —
- * [SecretaryPanelComponent]. Координация транслирует их intents, подписывается на
- * события движка, применяет правила приоритета (сообщение выше панелей, окна биржи
- * и окна Секретаря, одновременно открыта не более одной панели/окна) и синхронизирует
- * единый интервал удержания [PauseHoldComponent] после каждой мутации сцен.
+ * [EstatePanelComponent], окно биржи — [ExchangePanelComponent], окно рынка —
+ * [MarketPanelComponent], окно Секретаря — [SecretaryPanelComponent]. Координация
+ * транслирует их intents, подписывается на события движка, применяет правила приоритета
+ * (сообщение выше панелей, окна биржи, окна рынка и окна Секретаря, одновременно открыта
+ * не более одной панели/окна) и синхронизирует единый интервал удержания
+ * [PauseHoldComponent] после каждой мутации сцен.
  *
  * Подписка на [events] создаётся в [init] в переданном [scope]: `MonthClosed` кладёт
  * ровно одно сообщение-отчёт, собранное из payload, — пустой или полностью нулевой
@@ -48,11 +50,12 @@ import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
  * удержаний не осталось, с сохранением ручного намерения (design `add-month-events-ui`
  * §«Очередь сообщений и пауза», `add-bank-mechanics-ui` §1–§3).
  *
- * Приоритет модальных сцен: при открытом или ожидающем сообщении панели, окно биржи и
- * окно Секретаря не открываются; одновременно открыта не более одной панели/окна;
- * сообщение всегда показывается поверх панелей, окна биржи и окна Секретаря
- * (ADR 0009 §3.3, ADR 0010 §3, design `refactor-party-machinery` D3,
- * `add-secretary-ui` §«Компонент и GUI-хром», `add-exchange-ui` §«Компонент окна»).
+ * Приоритет модальных сцен: при открытом или ожидающем сообщении панели, окно биржи,
+ * окно рынка и окно Секретаря не открываются; одновременно открыта не более одной
+ * панели/окна; сообщение всегда показывается поверх панелей, окна биржи, окна рынка и
+ * окна Секретаря (ADR 0009 §3.3, ADR 0010 §3, design `refactor-party-machinery` D3,
+ * `add-secretary-ui` §«Компонент и GUI-хром», `add-exchange-ui` §«Компонент окна»,
+ * `add-market-purchase-ui` §«Интеграция в движок партийного экрана»).
  */
 class PartyComponent(
     private val engine: GameEngine,
@@ -81,6 +84,18 @@ class PartyComponent(
 
     /** Окно биржи: вход/выход, проекция снимка, шаг покупки и результат сделки в очереди. */
     private val exchangePanelComponent = ExchangePanelComponent(
+        snapshot = state,
+        scope = scope,
+        trade = engine::trade,
+        enqueue = { messages -> appendToQueue(messages) },
+    )
+
+    /**
+     * Окно рынка: вход/выход, проекция снимка, шаг-машина разделов, подтверждения и
+     * страховки, единственный вызов движка по ответу страховочного шага и результат в
+     * единой очереди сообщений.
+     */
+    private val marketPanelComponent = MarketPanelComponent(
         snapshot = state,
         scope = scope,
         trade = engine::trade,
@@ -121,6 +136,25 @@ class PartyComponent(
     val exchangePanel: StateFlow<ExchangePanelState?> = exchangePanelComponent.exchangePanel
 
     /**
+     * Окно рынка (F2); `null` — окно закрыто.
+     *
+     * Открытое окно удерживает единый интервал паузы партии [pauseHold]: пока оно
+     * открыто, время стоит, а намерение ручной паузы сохраняется после закрытия. Окно
+     * не открывается при открытой банковской панели, панели имущества, окне биржи, окне
+     * Секретаря или сообщении; банковская панель, панель имущества, окно биржи и окно
+     * Секретаря не открываются при открытом окне рынка. Сообщение перехватывает ввод и
+     * имеет приоритет над окном. Открытие и закрытие окна не меняют снимок партии;
+     * шаг-машина разделов, подтверждения и страховки ведётся [MarketPanelComponent].
+     * Ответ страховочного шага вызывает движок ровно один раз
+     * (`engine.trade(BuyLevelAsset(asset, targetLevel, insurance))`), результат встаёт
+     * в единую очередь сообщений через [appendToQueue], закрывает шаги и оставляет окно
+     * открытым; отказ не меняет снимок (`game/market-ui` «Страховка в операции покупки»,
+     * «Сообщение результата покупки»; design `add-market-purchase-ui` §«Состав и сборка
+     * окна», §«Шаг-машина покупки и страховки»).
+     */
+    val marketPanel: StateFlow<MarketPanelState?> = marketPanelComponent.marketPanel
+
+    /**
      * Окно Секретаря: чистое окно снимка без шагов и операций. Держит тот же единый
      * интервал удержания [pauseHold]; при закрытии окна интервал остаётся открытым, если
      * другое удержание (сообщение, панель, окно биржи) ещё не закрыто, — предикат других
@@ -134,7 +168,8 @@ class PartyComponent(
             messagesOpen ||
                 bankPanel.value != null ||
                 estatePanel.value != null ||
-                exchangePanel.value != null
+                exchangePanel.value != null ||
+                marketPanel.value != null
         },
     )
 
@@ -154,8 +189,8 @@ class PartyComponent(
 
     /**
      * Открыта ли хотя бы одна модальная сцена: сообщение, банковская панель, панель
-     * имущества, окно биржи или окно Секретаря. Значение вычисляется из состояний сцен и
-     * передаётся [PauseHoldComponent.reconcile] после каждой мутации сцен; сам интервал
+     * имущества, окно биржи, окно рынка или окно Секретаря. Значение вычисляется из
+     * состояний сцен и передаётся [PauseHoldComponent.reconcile] после каждой мутации сцен; сам интервал
      * удержания и его поля принадлежат [PauseHoldComponent], координация лишь вызывает
      * синхронизацию — отдельных флагов паузы и счётчиков в ней нет
      * (design `add-bank-mechanics-ui` §3, `refactor-party-machinery` D2).
@@ -165,6 +200,7 @@ class PartyComponent(
             bankPanel.value != null ||
             estatePanel.value != null ||
             exchangePanel.value != null ||
+            marketPanel.value != null ||
             secretaryPanel.value != null
 
     init {
@@ -180,9 +216,9 @@ class PartyComponent(
 
     /**
      * Intent паузы. Вне удержаний переключает тикер между pause и resume; пока открыт
-     * единый интервал удержания (сообщение, панель, окно биржи или окно Секретаря) —
-     * переключает только намерение ручной паузы, тикер остаётся на паузе (время партии
-     * не движется, пока открыто любое сообщение или панель/окно).
+     * единый интервал удержания (сообщение, панель, окно биржи, окно рынка или окно
+     * Секретаря) — переключает только намерение ручной паузы, тикер остаётся на паузе
+     * (время партии не движется, пока открыто любое сообщение или панель/окно).
      */
     fun togglePause() {
         if (pauseHold.isOpen) {
@@ -200,15 +236,16 @@ class PartyComponent(
     /**
      * Intent входа в банковскую панель. При открытом или ожидающем сообщении — no-op:
      * сообщение — приоритетная модальная сцена. При открытой панели имущества, окне
-     * биржи или окне Секретаря — no-op: одновременно открыта не более одной панели/окна.
-     * Иначе панель открывается в состоянии по умолчанию и своим появлением удерживает
-     * тикер на паузе. Повторный вызов при открытой панели — no-op.
+     * биржи, окне рынка или окне Секретаря — no-op: одновременно открыта не более одной
+     * панели/окна. Иначе панель открывается в состоянии по умолчанию и своим появлением
+     * удерживает тикер на паузе. Повторный вызов при открытой панели — no-op.
      */
     fun openBankPanel() {
         if (messagesOpen ||
             bankPanel.value != null ||
             estatePanel.value != null ||
             exchangePanel.value != null ||
+            marketPanel.value != null ||
             secretaryPanel.value != null
         ) {
             return
@@ -258,15 +295,17 @@ class PartyComponent(
     /**
      * Intent входа в панель имущества. No-op при открытом или ожидающем сообщении
      * (сообщение — приоритетная модальная сцена), при открытой банковской панели, окне
-     * биржи, окне Секретаря и при уже открытой панели имущества: одновременно открыта не
-     * более одной панели/окна. Иначе панель открывается в состоянии по умолчанию (актив не
-     * выбран) и своим появлением удерживает тикер на паузе (design `add-estate-trade-ui` §1).
+     * биржи, окне рынка, окне Секретаря и при уже открытой панели имущества: одновременно
+     * открыта не более одной панели/окна. Иначе панель открывается в состоянии по
+     * умолчанию (актив не выбран) и своим появлением удерживает тикер на паузе (design
+     * `add-estate-trade-ui` §1).
      */
     fun openEstatePanel() {
         if (messagesOpen ||
             bankPanel.value != null ||
             estatePanel.value != null ||
             exchangePanel.value != null ||
+            marketPanel.value != null ||
             secretaryPanel.value != null
         ) {
             return
@@ -317,8 +356,8 @@ class PartyComponent(
     /**
      * Intent входа в окно биржи (F3 и кнопка «Биржа»). No-op при открытом или
      * ожидающем сообщении (сообщение — приоритетная модальная сцена), при открытой
-     * банковской панели, панели имущества, окне Секретаря и при уже открытом окне
-     * биржи: одновременно открыта не более одной панели/окна (`game/exchange-ui` R2).
+     * банковской панели, панели имущества, окне рынка, окне Секретаря и при уже открытом
+     * окне биржи: одновременно открыта не более одной панели/окна (`game/exchange-ui` R2).
      * Иначе окно открывается в состоянии по умолчанию и своим появлением удерживает
      * тикер на паузе.
      */
@@ -327,6 +366,7 @@ class PartyComponent(
             bankPanel.value != null ||
             estatePanel.value != null ||
             exchangePanel.value != null ||
+            marketPanel.value != null ||
             secretaryPanel.value != null
         ) {
             return
@@ -380,8 +420,8 @@ class PartyComponent(
     /**
      * Intent входа в окно Секретаря (F9 и кнопка «Секретарь»). No-op при открытом или
      * ожидающем сообщении (сообщение — приоритетная модальная сцена), при открытой
-     * банковской панели, панели имущества, окне биржи и при уже открытом окне:
-     * одновременно открыта не более одной панели/окна (`game/secretary-ui` R10,
+     * банковской панели, панели имущества, окне биржи, окне рынка и при уже открытом
+     * окне: одновременно открыта не более одной панели/окна (`game/secretary-ui` R10,
      * `game/gui-layout` R11–R13). Иначе окно строится из текущего снимка и удерживает
      * тикер на паузе.
      */
@@ -390,6 +430,7 @@ class PartyComponent(
             bankPanel.value != null ||
             estatePanel.value != null ||
             exchangePanel.value != null ||
+            marketPanel.value != null ||
             secretaryPanel.value != null
         ) {
             return
@@ -415,10 +456,89 @@ class PartyComponent(
     }
 
     /**
+     * Intent входа в окно рынка (F2 и кнопка «Рынок»). No-op при открытом или ожидающем
+     * сообщении (сообщение — приоритетная модальная сцена), при открытой банковской
+     * панели, панели имущества, окне биржи, окне Секретаря и при уже открытом окне рынка:
+     * одновременно открыта не более одной панели/окна (`game/market-ui`, требования
+     * «Вход в окно рынка и выход», «Эксклюзивность окна рынка и приоритет сообщения»).
+     * Иначе окно открывается на разделах и своим появлением удерживает тикер на паузе;
+     * снимок партии не меняется.
+     */
+    fun openMarketPanel() {
+        if (messagesOpen ||
+            bankPanel.value != null ||
+            estatePanel.value != null ||
+            exchangePanel.value != null ||
+            marketPanel.value != null ||
+            secretaryPanel.value != null
+        ) {
+            return
+        }
+
+        marketPanelComponent.openMarketPanel()
+        pauseHold.reconcile(anySceneOpen)
+    }
+
+    /**
+     * Intent выхода из окна рынка (кнопка «Закрыть», Esc на разделах). Закрывает окно в
+     * любом состоянии и очищает открытый шаг; если других удержаний нет — закрывает
+     * единый интервал и снимает паузу, когда ручного намерения не было. При открытом
+     * сообщении удержание остаётся: сообщение перехватывает ввод и продолжает
+     * показываться, а время партии не возобновляется.
+     */
+    fun closeMarketPanel() {
+        if (marketPanel.value == null) {
+            return
+        }
+
+        marketPanelComponent.closeMarketPanel()
+        pauseHold.reconcile(anySceneOpen)
+    }
+
+    /**
+     * Трансляция выбора целевого уровня на разделах: открывает шаг подтверждения.
+     * При открытом шаге или вне окна — no-op (клавиши выбора действуют только при
+     * отсутствии открытого шага); снимок не меняется.
+     */
+    fun selectMarketLevel(asset: LevelAsset, targetLevel: Int) {
+        marketPanelComponent.selectMarketLevel(asset, targetLevel)
+    }
+
+    /**
+     * Трансляция подтверждения текущего шага (Enter / «Подтвердить»): шаг подтверждения
+     * переходит в страховочный шаг без вызова движка. На страховочном шаге подтверждение —
+     * отказ от страховки: движку передаётся одна операция покупки без страховки, результат
+     * встаёт в единую очередь, шаги закрываются, окно остаётся открытым. На разделах без
+     * выбранного уровня — no-op, сделка не вызывается.
+     */
+    fun confirmMarketStep() {
+        marketPanelComponent.confirmMarketStep()
+    }
+
+    /**
+     * Трансляция ответа страховочного шага: `true` — «1 — да», `false` — отказ от
+     * страховки. Действует только при открытом страховочном шаге; иначе — no-op. Ровно
+     * один вызов движка `BuyLevelAsset(asset, targetLevel, insured)`, сообщение результата
+     * в единой очереди, шаги закрываются, окно остаётся открытым; при отказе движка снимок
+     * не меняется.
+     */
+    fun answerMarketInsurance(insured: Boolean) {
+        marketPanelComponent.answerMarketInsurance(insured)
+    }
+
+    /**
+     * Трансляция отмены открытого шага (Esc на шаге / «Отмена»): окно остаётся открытым
+     * на разделах, движок не вызывается. На разделах — no-op.
+     */
+    fun cancelMarketStep() {
+        marketPanelComponent.cancelMarketStep()
+    }
+
+    /**
      * Intent подтверждения текущего сообщения: открывает следующее из очереди, после
      * последнего — открытых сообщений не остаётся. Без открытого сообщения — no-op.
      * Интервал закрывается, только если после подтверждения не осталось других удержаний
-     * (например, открытой банковской панели, окна биржи или окна Секретаря).
+     * (например, открытой банковской панели, окна биржи, окна рынка или окна Секретаря).
      */
     fun confirmCurrentMessage() {
         if (message.value == null) {

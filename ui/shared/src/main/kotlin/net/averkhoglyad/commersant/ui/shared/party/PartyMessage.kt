@@ -6,7 +6,8 @@ package net.averkhoglyad.commersant.ui.shared.party
  *
  * Сообщение-отчёт собирается фабрикой [PayoutReportMessages] из payload `MonthClosed`
  * (форма [PayoutReportMessage]); поздравление — из констант `YearGreeting` без чисел
- * и сумм, результат операции — из фабрик [BankOperationMessages]/[EstateOperationMessages].
+ * и сумм, результат операции — из фабрик
+ * [BankOperationMessages]/[EstateOperationMessages]/[MarketOperationMessages].
  * Верстка получает подписи и суммы отчёта раздельно, а строки прочих сообщений — как
  * есть, и не хранит игровые тексты (ADR 0004 §3.4).
  *
