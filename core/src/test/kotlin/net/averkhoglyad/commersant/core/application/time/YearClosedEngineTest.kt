@@ -21,6 +21,7 @@ import net.averkhoglyad.commersant.core.domain.event.PayoutReport
 import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
@@ -229,6 +230,8 @@ private fun expectedDecemberMonthClosed(): MonthClosed = MonthClosed(
         houseValue = BigDecimal("10000.00"),
         oil = 200.0,
         land = 75.0,
+        carInsurance = AssetInsurance(insured = false, coveragePercent = 75),
+        houseInsurance = AssetInsurance(insured = false, coveragePercent = 75),
     ),
     taxes = listOf(
         TaxCharge(kind = TaxKind.INCOME, amount = BigDecimal("100.00")),

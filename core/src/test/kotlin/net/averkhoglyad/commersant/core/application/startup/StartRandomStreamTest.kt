@@ -1,6 +1,7 @@
 package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.application.month.MonthClose
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
@@ -8,6 +9,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Инвариант потока случайности старта (change `add-estate-state`, задача 1.2).
@@ -68,7 +70,7 @@ class StartRandomStreamTest {
         // Источник не пересоздаётся: тот же экземпляр после стартовых розыгрышей
         // переключается на позиционный скрипт закрытия мая.
         random.beginMonthScript()
-        MonthClose.close(
+        val closeResult = MonthClose.close(
             session = mayCloseSession(started),
             previousDate = MAY_31,
             nextDate = JUNE_1,
@@ -81,6 +83,21 @@ class StartRandomStreamTest {
         assertEquals(MAY_NINE_DRAW_ORDER, random.monthCalls)
         assertEquals(MAY_NINE_DRAWS, random.monthCalls.size)
         assertEquals(0, random.remainingMonthDraws)
+
+        // Стартовое имущество без дополнительных розыгрышей доходит до payload закрытия:
+        // уровни 1..7, проценты мира и флаги false сохранены, payload равен снимку.
+        assertEquals(started.estate, closeResult.event.estate)
+        assertEquals(closeResult.session.estate, closeResult.event.estate)
+        assertTrue(closeResult.event.estate.carLevel in 1..7)
+        assertTrue(closeResult.event.estate.houseLevel in 1..7)
+        assertEquals(
+            AssetInsurance(insured = false, coveragePercent = started.world.carPayoutRoll),
+            closeResult.event.estate.carInsurance,
+        )
+        assertEquals(
+            AssetInsurance(insured = false, coveragePercent = started.world.insurancePercent),
+            closeResult.event.estate.houseInsurance,
+        )
     }
 
     private fun newSession(seed: Long): GameSession =

@@ -18,6 +18,7 @@ import java.nio.file.Paths
 import java.util.Locale
 import kotlinx.coroutines.flow.StateFlow
 import net.averkhoglyad.commersant.core.application.estate.EstateTrade
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
@@ -26,6 +27,7 @@ import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
+import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.PartyComponent
 import org.junit.jupiter.api.AfterEach
@@ -61,9 +63,9 @@ class EstatePanelTest {
     }
 
     /**
-     * Таблицы цен тестового снимка: покупка авто даёт уровень 7 со стоимостью
-     * `6543.00` (`carByLevel[6]`), продажа дома — уровень 6 со стоимостью `7654.00`
-     * (`houseByLevel[5]`). Остальные уровни в сделках не участвуют.
+     * Таблицы цен тестового снимка: покупка авто на уровень 7 даёт стоимость
+     * `6543.00` (`carByLevel[6]`); продажа дома целиком переводит дом в уровень 0 со
+     * стоимостью `0.00`, поэтому таблица дома в сделках не участвует.
      */
     private val tradePrices = AssetPrices(
         carByLevel = List(11) { index ->
@@ -86,6 +88,8 @@ class EstatePanelTest {
             houseValue = BigDecimal("8765.00"),
             oil = 321.0,
             land = 42.0,
+            carInsurance = AssetInsurance(insured = false, coveragePercent = 60),
+            houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
         ),
         prices = tradePrices,
     )
@@ -93,7 +97,14 @@ class EstatePanelTest {
     /** Снимок после трёх принятых сделок: покупка авто, продажа дома, продажа земли. */
     private val afterTrade: GameSession = applyAccepted(
         applyAccepted(
-            applyAccepted(start, EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR)),
+            applyAccepted(
+                start,
+                EstateTradeIntent.BuyLevelAsset(
+                    LevelAsset.CAR,
+                    targetLevel = 7,
+                    insurance = false,
+                ),
+            ),
             EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE),
         ),
         EstateTradeIntent.SellStockAsset(StockAsset.LAND, 10.0),
@@ -134,17 +145,18 @@ class EstatePanelTest {
             val estate = afterTrade.estate
             assertEquals(7, estate.carLevel)
             assertEquals(BigDecimal("6543.00"), estate.carValue)
-            assertEquals(6, estate.houseLevel)
-            assertEquals(BigDecimal("7654.00"), estate.houseValue)
+            assertEquals(0, estate.houseLevel)
+            assertEquals(BigDecimal("0.00"), estate.houseValue)
             assertEquals(321.0, estate.oil)
             assertEquals(32.0, estate.land)
 
             setContent { PartyScreen(afterTrade, paused = false, onTogglePause = {}) }
 
-            // Панель показывает новые значения имущества, по одному узлу
+            // Панель показывает новые значения имущества, по одному узлу;
+            // проданный дом отображается существующей строкой «уровень 0, стоимость 0»
             val updatedValues = listOf(
                 "уровень 7, стоимость 6543",
-                "уровень 6, стоимость 7654",
+                "уровень 0, стоимость 0",
                 "321",
                 "32",
             )
@@ -154,6 +166,7 @@ class EstatePanelTest {
             val staleValues = listOf(
                 "уровень 6, стоимость 4321",
                 "уровень 7, стоимость 8765",
+                "уровень 6, стоимость 7654",
                 "42",
             )
             staleValues.forEach { onAllNodesWithText(it).assertCountEquals(0) }
@@ -186,7 +199,16 @@ class EstatePanelTest {
         assetValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }
 
         // Паспорт игрока не содержит полей имущества
-        val estateFieldNames = setOf("carLevel", "carValue", "houseLevel", "houseValue", "oil", "land")
+        val estateFieldNames = setOf(
+            "carLevel",
+            "carValue",
+            "houseLevel",
+            "houseValue",
+            "oil",
+            "land",
+            "carInsurance",
+            "houseInsurance",
+        )
         val playerFieldNames = Player::class.java.declaredFields.map { it.name }.toSet()
         assertEquals(
             emptySet(),
@@ -242,7 +264,7 @@ class EstatePanelTest {
 
 /** Применяет интент и требует явного принятия: иначе снимок после сделки недостоверен. */
 private fun applyAccepted(session: GameSession, intent: EstateTradeIntent): GameSession {
-    val outcome = EstateTrade.apply(intent, session)
+    val outcome = EstateTrade.apply(intent, session, SeededRandomSource(seed = 42))
     assertEquals(EstateTradeResult.Accepted, outcome.result, "сделка $intent должна быть принята")
     return outcome.session
 }

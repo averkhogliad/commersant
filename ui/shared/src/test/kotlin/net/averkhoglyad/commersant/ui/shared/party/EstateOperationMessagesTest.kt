@@ -12,6 +12,7 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
 import net.averkhoglyad.commersant.ui.shared.content.PlayerNameDefaults
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -25,7 +26,7 @@ class EstateOperationMessagesTest {
     @Test
     fun `bought level names the asset and the new level from the snapshot`() {
         val message = EstateOperationMessages.accepted(
-            EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR),
+            EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 3, insurance = false),
             session(carLevel = 3),
         )
 
@@ -35,15 +36,22 @@ class EstateOperationMessagesTest {
     }
 
     @Test
-    fun `sold level names the asset and the new level from the snapshot`() {
-        val message = EstateOperationMessages.accepted(
+    fun `sold level names the asset and the zero level from the snapshot`() {
+        val car = EstateOperationMessages.accepted(
+            EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
+            session(carLevel = 0),
+        )
+        val house = EstateOperationMessages.accepted(
             EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE),
-            session(houseLevel = 2),
+            session(houseLevel = 0),
         )
 
-        assertNull(message.title)
-        assertEquals("Продано: Дом, уровень 2", message.line)
-        assertNull(message.yearGreeting)
+        assertNull(car.title)
+        assertEquals("Продано: Машина, уровень 0", car.line)
+        assertNull(car.yearGreeting)
+        assertNull(house.title)
+        assertEquals("Продано: Дом, уровень 0", house.line)
+        assertNull(house.yearGreeting)
     }
 
     @Test
@@ -86,18 +94,39 @@ class EstateOperationMessagesTest {
     @Test
     fun `common rejection reasons carry no second line`() {
         val common = listOf(
+            EstateTradeRejectionReason.ASSET_ABSENT,
+            EstateTradeRejectionReason.LEVEL_UNAVAILABLE,
+            EstateTradeRejectionReason.BROKEN_CAR_MODEL,
             EstateTradeRejectionReason.INSUFFICIENT_FUNDS,
-            EstateTradeRejectionReason.LEVEL_BOUNDS,
             EstateTradeRejectionReason.NON_POSITIVE_AMOUNT,
         )
 
         common.forEach { reason ->
-            val message = EstateOperationMessages.rejected(
-                EstateTradeIntent.SellStockAsset(StockAsset.LAND, 1.0),
+            val levelSale = EstateOperationMessages.rejected(
+                EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
+                reason,
+            )
+            val levelPurchase = EstateOperationMessages.rejected(
+                EstateTradeIntent.BuyLevelAsset(
+                    LevelAsset.CAR,
+                    targetLevel = 7,
+                    insurance = true,
+                ),
                 reason,
             )
 
-            assertEquals("", message.line, "line for $reason must be mechanically empty")
+            assertEquals(EstateMessages.SORRY, levelSale.title, "title for $reason")
+            assertEquals(
+                "",
+                levelSale.line,
+                "level sale line for $reason must be mechanically empty",
+            )
+            assertEquals(EstateMessages.SORRY, levelPurchase.title, "title for $reason")
+            assertEquals(
+                "",
+                levelPurchase.line,
+                "level purchase line for $reason must be mechanically empty",
+            )
         }
     }
 
@@ -120,11 +149,11 @@ class EstateOperationMessagesTest {
     }
 
     @Test
-    fun `contract level bounds rejection is shown by the canonical title only`() {
-        val rejected = EstateTradeResult.Rejected(EstateTradeRejectionReason.LEVEL_BOUNDS)
+    fun `contract asset absent rejection is shown by the canonical title only`() {
+        val rejected = EstateTradeResult.Rejected(EstateTradeRejectionReason.ASSET_ABSENT)
 
         val message = EstateOperationMessages.rejected(
-            EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR),
+            EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE),
             rejected.reason,
         )
 
@@ -132,8 +161,35 @@ class EstateOperationMessagesTest {
         assertEquals("", message.line)
     }
 
+    @Test
+    fun `contract level unavailable and broken car rejections use the canonical title only`() {
+        listOf(
+            EstateTradeRejectionReason.LEVEL_UNAVAILABLE,
+            EstateTradeRejectionReason.BROKEN_CAR_MODEL,
+        ).forEach { reason ->
+            val rejected = EstateTradeResult.Rejected(reason)
+
+            val message = EstateOperationMessages.rejected(
+                EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 7, insurance = false),
+                rejected.reason,
+            )
+
+            assertEquals(EstateMessages.SORRY, message.title, "title for $reason")
+            assertEquals("", message.line, "line for $reason")
+        }
+    }
+
     private fun session(carLevel: Int = 1, houseLevel: Int = 1): GameSession {
         val base = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
-        return base.copy(estate = base.estate.copy(carLevel = carLevel, houseLevel = houseLevel))
+        val carValue = if (carLevel == 0) BigDecimal("0.00") else base.estate.carValue
+        val houseValue = if (houseLevel == 0) BigDecimal("0.00") else base.estate.houseValue
+        return base.copy(
+            estate = base.estate.copy(
+                carLevel = carLevel,
+                carValue = carValue,
+                houseLevel = houseLevel,
+                houseValue = houseValue,
+            ),
+        )
     }
 }

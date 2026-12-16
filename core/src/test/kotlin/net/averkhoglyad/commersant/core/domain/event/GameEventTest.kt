@@ -1,6 +1,7 @@
 package net.averkhoglyad.commersant.core.domain.event
 
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import java.math.BigDecimal
 import java.time.YearMonth
@@ -27,6 +28,8 @@ class GameEventTest {
             houseValue = BigDecimal("10000.00"),
             oil = 200.0,
             land = 75.0,
+            carInsurance = AssetInsurance(insured = false, coveragePercent = 80),
+            houseInsurance = AssetInsurance(insured = true, coveragePercent = 90),
         ),
         taxes = listOf(
             TaxCharge(TaxKind.INCOME, BigDecimal("100.00")),
@@ -248,6 +251,7 @@ class GameEventTest {
         val payloadTypes = listOf(
             MonthClosed::class.java,
             Estate::class.java,
+            AssetInsurance::class.java,
             TaxCharge::class.java,
             BankUpdate::class.java,
             MoneyDelta::class.java,

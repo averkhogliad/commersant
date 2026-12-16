@@ -135,7 +135,7 @@ class EstatePanelComponentTest {
 
             val after = engine.state.value
             assertEquals(BigDecimal("52500.00"), after.player.balance)
-            assertEquals(1, after.estate.carLevel)
+            assertEquals(0, after.estate.carLevel)
             assertEquals(BigDecimal("0.00"), after.estate.carValue)
             assertEquals(
                 listOf(
@@ -146,11 +146,42 @@ class EstatePanelComponentTest {
                 ),
                 messages,
             )
-            assertEquals("Продано: Машина, уровень 1", messages.single().line)
+            assertEquals("Продано: Машина, уровень 0", messages.single().line)
             assertNull(messages.single().title)
 
             val panel = assertNotNull(component.estatePanel.value)
             assertNull(panel.asset, "the step closes after confirmation")
+            assertEquals("", panel.amount)
+        }
+    }
+
+    @Test
+    fun `repeated level sale is rejected as asset absent with the canonical title only`() {
+        withComponent { component, engine, messages ->
+            component.openEstatePanel()
+            component.selectEstateAsset(EstateAsset.CAR)
+            component.confirmEstateOperation()
+            val afterFirst = engine.state.value
+            assertEquals(0, afterFirst.estate.carLevel)
+            assertEquals(BigDecimal("0.00"), afterFirst.estate.carValue)
+
+            component.selectEstateAsset(EstateAsset.CAR)
+            component.confirmEstateOperation()
+
+            assertSame(afterFirst, engine.state.value, "a rejection must not change the snapshot")
+            assertEquals(2, messages.size)
+            assertEquals(
+                EstateOperationMessages.rejected(
+                    EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
+                    EstateTradeRejectionReason.ASSET_ABSENT,
+                ),
+                messages.last(),
+            )
+            assertEquals(EstateMessages.SORRY, messages.last().title)
+            assertEquals("", messages.last().line)
+
+            val panel = assertNotNull(component.estatePanel.value)
+            assertNull(panel.asset, "the step closes after a rejection")
             assertEquals("", panel.amount)
         }
     }

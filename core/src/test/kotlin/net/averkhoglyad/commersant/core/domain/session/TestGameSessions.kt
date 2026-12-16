@@ -44,6 +44,8 @@ object TestGameSessions {
             houseValue = MoneyMath.of(10_000),
             oil = 200.0,
             land = 75.0,
+            carInsurance = AssetInsurance(insured = false, coveragePercent = 75),
+            houseInsurance = AssetInsurance(insured = false, coveragePercent = 75),
         ),
         bank = BankState(
             depositsTotal = MoneyMath.of(0),

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.math.BigDecimal
 import java.util.Locale
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
@@ -777,6 +778,56 @@ class EstatePanelScreenTest {
         }
 
     @Test
+    fun `level zero is rendered by the existing row and keeps the sell action`() =
+        runDesktopComposeUiTest {
+            val start = TestSessions.startOfDay
+            val absent = start.copy(
+                estate = start.estate.copy(
+                    carLevel = 0,
+                    carValue = BigDecimal("0.00"),
+                    houseLevel = 0,
+                    houseValue = BigDecimal("0.00"),
+                ),
+            )
+            setContent {
+                PartyScreen(
+                    session = absent,
+                    paused = false,
+                    onTogglePause = {},
+                    estatePanel = EstatePanelState(),
+                )
+            }
+
+            // Уровень 0 — отсутствие актива: существующая строка показывает «0 / 0»
+            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("0 / 0")
+            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("0 / 0")
+
+            // Действие «Продать» остаётся в каждой строке, покупки нет
+            val sellTags = listOf(
+                ESTATE_CAR_SELL_TAG,
+                ESTATE_HOUSE_SELL_TAG,
+                ESTATE_OIL_SELL_TAG,
+                ESTATE_LAND_SELL_TAG,
+            )
+            sellTags.forEach { tag ->
+                onNodeWithTag(tag).assertExists()
+                onNodeWithTag(tag).assertTextEquals(ESTATE_SELL_LABEL)
+            }
+            onAllNodesWithText(ESTATE_SELL_LABEL).assertCountEquals(4)
+            onAllNodesWithText("Купить").assertCountEquals(0)
+
+            // Новых элементов и шага продажи нет
+            onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CONFIRM_PROMPT_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_QUESTION_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_FIELD_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_AMOUNT_HINT_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CONFIRM_BUTTON_TAG).assertCountEquals(0)
+            onAllNodesWithTag(ESTATE_CANCEL_BUTTON_TAG).assertCountEquals(0)
+            onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+        }
+
+    @Test
     fun `zero money and stocks render zeros and keep rows and actions`() =
         runDesktopComposeUiTest {
             val start = TestSessions.startOfDay
@@ -882,6 +933,8 @@ class EstatePanelScreenTest {
                     houseValue = BigDecimal("7654.00"),
                     oil = 321.0,
                     land = 42.0,
+                    carInsurance = AssetInsurance(insured = false, coveragePercent = 60),
+                    houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
                 ),
                 world = start.world.withPriceRevision(
                     landPrice = BigDecimal("399.00"),

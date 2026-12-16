@@ -14,6 +14,8 @@ import net.averkhoglyad.commersant.core.application.time.GameEngine
 import net.averkhoglyad.commersant.core.application.time.GameTicker
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
+import net.averkhoglyad.commersant.core.domain.money.MoneyMath
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeRejectionReason
@@ -27,6 +29,7 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Подставной тикер: закрытие месяца в тестах идёт прямым вызовом [GameEngine.advance]. */
 private class MonthTradeTickerStub : GameTicker {
@@ -76,11 +79,11 @@ private fun TestScope.collectMonthTradeEvents(engine: GameEngine): MutableList<G
 
 /**
  * Payload закрытия месяца при сделках внутри месяца по дельте
- * `openspec/changes/add-estate-trade/specs/game/estate-trade/spec.md`:
- * «Синхронизация торговых интентов с продвижением времени» (сценарий «Payload месяца
- * несёт имущество на момент закрытия») и «Детерминированные цены без источника
- * случайности» (сценарий «Последовательность розыгрышей не смещается», D2 плана —
- * относительный инвариант вместо устаревшего числа розыгрышей).
+ * `openspec/changes/add-estate-market/specs/game/month/spec.md`:
+ * «Раздел состояния имущества в payload», сценарии «Состояние имущества в payload» и
+ * «Имущество после сделок месяца» (`add-estate-market`): `MonthClosed.estate` равен
+ * имуществу опубликованного снапшота, включая уровень 0 после продажи целиком и
+ * страховочные поля покупки; месяц не расходует дополнительных розыгрышей.
  */
 class EstateTradeMonthCloseTest {
 
@@ -89,13 +92,26 @@ class EstateTradeMonthCloseTest {
         val session = TestGameSessions.assembled(date = APRIL_30)
         val engine = monthTradeEngine(backgroundScope, session)
 
+        // Покупка дома уровня 4 со страховкой: стоимость 4 × 2500 = 10000.00, зачёт
+        // текущей стоимости дома 10000.00 и один розыгрыш страховки из общего источника.
         assertEquals(
             EstateTradeResult.Accepted,
-            engine.trade(EstateTradeIntent.BuyStockAsset(StockAsset.OIL, 5.0)),
+            engine.trade(
+                EstateTradeIntent.BuyLevelAsset(
+                    asset = LevelAsset.HOUSE,
+                    targetLevel = 4,
+                    insurance = true,
+                ),
+            ),
         )
+        // Продажа авто целиком: уровень 0, стоимость 0, страховка авто сохраняется.
         assertEquals(
             EstateTradeResult.Accepted,
             engine.trade(EstateTradeIntent.SellLevelAsset(LevelAsset.CAR)),
+        )
+        assertEquals(
+            EstateTradeResult.Accepted,
+            engine.trade(EstateTradeIntent.BuyStockAsset(StockAsset.OIL, 5.0)),
         )
         val estateAtClose = engine.estate.value
 
@@ -122,9 +138,24 @@ class EstateTradeMonthCloseTest {
         assertEquals(event.estate, estateAtClose)
         assertEquals(event.estate, engine.state.value.estate)
         assertEquals(event.estate, engine.estate.value)
+        assertEquals(event.estate, snapshotsAtEvent.single().estate)
+        assertEquals(event.estate, estatesAtEvent.single())
+
+        // Уровень 0 после продажи целиком и страховочные поля присутствуют в payload.
         assertEquals(205.0, event.estate.oil)
-        assertEquals(2, event.estate.carLevel)
-        assertEquals(session.prices.carValue(2), event.estate.carValue)
+        assertEquals(75.0, event.estate.land)
+        assertEquals(0, event.estate.carLevel)
+        assertEquals(MoneyMath.of(0), event.estate.carValue)
+        assertEquals(MoneyMath.MONEY_SCALE, event.estate.carValue.scale())
+        assertEquals(
+            AssetInsurance(insured = false, coveragePercent = 75),
+            event.estate.carInsurance,
+        )
+        assertEquals(4, event.estate.houseLevel)
+        assertEquals(session.prices.houseValue(4), event.estate.houseValue)
+        assertTrue(event.estate.houseInsurance.insured)
+        assertTrue(event.estate.houseInsurance.coveragePercent in 80..104)
+        assertTrue(event.estate.houseInsurance.coveragePercent != session.estate.houseInsurance.coveragePercent)
 
         // Событие опубликовано после снапшота: в обработчике уже видны эффекты закрытия.
         assertEquals(engine.state.value, snapshotsAtEvent.single())
@@ -136,8 +167,9 @@ class EstateTradeMonthCloseTest {
     fun `fixed seed month close is equal with and without trades and spends no extra draws`() = runTest {
         val firstRandom = MonthTradeRecordingRandomSource(seed = 42)
         val secondRandom = MonthTradeRecordingRandomSource(seed = 42)
-        val first = monthTradeEngine(backgroundScope, TestGameSessions.assembled(date = APRIL_30), firstRandom)
-        val second = monthTradeEngine(backgroundScope, TestGameSessions.assembled(date = APRIL_30), secondRandom)
+        val originalSession = TestGameSessions.assembled(date = APRIL_30)
+        val first = monthTradeEngine(backgroundScope, originalSession, firstRandom)
+        val second = monthTradeEngine(backgroundScope, originalSession, secondRandom)
         val firstEvents = collectMonthTradeEvents(first)
         val secondEvents = collectMonthTradeEvents(second)
 
@@ -177,6 +209,18 @@ class EstateTradeMonthCloseTest {
         assertEquals(secondClosed.closedMonth, firstClosed.closedMonth)
         assertEquals(secondClosed.taxes, firstClosed.taxes)
         assertEquals(secondClosed.priceUpdates, firstClosed.priceUpdates)
+        assertEquals(secondClosed.bankUpdate, firstClosed.bankUpdate)
+        assertEquals(secondClosed.payoutReport, firstClosed.payoutReport)
+        assertEquals(second.state.value.world, first.state.value.world)
+
+        // Сделки месяца отражены в payload: запасы изменены, остальное имущество прежнее.
+        assertEquals(first.state.value.estate, firstClosed.estate)
+        assertEquals(210.0, firstClosed.estate.oil)
+        assertEquals(65.0, firstClosed.estate.land)
+        assertEquals(originalSession.estate.carLevel, firstClosed.estate.carLevel)
+        assertEquals(originalSession.estate.houseLevel, firstClosed.estate.houseLevel)
+        assertEquals(second.state.value.estate, secondClosed.estate)
+        assertEquals(originalSession.estate, secondClosed.estate)
 
         // Торговые интенты не смещают последовательность розыгрышей единого потока:
         // журналы обращений двух прогонов совпадают, число розыгрышей закрытия прежнее.

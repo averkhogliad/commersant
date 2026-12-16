@@ -19,6 +19,7 @@ import net.averkhoglyad.commersant.core.application.startup.startNewGame
 import net.averkhoglyad.commersant.core.application.time.GameEngine
 import net.averkhoglyad.commersant.core.application.time.GameTicker
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
@@ -247,6 +248,8 @@ internal fun createEstateEngine(
             houseValue = BigDecimal("8000.00"),
             oil = 200.0,
             land = 75.0,
+            carInsurance = AssetInsurance(insured = false, coveragePercent = 80),
+            houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
         ),
         // Рыночные цены задаются ревизией ряда: фикстура не зависит от разыгранных
         // на старте значений и валидна при любом результате `startNewGame`.

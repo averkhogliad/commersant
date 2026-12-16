@@ -1,6 +1,7 @@
 package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Estate
@@ -17,6 +18,7 @@ import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class StartNewGameTest {
@@ -54,6 +56,59 @@ class StartNewGameTest {
         assertEquals(50, world.carPayoutRoll)
         assertEquals(51, world.insurancePercent)
         assertEquals(52.0, session.estate.land)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 50), session.estate.carInsurance)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 51), session.estate.houseInsurance)
+    }
+
+    @Test
+    fun `fills estate insurance from world with false flags and no extra draws`() {
+        val random = RecordingRandomSource(seed = 42)
+        val session = startNewGame("Игрок", StartGameConfig(), random)
+        val estate = session.estate
+        val world = session.world
+
+        assertFalse(estate.carInsurance.insured)
+        assertFalse(estate.houseInsurance.insured)
+        assertEquals(world.carPayoutRoll, estate.carInsurance.coveragePercent)
+        assertEquals(world.insurancePercent, estate.houseInsurance.coveragePercent)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 98), estate.carInsurance)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 97), estate.houseInsurance)
+        assertEquals(START_INT_DRAWS, random.intCalls.size)
+        assertEquals(START_DOUBLE_DRAWS, random.doubleCalls)
+    }
+
+    @Test
+    fun `draws estate levels as one to seven in unchanged start order`() {
+        val random = RecordingRandomSource(seed = 42)
+        val session = startNewGame("Игрок", StartGameConfig(), random)
+
+        // Порядок стартовых nextInt: мир 4, истории цен 24, глобальные параметры 5,
+        // имущество и баланс 5 (земля, нефть, баланс, авто, дом), паспорт 2.
+        assertEquals(0 to 7, random.intCalls[36])
+        assertEquals(0 to 7, random.intCalls[37])
+        assertTrue(session.estate.carLevel in 1..7)
+        assertTrue(session.estate.houseLevel in 1..7)
+    }
+
+    @Test
+    fun `keeps reference estate values and random stream continuation for fixed seed`() {
+        val random = SeededRandomSource(seed = 42)
+        val session = startNewGame("Игрок", StartGameConfig(), random)
+        val estate = session.estate
+
+        assertEquals(2, estate.carLevel)
+        assertEquals(MoneyMath.of(17_419), estate.carValue)
+        assertEquals(4, estate.houseLevel)
+        assertEquals(MoneyMath.of(1_325_539), estate.houseValue)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 98), estate.carInsurance)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 97), estate.houseInsurance)
+        assertEquals(MoneyMath.MONEY_SCALE, estate.carValue.scale())
+        assertEquals(MoneyMath.MONEY_SCALE, estate.houseValue.scale())
+
+        // Продолжение того же источника после стартовых 40 целочисленных и 50 дробных
+        // розыгрышей: значения совпадают с эталонной последовательностью без смещения.
+        assertEquals(88, random.nextInt(fromInclusive = 0, untilExclusive = 100))
+        assertEquals(0.07994707793193578, random.nextDouble())
     }
 
     @Test
@@ -151,6 +206,8 @@ class StartNewGameTest {
                 "houseValue" to BigDecimal::class.java,
                 "oil" to Double::class.javaPrimitiveType!!,
                 "land" to Double::class.javaPrimitiveType!!,
+                "carInsurance" to AssetInsurance::class.java,
+                "houseInsurance" to AssetInsurance::class.java,
             ),
             Estate::class.java.declaredFields.associate { field -> field.name to field.type },
         )
@@ -412,6 +469,9 @@ class StartNewGameTest {
 
 /** Целочисленных розыгрышей в стартовом сценарии эталона (`reverse/STATE_7.48.md` §8.1.0). */
 private const val START_INT_DRAWS: Int = 40
+
+/** Дробных розыгрышей старта: заметность, отопление и таблица стоимостей уровней. */
+private const val START_DOUBLE_DRAWS: Int = 50
 
 private class RecordingRandomSource(seed: Long) : RandomSource {
 

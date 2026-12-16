@@ -28,6 +28,7 @@ import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationRejectionReason
 import net.averkhoglyad.commersant.core.domain.session.Estate
@@ -1486,7 +1487,7 @@ class PartyComponentTest {
      * Estate panel: four successful operations with exact snapshot fields and messages.
      */
     @Test
-    fun `selling a car level credits the current value and closes the step`() {
+    fun `selling a car sells the whole asset and closes the step`() {
         PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
@@ -1496,9 +1497,9 @@ class PartyComponentTest {
 
             val after = component.state.value
             assertEquals(BigDecimal("52500.00"), after.player.balance)
-            assertEquals(1, after.estate.carLevel)
+            assertEquals(0, after.estate.carLevel)
             assertEquals(BigDecimal("0.00"), after.estate.carValue)
-            assertEquals("Продано: Машина, уровень 1", component.message.value?.line)
+            assertEquals("Продано: Машина, уровень 0", component.message.value?.line)
             assertNull(component.message.value?.title)
             val panel = assertNotNull(
                 component.estatePanel.value,
@@ -1511,7 +1512,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `selling a house level credits the current value and enqueues the accepted message`() {
+    fun `selling a house sells the whole asset and enqueues the accepted message`() {
         PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
@@ -1521,9 +1522,9 @@ class PartyComponentTest {
 
             val after = component.state.value
             assertEquals(BigDecimal("58000.00"), after.player.balance)
-            assertEquals(2, after.estate.houseLevel)
-            assertEquals(BigDecimal("6100.00"), after.estate.houseValue)
-            assertEquals("Продано: Дом, уровень 2", component.message.value?.line)
+            assertEquals(0, after.estate.houseLevel)
+            assertEquals(BigDecimal("0.00"), after.estate.houseValue)
+            assertEquals("Продано: Дом, уровень 0", component.message.value?.line)
             assertNull(component.message.value?.title)
             val panel = assertNotNull(component.estatePanel.value)
             assertNull(panel.asset, "the step closes after confirmation")
@@ -1646,7 +1647,7 @@ class PartyComponentTest {
      * Estate panel: inclusive boundaries of balance and stock.
      */
     @Test
-    fun `selling the last level is rejected at the lower boundary`() {
+    fun `repeated sale of a sold level asset is rejected as asset absent`() {
         PartyTestHarness().use { harness ->
             val component = harness.component
             component.openEstatePanel()
@@ -1654,7 +1655,8 @@ class PartyComponentTest {
             component.confirmEstateOperation()
 
             val beforeSecond = component.state.value
-            assertEquals(1, beforeSecond.estate.carLevel)
+            assertEquals(0, beforeSecond.estate.carLevel)
+            assertEquals(BigDecimal("0.00"), beforeSecond.estate.carValue)
             component.confirmCurrentMessage()
             assertNull(component.message.value)
 
@@ -1781,7 +1783,7 @@ class PartyComponentTest {
             component.confirmEstateOperation()
 
             val operationMessage = assertNotNull(component.message.value)
-            assertEquals("Продано: Машина, уровень 1", operationMessage.line)
+            assertEquals("Продано: Машина, уровень 0", operationMessage.line)
             assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
 
             harness.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
@@ -1986,6 +1988,8 @@ class PartyComponentTest {
                 houseValue = BigDecimal("2000.00"),
                 oil = 150.0,
                 land = 50.0,
+                carInsurance = AssetInsurance(insured = false, coveragePercent = 80),
+                houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
             ),
             taxes = charges.map { (kind, amount) ->
                 TaxCharge(kind = kind, amount = BigDecimal(amount))

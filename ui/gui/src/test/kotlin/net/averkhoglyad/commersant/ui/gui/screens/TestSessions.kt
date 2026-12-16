@@ -2,6 +2,7 @@ package net.averkhoglyad.commersant.ui.gui.screens
 
 import java.math.BigDecimal
 import java.time.LocalDate
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Estate
@@ -60,6 +61,8 @@ object TestSessions {
             houseValue = BigDecimal("8000.00"),
             oil = 200.0,
             land = 75.0,
+            carInsurance = AssetInsurance(insured = false, coveragePercent = 60),
+            houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
         ),
         bank = BankState(
             depositsTotal = BigDecimal("1200.00"),

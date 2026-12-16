@@ -1,6 +1,7 @@
 package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Estate
@@ -42,6 +43,11 @@ data class StartGameConfig(
  * равной разыгранной цене: [World] создаётся конструктором, умолчания которого задают
  * первую запись ряда и инвариант «последняя запись = текущая цена» с первой публикации
  * (`openspec/changes/add-price-history/specs/game/world/spec.md`, сценарий «Старт партии»).
+ *
+ * Страховочные поля имущества заполняются процентами мира (`carPayoutRoll` для авто,
+ * `insurancePercent` для дома) с флагом `false` и не расходуют розыгрыши: раздача авто
+ * и дома остаётся `Random(7) + 1`, число и порядок обращений к источнику случайности
+ * не меняются (`openspec/changes/add-estate-market/specs/game/estate/spec.md`).
  *
  * Источник: `docs/original/2 §10`; `reverse/STATE_7.48.md` §10; критерии AC-S3..S9.
  */
@@ -125,6 +131,8 @@ fun startNewGame(
             houseValue = prices.houseValue(houseLevel),
             oil = oil,
             land = land,
+            carInsurance = AssetInsurance(insured = false, coveragePercent = carPayoutRoll),
+            houseInsurance = AssetInsurance(insured = false, coveragePercent = insurancePercent),
         ),
         bank = bank,
         monthly = monthly,

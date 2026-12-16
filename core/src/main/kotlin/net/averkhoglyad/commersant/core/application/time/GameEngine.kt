@@ -47,7 +47,8 @@ import net.averkhoglyad.commersant.core.ports.random.RandomSource
  * без подписчика; источник истины — [state].
  *
  * [random] — единый источник случайности партии: движок его не создаёт и не
- * переинициализирует, поэтому месячные розыгрыши продолжают последовательность старта.
+ * переинициализирует, поэтому месячные розыгрыши продолжают последовательность старта и
+ * успешных покупок уровневых активов, а покупки — последовательность месяца.
  *
  * Интенты: [advance] (подача дельты; тесты и программные пути), [setDayDuration]
  * (смена скорости без перезапуска партии и без сброса накопленного времени), [bank]
@@ -186,20 +187,26 @@ class GameEngine(
 
     /**
      * Intent сделки с имуществом игрока поверх чистой [EstateTrade.apply]
-     * (`openspec/changes/add-estate-trade/specs/game/estate-trade/spec.md`,
-     * design §«Размещение торговых интентов в движке»).
+     * (`openspec/changes/add-estate-market/specs/game/estate-trade/spec.md`,
+     * design §«Интеграция с движком и потоком имущества»).
      *
-     * При [EstateTradeResult.Accepted] снимок [state] и поток [estate] обновляются
-     * применённой сделкой одним блоком с внутренним [current]: значение потока имущества
+     * Покупка уровневого актива и страховка вычисляются [EstateTrade.apply] целиком до
+     * публикации в одном `@Synchronized` блоке: новый снимок публикуется ровно один раз
+     * через [publish], поэтому частично применённого состояния (например, покупки без
+     * страховки) не существует. При [EstateTradeResult.Accepted] снимок [state] и поток
+     * [estate] обновляются одним блоком с внутренним [current]: значение потока имущества
      * всегда равно [GameSession.estate] актуального снапшота. При
      * [EstateTradeResult.Rejected] состояние и оба потока не трогаются. Сделки события
-     * не публикуют, источник случайности не создают и розыгрыши партии не расходуют.
+     * не публикуют и не создают отдельного источника случайности: успешная покупка
+     * уровневого актива расходует ровно один `RandomReal` общего [random], остальные
+     * интенты розыгрыши партии не расходуют; равные снимок и состояние [random] дают
+     * равный результат.
      * Взаимная синхронизация с [advance], [setDayDuration] и [bank] — тем же монитором
      * экземпляра, поэтому публикации не содержат частично применённых состояний.
      */
     @Synchronized
     fun trade(intent: EstateTradeIntent): EstateTradeResult {
-        val outcome = EstateTrade.apply(intent, current)
+        val outcome = EstateTrade.apply(intent, current, random)
         if (outcome.result is EstateTradeResult.Accepted) {
             publish(outcome.session)
         }

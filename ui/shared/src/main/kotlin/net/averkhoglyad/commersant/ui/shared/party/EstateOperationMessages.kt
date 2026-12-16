@@ -15,13 +15,15 @@ import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
  * Формулировки успеха — хром UI-адаптера; отказ — канонические тексты контент-слоя общего UI-модуля
  * ([EstateMessages], корпус §14.4–§14.6): общий заголовок «Простите», вторая строка только
  * для недостатка запаса. Маппинг причин отказа исчерпывающий: общие причины
- * ([EstateTradeRejectionReason.INSUFFICIENT_FUNDS], [EstateTradeRejectionReason.LEVEL_BOUNDS],
+ * ([EstateTradeRejectionReason.ASSET_ABSENT], [EstateTradeRejectionReason.LEVEL_UNAVAILABLE],
+ * [EstateTradeRejectionReason.BROKEN_CAR_MODEL], [EstateTradeRejectionReason.INSUFFICIENT_FUNDS],
  * [EstateTradeRejectionReason.NON_POSITIVE_AMOUNT]) дают канонический заголовок,
  * [EstateTradeRejectionReason.STOCK_BOUNDS] — каноническую строку отсутствия земли или нефти
  * ([EstateMessages.NO_LAND]/[EstateMessages.NO_OIL]); собственных игровых текстов у адаптера
  * нет. Сообщение встаёт в ту же очередь, что начисления, поздравления и
  * результаты банковских операций: отдельного канала, оверлея и паузы у операций нет
- * (design `add-estate-trade-ui` §4).
+ * (design `add-estate-trade-ui` §4; design `add-estate-market` §«Совместимость старта,
+ * месяца и UI»).
  */
 object EstateOperationMessages {
 
@@ -38,10 +40,12 @@ object EstateOperationMessages {
      * Сообщение успешной операции: заголовка нет, строка называет операцию, актив и
      * уровень или количество.
      *
-     * Уровень уровневого актива читается из снапшота после сделки ([session]); подписи
-     * активов — константы [StatusPanel]. Количество запасной операции передаётся движку
-     * целым (`EstatePanelState.parsedQuantity`), поэтому показывается целым числом, а
-     * единица — канонический текст контента ([EstateMessages.ACRES]/[EstateMessages.BARRELS]).
+     * Уровень уровневого актива читается из снапшота после сделки ([session]); после
+     * продажи целиком снимок несёт уровень 0, поэтому сообщение показывает уровень 0 как
+     * результат продажи целиком, не вычисляя его. Подписи активов — константы
+     * [StatusPanel]. Количество запасной операции передаётся движку целым
+     * (`EstatePanelState.parsedQuantity`), поэтому показывается целым числом, а единица —
+     * канонический текст контента ([EstateMessages.ACRES]/[EstateMessages.BARRELS]).
      * `when` по подтипу [EstateTradeIntent] исчерпывающий, без `else`: новый интент ломает
      * компиляцию.
      *
@@ -71,9 +75,14 @@ object EstateOperationMessages {
     /**
      * Сообщение отказа: канонический заголовок [EstateMessages.SORRY] — и есть текст
      * отказа; вторая строка задаётся только для [EstateTradeRejectionReason.STOCK_BOUNDS]
-     * ([EstateMessages.NO_LAND]/[EstateMessages.NO_OIL]). Для общих причин канонического
-     * объяснения в корпусе нет: [PartyMessage.line] пустая механически, оверлей её не
-     * рисует, собственные формулировки не придумываются.
+     * ([EstateMessages.NO_LAND]/[EstateMessages.NO_OIL]). Для общих причин, включая новые
+     * причины отказа движка ([EstateTradeRejectionReason.ASSET_ABSENT],
+     * [EstateTradeRejectionReason.LEVEL_UNAVAILABLE],
+     * [EstateTradeRejectionReason.BROKEN_CAR_MODEL],
+     * [EstateTradeRejectionReason.INSUFFICIENT_FUNDS],
+     * [EstateTradeRejectionReason.NON_POSITIVE_AMOUNT]), канонического объяснения в корпусе
+     * нет: [PartyMessage.line] пустая механически, оверлей её не рисует, собственные
+     * формулировки не придумываются.
      *
      * `when` по [EstateTradeRejectionReason.entries] исчерпывающий, без `else`: новая
      * причина ломает компиляцию.
@@ -88,8 +97,10 @@ object EstateOperationMessages {
         PartyMessage(
             title = EstateMessages.SORRY,
             line = when (reason) {
+                EstateTradeRejectionReason.ASSET_ABSENT,
+                EstateTradeRejectionReason.LEVEL_UNAVAILABLE,
+                EstateTradeRejectionReason.BROKEN_CAR_MODEL,
                 EstateTradeRejectionReason.INSUFFICIENT_FUNDS,
-                EstateTradeRejectionReason.LEVEL_BOUNDS,
                 EstateTradeRejectionReason.NON_POSITIVE_AMOUNT,
                 -> ""
 
