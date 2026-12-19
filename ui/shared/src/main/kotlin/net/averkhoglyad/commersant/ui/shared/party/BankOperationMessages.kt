@@ -37,7 +37,10 @@ object BankOperationMessages {
     /**
      * Сообщение отказа: заголовок и строка — канонические тексты банка (§14.3).
      * `when` по [BankOperationRejectionReason.entries] исчерпывающий, без `else`:
-     * новая причина ломает компиляцию, причина без текста невозможна.
+     * новая причина ломает компиляцию, причина без текста невозможна. Причине
+     * недопустимого срока назначен канонический «Это многовато!» — отдельного текста
+     * отказа для срока в корпусе нет (диапазон встроен в промпт ввода оригинала,
+     * design `add-bank-term` §2).
      */
     fun rejected(reason: BankOperationRejectionReason): PartyMessage =
         PartyMessage(
@@ -46,6 +49,7 @@ object BankOperationMessages {
                 BankOperationRejectionReason.INSUFFICIENT_FUNDS,
                 BankOperationRejectionReason.LOAN_LIMIT_EXCEEDED,
                 BankOperationRejectionReason.NON_POSITIVE_AMOUNT,
+                BankOperationRejectionReason.TERM_OUT_OF_BOUNDS,
                 -> BankMessages.TOO_MUCH
             },
         )

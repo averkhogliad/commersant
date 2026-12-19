@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.arkivanov.decompose.extensions.compose.subscribeAsState
+import net.averkhoglyad.commersant.ui.gui.theme.CommersantThemeKind
 import net.averkhoglyad.commersant.ui.shared.party.RootChild
 import net.averkhoglyad.commersant.ui.shared.party.RootComponent
 
@@ -16,7 +17,12 @@ import net.averkhoglyad.commersant.ui.shared.party.RootComponent
  * root-компонент («Меню → Ввод имени → Партия», design `add-gui-layout` §Контекст).
  */
 @Composable
-fun RootView(root: RootComponent, modifier: Modifier = Modifier) {
+fun RootView(
+    root: RootComponent,
+    themeKind: CommersantThemeKind = CommersantThemeKind.MODERN_DARK,
+    onToggleTheme: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
     val childStack by root.childStack.subscribeAsState()
 
     when (val child = childStack.active.instance) {
@@ -25,15 +31,19 @@ fun RootView(root: RootComponent, modifier: Modifier = Modifier) {
             onExit = root::exitApp,
             modifier = modifier,
         )
+
         is RootChild.NameInput -> NameInputScreen(
             component = child.component,
             onBack = root::backToMenu,
             modifier = modifier,
         )
+
         is RootChild.Party -> PartyScreen(
             session = child.component.state.collectAsState().value,
             paused = child.component.paused.collectAsState().value,
             onTogglePause = child.component::togglePause,
+            themeKind = themeKind,
+            onToggleTheme = onToggleTheme,
             message = child.component.message.collectAsState().value,
             onConfirmMessage = child.component::confirmCurrentMessage,
             bankPanel = child.component.bankPanel.collectAsState().value,
@@ -41,6 +51,7 @@ fun RootView(root: RootComponent, modifier: Modifier = Modifier) {
             onCloseBankPanel = child.component::closeBankPanel,
             onSelectBankOperation = child.component::selectBankOperation,
             onUpdateBankAmount = child.component::updateBankAmount,
+            onStepBankTerm = child.component::stepBankTerm,
             onConfirmBankOperation = child.component::confirmBankOperation,
             onCancelBankStep = child.component::cancelBankStep,
             estatePanel = child.component.estatePanel.collectAsState().value,

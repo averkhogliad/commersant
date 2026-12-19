@@ -284,6 +284,16 @@ class PartyComponent(
         bankPanelComponent.updateBankAmount(text)
     }
 
+    /** Трансляция выбора срока операции в компонент банковской панели. */
+    fun updateBankTerm(term: Int) {
+        bankPanelComponent.updateBankTerm(term)
+    }
+
+    /** Трансляция шага контрола срока в компонент банковской панели. */
+    fun stepBankTerm(delta: Int) {
+        bankPanelComponent.stepBankTerm(delta)
+    }
+
     /**
      * Трансляция подтверждения операции в компонент банковской панели: движок
      * вызывается только при построенном интенте, результат встаёт в единую очередь.

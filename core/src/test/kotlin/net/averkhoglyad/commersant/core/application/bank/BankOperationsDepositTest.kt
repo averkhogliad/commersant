@@ -125,6 +125,62 @@ class BankOperationsDepositTest {
         assertEquals(input.world.debtInterest, outcome.session.world.debtInterest)
     }
 
+    // Срок интента: слот получает срок операции, диапазон 1..11 валидируется движком
+
+    @Test
+    fun `explicit deposit term is written to the operation slot`() {
+        val input = session(balance = MoneyMath.of(1_000))
+
+        val outcome = BankOperations.apply(
+            BankOperation.OpenDeposit(MoneyMath.of(400), term = 7),
+            input,
+        )
+
+        assertEquals(BankOperationResult.Accepted, outcome.result)
+        assertEquals(7.0, outcome.session.bank.depositMaturity[MARCH_SLOT])
+    }
+
+    @Test
+    fun `deposit term boundaries one and eleven are accepted`() {
+        val input = session(balance = MoneyMath.of(1_000))
+
+        listOf(
+            BankOperation.MIN_TERM_MONTHS,
+            BankOperation.MAX_TERM_MONTHS,
+        ).forEach { term ->
+            val outcome = BankOperations.apply(
+                BankOperation.OpenDeposit(MoneyMath.of(100), term = term),
+                input,
+            )
+
+            assertEquals(
+                BankOperationResult.Accepted,
+                outcome.result,
+                "term $term",
+            )
+            assertEquals(term.toDouble(), outcome.session.bank.depositMaturity[MARCH_SLOT], "term $term")
+        }
+    }
+
+    @Test
+    fun `deposit term outside one to eleven is rejected without changing the snapshot`() {
+        val input = session(balance = MoneyMath.of(1_000))
+
+        listOf(0, 12, -3).forEach { term ->
+            val outcome = BankOperations.apply(
+                BankOperation.OpenDeposit(MoneyMath.of(400), term = term),
+                input,
+            )
+
+            assertEquals(
+                BankOperationResult.Rejected(BankOperationRejectionReason.TERM_OUT_OF_BOUNDS),
+                outcome.result,
+                "term $term",
+            )
+            assertEquals(input, outcome.session, "term $term")
+        }
+    }
+
     // Денежный масштаб результатов
 
     @Test

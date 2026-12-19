@@ -1,37 +1,40 @@
-package net.averkhoglyad.commersant.ui.gui.screens
+﻿package net.averkhoglyad.commersant.ui.gui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.math.BigDecimal
-import kotlin.math.roundToLong
 import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.ui.gui.theme.CommersantNumber
+import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
+import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
+import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppHint
+import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppStat
+import net.averkhoglyad.commersant.ui.gui.widgets.AppTone
+import net.averkhoglyad.commersant.ui.gui.widgets.AppValueRow
+import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
+import net.averkhoglyad.commersant.ui.gui.widgets.digitsOnly
 import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
 import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
 import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat
+import java.math.BigDecimal
+import kotlin.math.roundToLong
 
 /** Тег модального оверлея панели имущества поверх доски экрана партии. */
 internal const val ESTATE_PANEL_OVERLAY_TAG: String = "estate-panel-overlay"
@@ -117,6 +120,9 @@ private const val ESTATE_CLOSE_LABEL: String = "Закрыть"
 /** Хром адаптера: подсказка поля количества. */
 private const val ESTATE_AMOUNT_HINT_LABEL: String = "Введите количество"
 
+/** Хром адаптера: подсказка клавиш в футере окна имущества. */
+private const val ESTATE_FOOTER_HINT: String = "Enter — подтвердить · Esc — закрыть"
+
 /** Хром адаптера: разделитель уровня и стоимости уровневого актива. */
 private const val ESTATE_LEVEL_VALUE_SEPARATOR: String = " / "
 
@@ -126,15 +132,25 @@ private const val ESTATE_CONFIRM_PROMPT_SEPARATOR: String = ": "
 /** Хром адаптера: знак вопроса в строке подтверждения уровневого актива. */
 private const val ESTATE_CONFIRM_PROMPT_SUFFIX: String = "?"
 
+/** Хром адаптера: заголовок карточки активов окна имущества. */
+private const val ESTATE_ASSETS_CARD_TITLE: String = "Активы"
+
+/** Хром адаптера: заголовок карточки цен окна имущества. */
+private const val ESTATE_PRICES_CARD_TITLE: String = "Цены"
+
 /**
  * Модальный оверлей панели имущества поверх доски экрана партии.
  *
- * Заголовок и вопрос количества — константы контент-слоя общего UI-модуля
- * ([EstateMessages], корпус §14.4–§14.6); подписи действий и кнопок — хром
- * UI-адаптера. Баланс, уровни и стоимости авто и дома, запасы нефти и земли, текущие
- * цены — только значения снапшота [session]: оверлей рисует их целыми числами, ничего
- * не вычисляя и не кэшируя. Уровень 0 — отсутствие актива — рисуется существующей
- * строкой («0 / 0») без новых элементов, действие «Продать» остаётся.
+ * Окно собрано на общей рамке модального окна: шапка с меткой клавиши `F4` и «×»,
+ * тело, футер с подсказкой клавиш и кнопкой «Закрыть». Заголовок и вопрос количества —
+ * константы контент-слоя общего UI-модуля ([EstateMessages], корпус §14.4–§14.6);
+ * подписи действий и кнопок — хром UI-адаптера. Баланс, уровни и стоимости авто и
+ * дома, запасы нефти и земли, текущие цены — только значения снапшота [session]:
+ * оверлей рисует их целыми числами, ничего не вычисляя и не кэшируя. Запасы показаны
+ * с каноническими единицами контент-слоя ([EstateMessages.BARRELS]/[EstateMessages.ACRES]);
+ * главная доска показывает запасы без единиц (`game/gui-layout`). Уровень 0 —
+ * отсутствие актива — рисуется существующей строкой («0 / 0») без новых элементов,
+ * действие «Продать» остаётся.
  *
  * Раскладка — список имущества и отдельная область шага (design
  * `polish-estate-bank-panels` §4). Каждая строка имущества содержит действие «Продать»:
@@ -144,7 +160,8 @@ private const val ESTATE_CONFIRM_PROMPT_SUFFIX: String = "?"
  *
  * Область шага существует только при открытом шаге ([EstatePanelState.asset] не `null`).
  * Для авто и дома шаг — строка подтверждения без поля количества; для нефти и земли —
- * канонический вопрос, поле ввода и подсказка. Кнопки «Подтвердить» и «Отмена» живут
+ * канонический вопрос, поле ввода целого количества (фильтр [digitsOnly] отсекает нецифровые
+ * символы) и подсказка. Кнопки «Подтвердить» и «Отмена» живут
  * только внутри шага, «Закрыть» доступна всегда. Поле показывает текст как его ввёл
  * игрок; разбор и бизнес-правила остаются в состоянии и движке. Панель — слой, не
  * экран: оверлей сообщений рисуется после неё и остаётся сверху (design
@@ -170,140 +187,146 @@ internal fun EstatePanelOverlay(
 ) {
     val amountFocus = remember { FocusRequester() }
     val estate = session.estate
+    val p = commersantPalette()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
-            .testTag(ESTATE_PANEL_OVERLAY_TAG),
-        contentAlignment = Alignment.Center,
+    ModalFrame(
+        overlayTag = ESTATE_PANEL_OVERLAY_TAG,
+        title = EstateMessages.PROPERTY_TITLE,
+        titleTag = ESTATE_TITLE_TAG,
+        onClose = onClose,
+        keyHint = "F4",
+        footerHint = ESTATE_FOOTER_HINT,
+        widthMin = 640.dp,
+        widthMax = 900.dp,
+        footer = {
+            AppGhostButton(
+                label = ESTATE_CLOSE_LABEL,
+                onClick = onClose,
+                tag = ESTATE_CLOSE_BUTTON_TAG,
+                compact = true,
+            )
+        },
     ) {
-        Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = MaterialTheme.shapes.medium,
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
+        AppStat(
+            label = StatusPanel.ON_ACCOUNT,
+            value = PartyMoneyFormat.formatGrobels(session.player.balance),
+            valueTag = ESTATE_BALANCE_VALUE_TAG,
+            tone = AppTone.ACCENT,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        AppCard(
+            modifier = Modifier.padding(top = 16.dp),
+            title = ESTATE_ASSETS_CARD_TITLE.uppercase(),
         ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                Text(
-                    text = EstateMessages.PROPERTY_TITLE,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag(ESTATE_TITLE_TAG),
-                )
-                Column(modifier = Modifier.padding(top = 12.dp)) {
-                    EstateValueRow(
-                        label = StatusPanel.ON_ACCOUNT,
-                        value = PartyMoneyFormat.formatGrobels(session.player.balance),
-                        valueTag = ESTATE_BALANCE_VALUE_TAG,
+            EstateAssetRow(
+                label = StatusPanel.CAR,
+                value = levelValue(estate.carLevel, estate.carValue),
+                valueTag = ESTATE_CAR_VALUE_TAG,
+                sellTag = ESTATE_CAR_SELL_TAG,
+                onSell = { onSelectAsset(EstateAsset.CAR) },
+            )
+            EstateAssetRow(
+                label = StatusPanel.HOUSE,
+                value = levelValue(estate.houseLevel, estate.houseValue),
+                valueTag = ESTATE_HOUSE_VALUE_TAG,
+                sellTag = ESTATE_HOUSE_SELL_TAG,
+                onSell = { onSelectAsset(EstateAsset.HOUSE) },
+            )
+            // Единицы запасов — канонические строки контент-слоя ([EstateMessages], §14.4:
+            // «Нефть - N баррелей», «Земли - N акров»); значение — поле снапшота.
+            EstateAssetRow(
+                label = StatusPanel.OIL,
+                value = stockValue(estate.oil) + EstateMessages.BARRELS,
+                valueTag = ESTATE_OIL_VALUE_TAG,
+                sellTag = ESTATE_OIL_SELL_TAG,
+                onSell = { onSelectAsset(EstateAsset.OIL) },
+            )
+            EstateAssetRow(
+                label = StatusPanel.LAND,
+                value = stockValue(estate.land) + EstateMessages.ACRES,
+                valueTag = ESTATE_LAND_VALUE_TAG,
+                sellTag = ESTATE_LAND_SELL_TAG,
+                onSell = { onSelectAsset(EstateAsset.LAND) },
+            )
+        }
+        AppCard(
+            modifier = Modifier.padding(top = 16.dp),
+            title = ESTATE_PRICES_CARD_TITLE.uppercase(),
+        ) {
+            AppValueRow(
+                label = StatusPanel.LAND_PRICE,
+                value = PartyMoneyFormat.formatGrobels(session.world.landPrice),
+                valueTag = ESTATE_LAND_PRICE_VALUE_TAG,
+            )
+            AppValueRow(
+                label = StatusPanel.OIL_PRICE,
+                value = PartyMoneyFormat.formatGrobels(session.world.globalOilPrice),
+                valueTag = ESTATE_OIL_PRICE_VALUE_TAG,
+            )
+        }
+        val asset = panel.asset
+        if (asset != null) {
+            AppCard(
+                modifier = Modifier
+                    .padding(top = 16.dp)
+                    .testTag(ESTATE_STEP_TAG),
+            ) {
+                if (panel.isStock) {
+                    Text(
+                        text = question(asset),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = p.fg,
+                        modifier = Modifier.testTag(ESTATE_QUESTION_TAG),
                     )
-                    EstateAssetRow(
-                        label = StatusPanel.CAR,
-                        value = levelValue(estate.carLevel, estate.carValue),
-                        valueTag = ESTATE_CAR_VALUE_TAG,
-                        sellTag = ESTATE_CAR_SELL_TAG,
-                        onSell = { onSelectAsset(EstateAsset.CAR) },
-                    )
-                    EstateAssetRow(
-                        label = StatusPanel.HOUSE,
-                        value = levelValue(estate.houseLevel, estate.houseValue),
-                        valueTag = ESTATE_HOUSE_VALUE_TAG,
-                        sellTag = ESTATE_HOUSE_SELL_TAG,
-                        onSell = { onSelectAsset(EstateAsset.HOUSE) },
-                    )
-                    EstateAssetRow(
-                        label = StatusPanel.OIL,
-                        value = stockValue(estate.oil),
-                        valueTag = ESTATE_OIL_VALUE_TAG,
-                        sellTag = ESTATE_OIL_SELL_TAG,
-                        onSell = { onSelectAsset(EstateAsset.OIL) },
-                    )
-                    EstateAssetRow(
-                        label = StatusPanel.LAND,
-                        value = stockValue(estate.land),
-                        valueTag = ESTATE_LAND_VALUE_TAG,
-                        sellTag = ESTATE_LAND_SELL_TAG,
-                        onSell = { onSelectAsset(EstateAsset.LAND) },
-                    )
-                    EstateValueRow(
-                        label = StatusPanel.LAND_PRICE,
-                        value = PartyMoneyFormat.formatGrobels(session.world.landPrice),
-                        valueTag = ESTATE_LAND_PRICE_VALUE_TAG,
-                    )
-                    EstateValueRow(
-                        label = StatusPanel.OIL_PRICE,
-                        value = PartyMoneyFormat.formatGrobels(session.world.globalOilPrice),
-                        valueTag = ESTATE_OIL_PRICE_VALUE_TAG,
-                    )
-                }
-                val asset = panel.asset
-                if (asset != null) {
-                    Column(
+                    OutlinedTextField(
+                        value = panel.amount,
+                        onValueChange = { onAmountChange(digitsOnly(it)) },
+                        singleLine = true,
+                        textStyle = CommersantNumber.medium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = p.bg0,
+                            unfocusedContainerColor = p.bg0,
+                            focusedTextColor = p.fg,
+                            unfocusedTextColor = p.fg,
+                            cursorColor = p.accent,
+                            focusedBorderColor = p.accent,
+                            unfocusedBorderColor = p.borderStrong,
+                        ),
                         modifier = Modifier
-                            .padding(top = 16.dp)
-                            .testTag(ESTATE_STEP_TAG),
-                    ) {
-                        if (panel.isStock) {
-                            Text(
-                                text = question(asset),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.testTag(ESTATE_QUESTION_TAG),
-                            )
-                            OutlinedTextField(
-                                value = panel.amount,
-                                onValueChange = onAmountChange,
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp)
-                                    .focusRequester(amountFocus)
-                                    .testTag(ESTATE_AMOUNT_FIELD_TAG),
-                            )
-                            if (panel.parsedQuantity == null) {
-                                Text(
-                                    text = ESTATE_AMOUNT_HINT_LABEL,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .padding(top = 4.dp)
-                                        .testTag(ESTATE_AMOUNT_HINT_TAG),
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = confirmPrompt(asset),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.testTag(ESTATE_CONFIRM_PROMPT_TAG),
-                            )
-                        }
-                        Row(modifier = Modifier.padding(top = 8.dp)) {
-                            Button(
-                                onClick = onConfirm,
-                                enabled = panel.canConfirm,
-                                modifier = Modifier.testTag(ESTATE_CONFIRM_BUTTON_TAG),
-                            ) {
-                                Text(ESTATE_CONFIRM_LABEL)
-                            }
-                            TextButton(
-                                onClick = onCancelStep,
-                                modifier = Modifier
-                                    .padding(start = 8.dp)
-                                    .testTag(ESTATE_CANCEL_BUTTON_TAG),
-                            ) {
-                                Text(ESTATE_CANCEL_LABEL)
-                            }
-                        }
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .focusRequester(amountFocus)
+                            .testTag(ESTATE_AMOUNT_FIELD_TAG),
+                    )
+                    if (panel.parsedQuantity == null) {
+                        AppHint(
+                            text = ESTATE_AMOUNT_HINT_LABEL,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .testTag(ESTATE_AMOUNT_HINT_TAG),
+                        )
                     }
+                } else {
+                    Text(
+                        text = confirmPrompt(asset),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = p.fg,
+                        modifier = Modifier.testTag(ESTATE_CONFIRM_PROMPT_TAG),
+                    )
                 }
-                Row(modifier = Modifier.padding(top = 16.dp)) {
-                    TextButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag(ESTATE_CLOSE_BUTTON_TAG),
-                    ) {
-                        Text(ESTATE_CLOSE_LABEL)
-                    }
+                Row(modifier = Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppPrimaryButton(
+                        label = ESTATE_CONFIRM_LABEL,
+                        onClick = onConfirm,
+                        enabled = panel.canConfirm,
+                        tag = ESTATE_CONFIRM_BUTTON_TAG,
+                    )
+                    AppGhostButton(
+                        label = ESTATE_CANCEL_LABEL,
+                        onClick = onCancelStep,
+                        tag = ESTATE_CANCEL_BUTTON_TAG,
+                        compact = true,
+                    )
                 }
             }
         }
@@ -313,31 +336,6 @@ internal fun EstatePanelOverlay(
         if (panel.isStock) {
             amountFocus.requestFocus()
         }
-    }
-}
-
-/** Строка значения панели: подпись контент-слоя общего UI-модуля и значение снапшота как есть. */
-@Composable
-private fun EstateValueRow(label: String, value: String, valueTag: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .padding(start = 16.dp)
-                .testTag(valueTag),
-        )
     }
 }
 
@@ -353,34 +351,19 @@ private fun EstateAssetRow(
     sellTag: String,
     onSell: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .padding(start = 16.dp)
-                .testTag(valueTag),
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        TextButton(
-            onClick = onSell,
-            modifier = Modifier.testTag(sellTag),
-        ) {
-            Text(ESTATE_SELL_LABEL)
-        }
-    }
+    AppValueRow(
+        label = label,
+        value = value,
+        valueTag = valueTag,
+        action = {
+            AppGhostButton(
+                label = ESTATE_SELL_LABEL,
+                onClick = onSell,
+                tag = sellTag,
+                compact = true,
+            )
+        },
+    )
 }
 
 /** Вопрос количества — канонический текст контент-слоя общего UI-модуля для запасного актива. */
@@ -397,7 +380,7 @@ private fun question(asset: EstateAsset): String =
  */
 private fun confirmPrompt(asset: EstateAsset): String =
     ESTATE_SELL_LABEL + ESTATE_CONFIRM_PROMPT_SEPARATOR + assetLabel(asset) +
-        ESTATE_CONFIRM_PROMPT_SUFFIX
+            ESTATE_CONFIRM_PROMPT_SUFFIX
 
 /** Подпись актива — подписи панели показателей ([StatusPanel]) дословно. */
 private fun assetLabel(asset: EstateAsset): String =
@@ -412,5 +395,5 @@ private fun assetLabel(asset: EstateAsset): String =
 private fun levelValue(level: Int, value: BigDecimal): String =
     level.toString() + ESTATE_LEVEL_VALUE_SEPARATOR + PartyMoneyFormat.formatGrobels(value)
 
-/** Запас актива: не-денежная величина снапшота целым видом. */
+/** Запас актива: не-денежная величина снапшота целым видом; единица — контент-слой. */
 private fun stockValue(value: Double): String = value.roundToLong().toString()

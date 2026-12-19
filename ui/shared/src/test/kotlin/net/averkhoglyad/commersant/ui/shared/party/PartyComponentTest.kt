@@ -732,18 +732,26 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `bank panel intents update the operation and the amount`() {
+    fun `bank panel intents update the operation the amount and the term`() {
         val component = createComponent(eventFlow())
         component.openBankPanel()
 
         component.selectBankOperation(BankOperationKind.LOAN)
-        component.updateBankAmount("400,5")
+        component.updateBankAmount("400")
+        component.updateBankTerm(2)
 
         val panel = assertNotNull(component.bankPanel.value)
         assertEquals(BankOperationKind.LOAN, panel.operation)
-        assertEquals("400,5", panel.amount)
-        assertEquals(BigDecimal("400.50"), panel.parsedAmount)
+        assertEquals("400", panel.amount)
+        assertEquals(BigDecimal("400.00"), panel.parsedAmount)
+        assertEquals(BigDecimal("400.00"), panel.parsedWholeAmount)
+        assertEquals(2, panel.term)
         assertTrue(panel.canConfirm)
+
+        // Дробная форма разбирается, но целостность отсекает её на подтверждении.
+        val fractional = component.bankPanel.value?.copy(amount = "400,5")
+        assertEquals(BigDecimal("400.50"), fractional?.parsedAmount)
+        assertFalse(fractional?.canConfirm ?: true)
     }
 
     @Test
@@ -817,7 +825,7 @@ class PartyComponentTest {
 
     @Test
     fun `amount parsing accepts dot comma and surrounding spaces without a locale`() {
-        val panelState = BankPanelState(operation = BankOperationKind.DEPOSIT)
+        val panelState = BankPanelState(operation = BankOperationKind.DEPOSIT, term = 3)
         val accepted = listOf(
             "400" to "400.00",
             "400.5" to "400.50",
@@ -829,7 +837,18 @@ class PartyComponentTest {
         accepted.forEach { (input, expected) ->
             val panel = panelState.copy(amount = input)
             assertEquals(BigDecimal(expected), panel.parsedAmount, "input: $input")
-            assertTrue(panel.canConfirm, "input: $input")
+            // Разбор локаль-независим и принимает десятичные формы; подтверждение
+            // доступно только целой положительной сумме (решение 2026-12-19).
+            assertEquals(
+                BigDecimal(expected).stripTrailingZeros().scale() <= 0,
+                panel.parsedWholeAmount != null,
+                "input: $input",
+            )
+            assertEquals(
+                BigDecimal(expected).stripTrailingZeros().scale() <= 0,
+                panel.canConfirm,
+                "input: $input",
+            )
         }
     }
 
@@ -968,6 +987,7 @@ class PartyComponentTest {
         component.openBankPanel()
         component.selectBankOperation(BankOperationKind.DEPOSIT)
         component.updateBankAmount(amount.toPlainString())
+        component.updateBankTerm(3)
         component.confirmBankOperation()
 
         val after = component.state.value
@@ -1011,6 +1031,7 @@ class PartyComponentTest {
         component.openBankPanel()
         component.selectBankOperation(BankOperationKind.LOAN)
         component.updateBankAmount(amount.toPlainString())
+        component.updateBankTerm(2)
         component.confirmBankOperation()
 
         val after = component.state.value
@@ -1033,7 +1054,8 @@ class PartyComponentTest {
 
         component.openBankPanel()
         component.selectBankOperation(BankOperationKind.DEPOSIT)
-        component.updateBankAmount(before.player.balance.add(BigDecimal("0.01")).toPlainString())
+        component.updateBankAmount(before.player.balance.add(BigDecimal("1")).toPlainString())
+        component.updateBankTerm(3)
         component.confirmBankOperation()
 
         assertSame(before, component.state.value)
@@ -1057,9 +1079,10 @@ class PartyComponentTest {
         component.openBankPanel()
         component.selectBankOperation(BankOperationKind.LOAN)
         val overLimit = MoneyMath.normalize(
-            before.player.balance * BigDecimal("2") + BigDecimal("0.01"),
+            before.player.balance * BigDecimal("2") + BigDecimal("1"),
         )
         component.updateBankAmount(overLimit.toPlainString())
+        component.updateBankTerm(2)
         component.confirmBankOperation()
 
         assertSame(before, component.state.value)
@@ -1084,6 +1107,7 @@ class PartyComponentTest {
         component.openBankPanel()
         component.selectBankOperation(BankOperationKind.DEPOSIT)
         component.updateBankAmount(amount.toPlainString())
+        component.updateBankTerm(3)
         component.confirmBankOperation()
 
         val after = component.state.value
@@ -1108,6 +1132,7 @@ class PartyComponentTest {
         component.openBankPanel()
         component.selectBankOperation(BankOperationKind.LOAN)
         component.updateBankAmount(limit.toPlainString())
+        component.updateBankTerm(2)
         component.confirmBankOperation()
 
         val after = component.state.value

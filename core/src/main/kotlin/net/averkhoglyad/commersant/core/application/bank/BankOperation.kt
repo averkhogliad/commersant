@@ -5,7 +5,6 @@ import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationRejectionReason
 import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-
 /**
  * Результат применения банковской операции: снимок после применения и явный результат.
  *
@@ -28,11 +27,17 @@ data class BankOperationOutcome(
  */
 object BankOperations {
 
-    /** Заглушечный срок вклада: три закрытия месяца. */
-    const val DEPOSIT_TERM_MONTHS: Double = 3.0
+    /**
+     * Заглушечный срок вклада, сохранён для существующих тестов: прокси
+     * [BankOperation.STUB_DEPOSIT_TERM_MONTHS] (три закрытия месяца).
+     */
+    val DEPOSIT_TERM_MONTHS: Double = BankOperation.STUB_DEPOSIT_TERM_MONTHS.toDouble()
 
-    /** Заглушечный срок погашения кредита: два закрытия месяца. */
-    const val LOAN_TERM_MONTHS: Double = 2.0
+    /**
+     * Заглушечный срок погашения кредита, сохранён для существующих тестов: прокси
+     * [BankOperation.STUB_LOAN_TERM_MONTHS] (два закрытия месяца).
+     */
+    val LOAN_TERM_MONTHS: Double = BankOperation.STUB_LOAN_TERM_MONTHS.toDouble()
 
     /** Заглушечный лимит кредита: удвоенный баланс игрока до зачисления. */
     const val LOAN_LIMIT_MULTIPLIER: Int = 2
@@ -45,26 +50,29 @@ object BankOperations {
      * затрагивается (`openspec/changes/add-bank-mechanics/specs/game/bank-operations/spec.md`,
      * «Детерминизированное применение без источника случайности»).
      *
-     * Вклад (`OpenDeposit`, сумма `S`):
+     * Вклад (`OpenDeposit`, сумма `S`, срок `T`, месяцев):
      * - `S ≤ 0` → отказ [BankOperationRejectionReason.NON_POSITIVE_AMOUNT];
+     * - `T` вне диапазона 1..11 → отказ [BankOperationRejectionReason.TERM_OUT_OF_BOUNDS]
+     *   (дельта `add-bank-term`, требование «Допустимый срок операции»);
      * - `S > player.balance` до списания → отказ
      *   [BankOperationRejectionReason.INSUFFICIENT_FUNDS]; граница включительная —
      *   вклад, равный балансу, применяется;
      * - при успехе: `balance := normalize(balance − S)`,
      *   `depositsTotal := depositsTotal + S`; слот месяца операции
      *   `m = session.date.monthValue` (индекс `m − 1`): `deposits[m−1] += S`,
-     *   `depositMaturity[m−1] := 3` (три закрытия месяца),
+     *   `depositMaturity[m−1] := T` (срок интента в месяцах),
      *   `depositRates[m−1] := world.debtInterest.toDouble()` (см. ниже).
      *
-     * Заём (`TakeLoan`, сумма `S`):
+     * Заём (`TakeLoan`, сумма `S`, срок `T`, месяцев):
      * - `S ≤ 0` → отказ [BankOperationRejectionReason.NON_POSITIVE_AMOUNT];
+     * - `T` вне диапазона 1..11 → отказ [BankOperationRejectionReason.TERM_OUT_OF_BOUNDS];
      * - `S > LOAN_LIMIT_MULTIPLIER × player.balance` до зачисления → отказ
      *   [BankOperationRejectionReason.LOAN_LIMIT_EXCEEDED]; граница включительная —
      *   заём, равный удвоенному балансу, применяется;
      * - при успехе: `balance := normalize(balance + S)`,
      *   `loansTotal := loansTotal + S`; слот месяца операции
      *   `m = session.date.monthValue` (индекс `m − 1`): `loans[m−1] += S`,
-     *   `loanDue[m−1] := 2` (два закрытия месяца),
+     *   `loanDue[m−1] := T` (срок интента в месяцах),
      *   `loanRates[m−1] := world.creditInterest.toDouble()` (см. ниже).
      *
      * Слот-ставка при открытии операции повторяет RE-факт §15 `reverse/STATE_7.48.md`
@@ -106,6 +114,9 @@ object BankOperations {
         if (amount.signum() <= 0) {
             return rejected(session, BankOperationRejectionReason.NON_POSITIVE_AMOUNT)
         }
+        if (operation.term !in BankOperation.MIN_TERM_MONTHS..BankOperation.MAX_TERM_MONTHS) {
+            return rejected(session, BankOperationRejectionReason.TERM_OUT_OF_BOUNDS)
+        }
         val balance = session.player.balance
         if (amount > balance) {
             return rejected(session, BankOperationRejectionReason.INSUFFICIENT_FUNDS)
@@ -123,7 +134,7 @@ object BankOperations {
                 monthIndex,
                 session.world.debtInterest.toDouble(),
             ),
-            depositMaturity = bank.depositMaturity.replaced(monthIndex, DEPOSIT_TERM_MONTHS),
+            depositMaturity = bank.depositMaturity.replaced(monthIndex, operation.term.toDouble()),
         )
 
         return BankOperationOutcome(
@@ -138,10 +149,10 @@ object BankOperations {
     /**
      * Кредитная ветка ([BankOperation.TakeLoan]): зачисление суммы на баланс, рост
      * итоговой суммы кредитов и запись слота месяца операции — суммы, срока
-     * [LOAN_TERM_MONTHS] и слот-ставки `loanRates[m−1] := world.creditInterest`
+     * `operation.term` интента и слот-ставки `loanRates[m−1] := world.creditInterest`
      * (связка RE §15 `430Ch`, `reverse/STATE_7.48.md`, «Банк (F1)», строки
      * 2509–2534). Лимит — [LOAN_LIMIT_MULTIPLIER] × баланс до зачисления, граница
-     * включительная.
+     * включительная; срок вне 1..11 отклоняется до проверок суммы.
      */
     private fun applyLoan(
         operation: BankOperation.TakeLoan,
@@ -150,6 +161,9 @@ object BankOperations {
         val amount = MoneyMath.normalize(operation.amount)
         if (amount.signum() <= 0) {
             return rejected(session, BankOperationRejectionReason.NON_POSITIVE_AMOUNT)
+        }
+        if (operation.term !in BankOperation.MIN_TERM_MONTHS..BankOperation.MAX_TERM_MONTHS) {
+            return rejected(session, BankOperationRejectionReason.TERM_OUT_OF_BOUNDS)
         }
         val balance = session.player.balance
         val limit = MoneyMath.multiplyBy(balance, LOAN_LIMIT_MULTIPLIER.toBigDecimal())
@@ -169,7 +183,7 @@ object BankOperations {
                 monthIndex,
                 session.world.creditInterest.toDouble(),
             ),
-            loanDue = bank.loanDue.replaced(monthIndex, LOAN_TERM_MONTHS),
+            loanDue = bank.loanDue.replaced(monthIndex, operation.term.toDouble()),
         )
 
         return BankOperationOutcome(

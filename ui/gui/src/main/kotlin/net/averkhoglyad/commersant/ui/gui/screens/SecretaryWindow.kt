@@ -1,26 +1,23 @@
 package net.averkhoglyad.commersant.ui.gui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
+import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
+import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppValueRow
+import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
 import net.averkhoglyad.commersant.ui.shared.content.SecretaryMessages
 import net.averkhoglyad.commersant.ui.shared.party.SecretaryDeadline
 import net.averkhoglyad.commersant.ui.shared.party.SecretaryPanelState
@@ -71,6 +68,12 @@ internal const val SECRETARY_ENTRY_LABEL: String = SecretaryMessages.TITLE
 /** Хром адаптера: подпись кнопки закрытия окна. */
 private const val SECRETARY_CLOSE_LABEL: String = "Закрыть"
 
+/** Хром адаптера: подсказка клавиш в футере окна Секретаря. */
+private const val SECRETARY_FOOTER_HINT: String = "Esc — закрыть"
+
+/** Хром адаптера: заголовок карточки журнала обязательств. */
+private const val SECRETARY_JOURNAL_CARD_TITLE: String = "Обязательства"
+
 /** Тег подписи вида строки журнала с указанным порядковым номером. */
 internal fun secretaryRowKindTag(index: Int): String = "secretary-row-$index-kind"
 
@@ -84,6 +87,10 @@ internal fun secretaryRowAmountTag(index: Int): String = "secretary-row-$index-a
  * Модальное окно Секретаря поверх доски экрана партии — только хром адаптера
  * (`game/secretary-ui` R8–R10; `game/gui-layout` R11–R13; design `add-secretary-ui`
  * §«Компонент и GUI-хром»).
+ *
+ * Окно собрано на общей рамке модального окна: шапка с меткой клавиши `F9`, «×» и
+ * каноническим подзаголовком, тело с карточками сводки и журнала, футер с подсказкой
+ * клавиш и кнопкой «Закрыть».
  *
  * Все игровые тексты приходят готовыми: заголовок, подзаголовок, подписи сводки,
  * колонок, видов строк и пустое состояние — константы контент-слоя общего UI-модуля
@@ -106,50 +113,32 @@ internal fun SecretaryWindow(
     panel: SecretaryPanelState,
     onClose: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
-            .testTag(SECRETARY_PANEL_OVERLAY_TAG),
-        contentAlignment = Alignment.Center,
+    ModalFrame(
+        overlayTag = SECRETARY_PANEL_OVERLAY_TAG,
+        title = SecretaryMessages.TITLE,
+        titleTag = SECRETARY_TITLE_TAG,
+        subtitle = SecretaryMessages.SUBTITLE,
+        subtitleTag = SECRETARY_SUBTITLE_TAG,
+        onClose = onClose,
+        keyHint = "F9",
+        footerHint = SECRETARY_FOOTER_HINT,
+        widthMin = 480.dp,
+        widthMax = 760.dp,
+        footer = {
+            AppGhostButton(
+                label = SECRETARY_CLOSE_LABEL,
+                onClick = onClose,
+                tag = SECRETARY_CLOSE_BUTTON_TAG,
+                compact = true,
+            )
+        },
     ) {
-        Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = MaterialTheme.shapes.medium,
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
+        SecretarySummary(summary = panel)
+        AppCard(
+            modifier = Modifier.padding(top = 16.dp),
+            title = SECRETARY_JOURNAL_CARD_TITLE.uppercase(),
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(min = 480.dp, max = 720.dp)
-                    .padding(24.dp),
-            ) {
-                Text(
-                    text = SecretaryMessages.TITLE,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag(SECRETARY_TITLE_TAG),
-                )
-                Text(
-                    text = SecretaryMessages.SUBTITLE,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .testTag(SECRETARY_SUBTITLE_TAG),
-                )
-                SecretarySummary(summary = panel)
-                HorizontalDivider(modifier = Modifier.padding(top = 16.dp))
-                SecretaryJournal(panel = panel)
-                Row(modifier = Modifier.padding(top = 16.dp)) {
-                    TextButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag(SECRETARY_CLOSE_BUTTON_TAG),
-                    ) {
-                        Text(SECRETARY_CLOSE_LABEL)
-                    }
-                }
-            }
+            SecretaryJournal(panel = panel)
         }
     }
 }
@@ -158,7 +147,7 @@ internal fun SecretaryWindow(
 @Composable
 private fun SecretarySummary(summary: SecretaryPanelState) {
     val values = summary.summary
-    Column(modifier = Modifier.padding(top = 12.dp)) {
+    Column(modifier = Modifier) {
         SecretaryValueRow(
             label = SecretaryMessages.SUMMARY_NAME,
             value = values.name,
@@ -200,26 +189,7 @@ private fun SecretarySummary(summary: SecretaryPanelState) {
 /** Строка сводки: подпись контент-слоя слева, готовое значение справа. */
 @Composable
 private fun SecretaryValueRow(label: String, value: String, valueTag: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .padding(start = 16.dp)
-                .testTag(valueTag),
-        )
-    }
+    AppValueRow(label = label, value = value, valueTag = valueTag)
 }
 
 /**
@@ -228,14 +198,14 @@ private fun SecretaryValueRow(label: String, value: String, valueTag: String) {
  */
 @Composable
 private fun SecretaryJournal(panel: SecretaryPanelState) {
-    Column(modifier = Modifier.padding(top = 16.dp)) {
+    Column(modifier = Modifier.padding(top = 4.dp)) {
         SecretaryHeaderRow()
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = commersantPalette().border)
         if (panel.isJournalEmpty) {
             Text(
                 text = panel.emptyState.orEmpty(),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = commersantPalette().fgMuted,
                 modifier = Modifier
                     .padding(vertical = 4.dp)
                     .testTag(SECRETARY_EMPTY_STATE_TAG),
@@ -248,24 +218,28 @@ private fun SecretaryJournal(panel: SecretaryPanelState) {
     }
 }
 
-/** Заголовок таблицы журнала: подписи колонок приходят из контент-слоя. */
+/** Заголовок таблицы журнала: подписи колонок контент-слоя. */
 @Composable
 private fun SecretaryHeaderRow() {
+    val p = commersantPalette()
     Row(modifier = Modifier.fillMaxWidth()) {
         SecretaryCell(
             text = SecretaryMessages.COLUMN_KIND,
             modifier = Modifier.weight(KIND_COLUMN_WEIGHT),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = p.fgMuted,
+            style = MaterialTheme.typography.labelMedium,
         )
         SecretaryCell(
             text = SecretaryMessages.COLUMN_DEADLINE,
             modifier = Modifier.weight(DEADLINE_COLUMN_WEIGHT),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = p.fgMuted,
+            style = MaterialTheme.typography.labelMedium,
         )
         SecretaryCell(
             text = SecretaryMessages.COLUMN_AMOUNT,
             modifier = Modifier.weight(AMOUNT_COLUMN_WEIGHT),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = p.fgMuted,
+            style = MaterialTheme.typography.labelMedium,
             textAlign = TextAlign.End,
         )
     }
@@ -274,6 +248,7 @@ private fun SecretaryHeaderRow() {
 /** Строка журнала: вид, срок и сумма — готовые значения состояния. */
 @Composable
 private fun SecretaryJournalRow(index: Int, row: SecretaryRowState) {
+    val p = commersantPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -284,21 +259,21 @@ private fun SecretaryJournalRow(index: Int, row: SecretaryRowState) {
             modifier = Modifier
                 .weight(KIND_COLUMN_WEIGHT)
                 .testTag(secretaryRowKindTag(index)),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = p.fg,
         )
         SecretaryCell(
             text = deadlineText(row.deadline),
             modifier = Modifier
                 .weight(DEADLINE_COLUMN_WEIGHT)
                 .testTag(secretaryRowDeadlineTag(index)),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = p.fg,
         )
         SecretaryCell(
             text = row.amount.orEmpty(),
             modifier = Modifier
                 .weight(AMOUNT_COLUMN_WEIGHT)
                 .testTag(secretaryRowAmountTag(index)),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = p.fg,
             textAlign = TextAlign.End,
         )
     }
@@ -311,10 +286,11 @@ private fun SecretaryCell(
     modifier: Modifier,
     color: Color,
     textAlign: TextAlign = TextAlign.Start,
+    style: androidx.compose.ui.text.TextStyle? = null,
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodyMedium,
+        style = style ?: MaterialTheme.typography.bodyMedium,
         color = color,
         textAlign = textAlign,
         modifier = modifier,

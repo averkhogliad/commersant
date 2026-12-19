@@ -1,24 +1,18 @@
-package net.averkhoglyad.commersant.ui.gui.screens
+﻿package net.averkhoglyad.commersant.ui.gui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -28,10 +22,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
+import net.averkhoglyad.commersant.ui.gui.theme.CommersantNumber
+import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
+import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
+import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppHint
+import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppStat
+import net.averkhoglyad.commersant.ui.gui.widgets.AppTone
+import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
+import net.averkhoglyad.commersant.ui.gui.widgets.digitsOnly
 import net.averkhoglyad.commersant.ui.shared.content.ExchangeMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.ExchangeCurrentPriceState
@@ -104,6 +108,9 @@ private const val EXCHANGE_CLOSE_LABEL: String = "Закрыть"
 /** Хром адаптера: подсказка поля количества. */
 private const val EXCHANGE_AMOUNT_HINT_LABEL: String = "Введите количество"
 
+/** Хром адаптера: подсказка клавиш в футере окна биржи. */
+private const val EXCHANGE_FOOTER_HINT: String = "Enter — подтвердить · Esc — закрыть"
+
 /** Вес колонки месяца таблицы истории. */
 private const val MONTH_COLUMN_WEIGHT: Float = 1f
 
@@ -139,6 +146,9 @@ private fun assetCode(asset: StockAsset): String =
  * сообщения»; `game/exchange-ui`, требование «Тексты окна биржи и хром»; design
  * `add-exchange-ui` §«GUI-адаптер»).
  *
+ * Окно собрано на общей рамке модального окна: шапка с меткой клавиши `F3` и «×»,
+ * футер с подсказкой клавиш и кнопкой «Закрыть».
+ *
  * Все игровые тексты приходят готовыми: заголовок — константа контент-слоя
  * ([ExchangeMessages.TITLE]), подписи рядов истории — готовые строки состояния
  * ([ExchangeHistoryRowState.label]), подписи колонок — константы контент-слоя
@@ -157,12 +167,11 @@ private fun assetCode(asset: StockAsset): String =
  * [ExchangePanelState.canConfirm]. Фокус: открытый шаг забирает фокус в поле; закрытие
  * шага или окна возвращает фокус корню экрана (эффект экрана партии).
  *
- * Компоновка при полном срезе истории (до 12 записей на ряд): заголовок, строка
- * текущих цен, шаг покупки и «Закрыть» закреплены и всегда имеют ненулевую высоту;
- * таблица истории занимает оставшуюся высоту окна и прокручивается по вертикали
- * (при короткой истории область компактна и не растягивает окно). Поэтому в окне по
- * умолчанию (1280×800) хвост 12-месячного среза доступен прокруткой, а элементы шага
- * и закрытия остаются видимыми и нажимаемыми.
+ * Компоновка при полном срезе истории (до 12 записей на ряд): закреплённые рамка
+ * и «Закрыть» всегда имеют ненулевую высоту; текущие цены, шаг покупки и таблица
+ * истории делят тело между собой, история — единственная прокручиваемая область.
+ * Поэтому в окне по умолчанию (1280×800) хвост 12-месячного среза доступен
+ * прокруткой, а элементы шага и закрытия остаются видимыми и нажимаемыми.
  *
  * @param panel готовое состояние окна: ряды истории, текущие цены и шаг покупки
  * @param onSelectAsset выбор актива для покупки (открытие или замена шага)
@@ -182,116 +191,106 @@ internal fun ExchangeWindow(
 ) {
     val amountFocus = remember { FocusRequester() }
     val purchaseAsset = panel.purchaseAsset
+    val p = commersantPalette()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
-            .testTag(EXCHANGE_PANEL_OVERLAY_TAG),
-        contentAlignment = Alignment.Center,
+    ModalFrame(
+        overlayTag = EXCHANGE_PANEL_OVERLAY_TAG,
+        title = ExchangeMessages.TITLE,
+        titleTag = EXCHANGE_TITLE_TAG,
+        onClose = onClose,
+        keyHint = "F3",
+        footerHint = EXCHANGE_FOOTER_HINT,
+        widthMin = 520.dp,
+        widthMax = 760.dp,
+        bodyScroll = false,
+        footer = {
+            AppGhostButton(
+                label = EXCHANGE_CLOSE_LABEL,
+                onClick = onClose,
+                tag = EXCHANGE_CLOSE_BUTTON_TAG,
+                compact = true,
+            )
+        },
     ) {
-        Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = MaterialTheme.shapes.medium,
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
+        // История — единственная прокручиваемая область: закреплённый шаг и «Закрыть»
+        // не сжимаются до нулевой высоты при полном срезе (24 строки).
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .testTag(EXCHANGE_HISTORY_SCROLL_TAG),
         ) {
-            Column(
+            ExchangeColumnHeader()
+            HorizontalDivider(color = p.border)
+            ExchangeHistorySection(
+                asset = StockAsset.OIL,
+                row = panel.oilHistory,
+                onBuy = { onSelectAsset(StockAsset.OIL) },
+            )
+            ExchangeHistorySection(
+                asset = StockAsset.LAND,
+                row = panel.landHistory,
+                onBuy = { onSelectAsset(StockAsset.LAND) },
+            )
+        }
+        if (purchaseAsset != null) {
+            AppCard(
                 modifier = Modifier
-                    .widthIn(min = 520.dp, max = 760.dp)
-                    .padding(24.dp),
+                    .padding(top = 16.dp)
+                    .testTag(EXCHANGE_STEP_TAG),
             ) {
                 Text(
-                    text = ExchangeMessages.TITLE,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag(EXCHANGE_TITLE_TAG),
+                    text = panel.purchaseQuestion.orEmpty(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = p.fg,
+                    modifier = Modifier.testTag(EXCHANGE_QUESTION_TAG),
                 )
-                CurrentPricesLine(prices = panel.currentPrices)
-                // История — единственная прокручиваемая область: закреплённые шаг и
-                // «Закрыть» не сжимаются до нулевой высоты при полном срезе (24 строки).
-                Column(
+                OutlinedTextField(
+                    value = panel.amount,
+                    onValueChange = { onAmountChange(digitsOnly(it)) },
+                    singleLine = true,
+                    textStyle = CommersantNumber.medium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = p.bg0,
+                        unfocusedContainerColor = p.bg0,
+                        focusedTextColor = p.fg,
+                        unfocusedTextColor = p.fg,
+                        cursorColor = p.accent,
+                        focusedBorderColor = p.accent,
+                        unfocusedBorderColor = p.borderStrong,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .padding(top = 16.dp)
-                        .verticalScroll(rememberScrollState())
-                        .testTag(EXCHANGE_HISTORY_SCROLL_TAG),
-                ) {
-                    ExchangeColumnHeader()
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    ExchangeHistorySection(
-                        asset = StockAsset.OIL,
-                        row = panel.oilHistory,
-                        onBuy = { onSelectAsset(StockAsset.OIL) },
-                    )
-                    ExchangeHistorySection(
-                        asset = StockAsset.LAND,
-                        row = panel.landHistory,
-                        onBuy = { onSelectAsset(StockAsset.LAND) },
-                    )
-                }
-                if (purchaseAsset != null) {
-                    Column(
+                        .padding(top = 10.dp)
+                        .focusRequester(amountFocus)
+                        .testTag(EXCHANGE_AMOUNT_FIELD_TAG),
+                )
+                if (panel.parsedQuantity == null) {
+                    AppHint(
+                        text = EXCHANGE_AMOUNT_HINT_LABEL,
                         modifier = Modifier
-                            .padding(top = 16.dp)
-                            .testTag(EXCHANGE_STEP_TAG),
-                    ) {
-                        Text(
-                            text = panel.purchaseQuestion.orEmpty(),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.testTag(EXCHANGE_QUESTION_TAG),
-                        )
-                        OutlinedTextField(
-                            value = panel.amount,
-                            onValueChange = onAmountChange,
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                                .focusRequester(amountFocus)
-                                .testTag(EXCHANGE_AMOUNT_FIELD_TAG),
-                        )
-                        if (panel.parsedQuantity == null) {
-                            Text(
-                                text = EXCHANGE_AMOUNT_HINT_LABEL,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .testTag(EXCHANGE_AMOUNT_HINT_TAG),
-                            )
-                        }
-                        Row(modifier = Modifier.padding(top = 8.dp)) {
-                            Button(
-                                onClick = onConfirm,
-                                enabled = panel.canConfirm,
-                                modifier = Modifier.testTag(EXCHANGE_CONFIRM_BUTTON_TAG),
-                            ) {
-                                Text(EXCHANGE_CONFIRM_LABEL)
-                            }
-                            TextButton(
-                                onClick = onCancelStep,
-                                modifier = Modifier
-                                    .padding(start = 8.dp)
-                                    .testTag(EXCHANGE_CANCEL_BUTTON_TAG),
-                            ) {
-                                Text(EXCHANGE_CANCEL_LABEL)
-                            }
-                        }
-                    }
+                            .padding(top = 6.dp)
+                            .testTag(EXCHANGE_AMOUNT_HINT_TAG),
+                    )
                 }
-                Row(modifier = Modifier.padding(top = 16.dp)) {
-                    TextButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag(EXCHANGE_CLOSE_BUTTON_TAG),
-                    ) {
-                        Text(EXCHANGE_CLOSE_LABEL)
-                    }
+                Row(modifier = Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppPrimaryButton(
+                        label = EXCHANGE_CONFIRM_LABEL,
+                        onClick = onConfirm,
+                        enabled = panel.canConfirm,
+                        tag = EXCHANGE_CONFIRM_BUTTON_TAG,
+                    )
+                    AppGhostButton(
+                        label = EXCHANGE_CANCEL_LABEL,
+                        onClick = onCancelStep,
+                        tag = EXCHANGE_CANCEL_BUTTON_TAG,
+                        compact = true,
+                    )
                 }
             }
         }
+        CurrentPricesLine(prices = panel.currentPrices)
     }
 
     LaunchedEffect(purchaseAsset) {
@@ -302,48 +301,30 @@ internal fun ExchangeWindow(
 }
 
 /**
- * Информационная строка текущих цен: подписи контент-слоя панели показателей и
- * готовые значения снапшота из состояния окна; отдельно от таблицы истории.
+ * Строка текущих цен: подписи контент-слоя панели показателей и готовые значения
+ * снапшота из состояния окна; закреплена под таблицей истории.
  */
 @Composable
 private fun CurrentPricesLine(prices: ExchangeCurrentPriceState) {
     Row(
         modifier = Modifier
-            .padding(top = 8.dp)
+            .padding(top = 16.dp)
             .testTag(EXCHANGE_CURRENT_PRICES_TAG),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ExchangeValuePair(
+        AppStat(
             label = StatusPanel.OIL_PRICE,
             value = prices.oil,
             valueTag = EXCHANGE_CURRENT_OIL_PRICE_TAG,
+            tone = AppTone.ACCENT,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(modifier = Modifier.width(24.dp))
-        ExchangeValuePair(
+        AppStat(
             label = StatusPanel.LAND_PRICE,
             value = prices.land,
             valueTag = EXCHANGE_CURRENT_LAND_PRICE_TAG,
-        )
-    }
-}
-
-/** Пара «подпись — значение» информационной строки: обе части без вычислений. */
-@Composable
-private fun ExchangeValuePair(label: String, value: String, valueTag: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .padding(start = 8.dp)
-                .testTag(valueTag),
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -351,20 +332,23 @@ private fun ExchangeValuePair(label: String, value: String, valueTag: String) {
 /** Заголовок таблицы истории: подписи колонок контент-слоя общего UI-модуля. */
 @Composable
 private fun ExchangeColumnHeader() {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    val p = commersantPalette()
+    Row(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp)) {
         ExchangeCell(
             text = ExchangeMessages.COLUMN_MONTH,
             modifier = Modifier
                 .weight(MONTH_COLUMN_WEIGHT)
                 .testTag(EXCHANGE_COLUMN_MONTH_TAG),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = p.fgMuted,
+            style = MaterialTheme.typography.labelMedium,
         )
         ExchangeCell(
             text = ExchangeMessages.COLUMN_PRICE,
             modifier = Modifier
                 .weight(PRICE_COLUMN_WEIGHT)
                 .testTag(EXCHANGE_COLUMN_PRICE_TAG),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = p.fgMuted,
+            style = MaterialTheme.typography.labelMedium,
             textAlign = TextAlign.End,
         )
     }
@@ -381,7 +365,8 @@ private fun ExchangeHistorySection(
     row: ExchangeHistoryRowState,
     onBuy: () -> Unit,
 ) {
-    Column(modifier = Modifier.padding(top = 8.dp)) {
+    val p = commersantPalette()
+    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -391,16 +376,16 @@ private fun ExchangeHistorySection(
             Text(
                 text = row.label,
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = p.fg,
                 modifier = Modifier.testTag(exchangeRowLabelTag(asset)),
             )
             Spacer(modifier = Modifier.weight(1f))
-            TextButton(
+            AppGhostButton(
+                label = EXCHANGE_BUY_LABEL,
                 onClick = onBuy,
-                modifier = Modifier.testTag(exchangeBuyButtonTag(asset)),
-            ) {
-                Text(EXCHANGE_BUY_LABEL)
-            }
+                tag = exchangeBuyButtonTag(asset),
+                compact = true,
+            )
         }
         row.records.forEachIndexed { index, record ->
             Row(
@@ -413,14 +398,16 @@ private fun ExchangeHistorySection(
                     modifier = Modifier
                         .weight(MONTH_COLUMN_WEIGHT)
                         .testTag(exchangeRowRecordMonthTag(asset, index)),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = p.fgMuted,
+                    style = CommersantNumber.medium,
                 )
                 ExchangeCell(
                     text = record.price,
                     modifier = Modifier
                         .weight(PRICE_COLUMN_WEIGHT)
                         .testTag(exchangeRowRecordPriceTag(asset, index)),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = p.fg,
+                    style = CommersantNumber.medium,
                     textAlign = TextAlign.End,
                 )
             }
@@ -435,10 +422,11 @@ private fun ExchangeCell(
     modifier: Modifier,
     color: Color,
     textAlign: TextAlign = TextAlign.Start,
+    style: TextStyle? = null,
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodyMedium,
+        style = style ?: MaterialTheme.typography.bodyMedium,
         color = color,
         textAlign = textAlign,
         modifier = modifier,

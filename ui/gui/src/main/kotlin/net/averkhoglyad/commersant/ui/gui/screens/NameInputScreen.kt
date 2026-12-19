@@ -1,15 +1,17 @@
-package net.averkhoglyad.commersant.ui.gui.screens
+﻿package net.averkhoglyad.commersant.ui.gui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,11 +27,15 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import net.averkhoglyad.commersant.ui.gui.theme.CommersantNumber
+import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
+import net.averkhoglyad.commersant.ui.gui.widgets.AppHint
+import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
 import net.averkhoglyad.commersant.ui.shared.party.NameInputComponent
 
 /**
- * Экран «Новая игра»: заголовок, поле ввода имени со значением state,
- * подтверждение и подсказка клавиш (UI-хром).
+ * Экран «Новая игра»: карточка по центру с заголовком, полем ввода имени со значением
+ * state, подтверждением и подсказкой клавиш (UI-хром).
  *
  * Правка поля немедленно поднимается в state ([NameInputComponent.onNameChange]);
  * правила имени верстка не меняет. Пустое значение — подтверждение disabled
@@ -42,10 +48,11 @@ fun NameInputScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val p = commersantPalette()
     val state by component.state.collectAsState()
     val fieldFocus = remember { FocusRequester() }
 
-    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Surface(modifier = modifier.fillMaxSize(), color = p.bg1) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -56,48 +63,69 @@ fun NameInputScreen(
                             component.onConfirm()
                             true
                         }
+
                         Key.Escape -> {
                             onBack()
                             true
                         }
+
                         else -> false
                     }
                 },
         ) {
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .width(360.dp),
+                shape = MaterialTheme.shapes.large,
+                color = p.bg1,
+                border = BorderStroke(1.dp, p.borderStrong),
+                shadowElevation = 16.dp,
             ) {
-                Text(
-                    text = "Новая игра",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                OutlinedTextField(
-                    value = state.value,
-                    onValueChange = component::onNameChange,
-                    singleLine = true,
+                Column(
                     modifier = Modifier
-                        .padding(top = 16.dp)
-                        .width(280.dp)
-                        .focusRequester(fieldFocus),
-                )
-
-                Button(
-                    onClick = component::onConfirm,
-                    enabled = state.isConfirmEnabled,
-                    modifier = Modifier.padding(top = 16.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(text = "Начать")
-                }
+                    Text(
+                        text = "Новая игра",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = p.fg,
+                    )
 
-                Text(
-                    text = "Enter — начать, Esc — назад",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 24.dp),
-                )
+                    OutlinedTextField(
+                        value = state.value,
+                        onValueChange = component::onNameChange,
+                        singleLine = true,
+                        textStyle = CommersantNumber.medium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = p.bg0,
+                            unfocusedContainerColor = p.bg0,
+                            focusedTextColor = p.fg,
+                            unfocusedTextColor = p.fg,
+                            cursorColor = p.accent,
+                            focusedBorderColor = p.accent,
+                            unfocusedBorderColor = p.borderStrong,
+                        ),
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .fillMaxWidth()
+                            .focusRequester(fieldFocus),
+                    )
+
+                    AppPrimaryButton(
+                        label = "Начать",
+                        onClick = component::onConfirm,
+                        enabled = state.isConfirmEnabled,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+
+                    AppHint(
+                        text = "Enter — начать, Esc — назад",
+                        modifier = Modifier.padding(top = 24.dp),
+                    )
+                }
             }
         }
     }

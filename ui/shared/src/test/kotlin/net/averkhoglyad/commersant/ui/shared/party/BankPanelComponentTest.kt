@@ -48,6 +48,7 @@ class BankPanelComponentTest {
             val panel = assertNotNull(component.bankPanel.value)
             assertNull(panel.operation)
             assertEquals("", panel.amount)
+            assertNull(panel.term)
             assertFalse(panel.canConfirm)
 
             component.openBankPanel()
@@ -65,28 +66,32 @@ class BankPanelComponentTest {
     }
 
     @Test
-    fun `selection opens and replaces the step and clears the amount`() {
+    fun `selection opens and replaces the step and clears the fields`() {
         withComponent { component, _, _ ->
             component.openBankPanel()
             component.updateBankAmount("100")
+            component.updateBankTerm(3)
 
             component.selectBankOperation(BankOperationKind.DEPOSIT)
 
             val deposit = assertNotNull(component.bankPanel.value)
             assertEquals(BankOperationKind.DEPOSIT, deposit.operation)
             assertEquals("", deposit.amount)
+            assertNull(deposit.term)
 
             component.updateBankAmount("400")
+            component.updateBankTerm(4)
             component.selectBankOperation(BankOperationKind.LOAN)
 
             val loan = assertNotNull(component.bankPanel.value)
             assertEquals(BankOperationKind.LOAN, loan.operation)
             assertEquals("", loan.amount, "replacing the step clears the amount")
+            assertNull(loan.term, "replacing the step clears the term")
         }
     }
 
     @Test
-    fun `cancel closes the step clears the amount and keeps the panel open`() {
+    fun `cancel closes the step clears the fields and keeps the panel open`() {
         withComponent { component, _, _ ->
             component.openBankPanel()
             component.cancelBankStep()
@@ -99,11 +104,58 @@ class BankPanelComponentTest {
 
             component.selectBankOperation(BankOperationKind.LOAN)
             component.updateBankAmount("300")
+            component.updateBankTerm(2)
             component.cancelBankStep()
 
             val panel = assertNotNull(component.bankPanel.value)
             assertNull(panel.operation)
             assertEquals("", panel.amount)
+            assertNull(panel.term)
+        }
+    }
+
+    @Test
+    fun `term steps follow the stepper semantics without a chosen term`() {
+        withComponent { component, _, _ ->
+            component.openBankPanel()
+            component.selectBankOperation(BankOperationKind.DEPOSIT)
+
+            // Без выбранного срока «−» не действует, «+» выбирает минимальный.
+            component.stepBankTerm(-1)
+            assertNull(component.bankPanel.value?.term)
+
+            component.stepBankTerm(+1)
+            assertEquals(BankOperation.MIN_TERM_MONTHS, component.bankPanel.value?.term)
+
+            // Границы зажимаются: подъём выше максимума и спуск ниже минимума невозможны.
+            repeat(BankOperation.MAX_TERM_MONTHS) { component.stepBankTerm(+1) }
+            assertEquals(BankOperation.MAX_TERM_MONTHS, component.bankPanel.value?.term)
+            component.stepBankTerm(-1)
+            assertEquals(BankOperation.MAX_TERM_MONTHS - 1, component.bankPanel.value?.term)
+
+            // Абсолютный выбор зажимается в диапазон — контрол не производит вне 1..11.
+            component.updateBankTerm(12)
+            assertEquals(BankOperation.MAX_TERM_MONTHS, component.bankPanel.value?.term)
+            component.updateBankTerm(0)
+            assertEquals(BankOperation.MIN_TERM_MONTHS, component.bankPanel.value?.term)
+            component.updateBankTerm(BankOperation.MIN_TERM_MONTHS + 1)
+            assertEquals(BankOperation.MIN_TERM_MONTHS + 1, component.bankPanel.value?.term)
+        }
+    }
+
+    @Test
+    fun `a fractional amount never calls the engine`() {
+        withComponent { component, engine, messages ->
+            component.openBankPanel()
+            component.selectBankOperation(BankOperationKind.DEPOSIT)
+            component.updateBankAmount("400,50")
+            component.updateBankTerm(3)
+            val before = engine.state.value
+
+            component.confirmBankOperation()
+
+            assertSame(before, engine.state.value, "a fractional amount must not change the snapshot")
+            assertEquals(emptyList(), messages, "a fractional amount must not enqueue a message")
         }
     }
 
@@ -129,6 +181,7 @@ class BankPanelComponentTest {
             component.openBankPanel()
             component.selectBankOperation(BankOperationKind.DEPOSIT)
             component.updateBankAmount("100.00")
+            component.updateBankTerm(3)
 
             component.confirmBankOperation()
 
@@ -145,6 +198,7 @@ class BankPanelComponentTest {
             val panel = assertNotNull(component.bankPanel.value)
             assertNull(panel.operation, "the step closes after confirmation")
             assertEquals("", panel.amount)
+            assertNull(panel.term)
         }
     }
 
@@ -154,6 +208,7 @@ class BankPanelComponentTest {
             component.openBankPanel()
             component.selectBankOperation(BankOperationKind.LOAN)
             component.updateBankAmount("200.00")
+            component.updateBankTerm(5)
 
             component.confirmBankOperation()
 
@@ -161,7 +216,7 @@ class BankPanelComponentTest {
             assertEquals(BigDecimal("50200.00"), after.player.balance)
             assertEquals(BigDecimal("200.00"), after.bank.loansTotal)
             assertEquals(
-                listOf(BankOperationMessages.accepted(BankOperation.TakeLoan(BigDecimal("200.00")))),
+                listOf(BankOperationMessages.accepted(BankOperation.TakeLoan(BigDecimal("200.00"), term = 5))),
                 messages,
             )
             assertEquals("Заём получен: 200", messages.single().line)
@@ -175,7 +230,8 @@ class BankPanelComponentTest {
             val before = engine.state.value
             component.openBankPanel()
             component.selectBankOperation(BankOperationKind.DEPOSIT)
-            component.updateBankAmount(before.player.balance.add(BigDecimal("0.01")).toPlainString())
+            component.updateBankAmount(before.player.balance.add(BigDecimal("1")).toPlainString())
+            component.updateBankTerm(3)
 
             component.confirmBankOperation()
 
@@ -190,6 +246,7 @@ class BankPanelComponentTest {
             val panel = assertNotNull(component.bankPanel.value)
             assertNull(panel.operation, "the step closes after a rejection")
             assertEquals("", panel.amount)
+            assertNull(panel.term)
         }
     }
 

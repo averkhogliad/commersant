@@ -39,4 +39,20 @@ class BankMessagesTest {
         assertEquals("Извините", BankMessages.SORRY)
         assertEquals("Это многовато!", BankMessages.TOO_MUCH)
     }
+
+    // Вопрос срока CS 0000: 1D2D «На какой срок [1-11 месяцев]:» — срок прежде суммы
+    // в диалогах кредита и вклада (дельта `add-bank-term`, `game/bank-ui`).
+
+    @Test
+    fun `term prompt matches the corpus verbatim`() {
+        assertEquals("На какой срок [1-11 месяцев]:", BankMessages.ASK_TERM)
+    }
+
+    @Test
+    fun `term prompt keeps the range placeholder and the trailing colon`() {
+        assertTrue(BankMessages.ASK_TERM.isNotEmpty())
+        assertEquals(BankMessages.ASK_TERM.trim(), BankMessages.ASK_TERM)
+        assertTrue(BankMessages.ASK_TERM.contains("[1-11 месяцев]"))
+        assertTrue(BankMessages.ASK_TERM.endsWith(":"))
+    }
 }

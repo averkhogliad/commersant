@@ -320,19 +320,22 @@ class MarketLiveGuiTest {
                 val root = liveRoot(ticker, scope)
                 val party = startLiveParty(root)
                 val start = party.state.value
-                val depositAmount = MoneyMath.normalize(start.player.balance - MoneyMath.ofCents(1))
+                // Живой банковский вклад оставляет на балансе 1 гробль перед покупкой
+                // со страховкой; вклад — целая сумма (гейт целости панели банка).
+                val depositAmount = MoneyMath.normalize(start.player.balance - MoneyMath.of(1))
                 assertTrue(depositAmount.signum() > 0)
 
                 // Живой банковский вклад оставляет на балансе 0.01 перед покупкой со страховкой.
                 party.openBankPanel()
                 party.selectBankOperation(BankOperationKind.DEPOSIT)
                 party.updateBankAmount(depositAmount.toPlainString())
+                party.updateBankTerm(3)
                 party.confirmBankOperation()
                 assertNotNull(party.message.value)
                 party.confirmCurrentMessage()
                 party.closeBankPanel()
                 val before = party.state.value
-                assertEquals(MoneyMath.ofCents(1), before.player.balance)
+                assertEquals(MoneyMath.of(1), before.player.balance)
                 val setupCalls = ticker.calls.toList()
                 val houseLevel = before.estate.houseLevel
                 val housePrice = before.prices.houseValue(houseLevel)

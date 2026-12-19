@@ -74,4 +74,17 @@ class BankOperationMessagesTest {
             assertNull(message.yearGreeting, "refusal for $reason carries no banner")
         }
     }
+
+    @Test
+    fun `rejected out of bounds term maps to the canonical refusal and success omits the term`() {
+        assertEquals(
+            BankMessages.TOO_MUCH,
+            BankOperationMessages.rejected(BankOperationRejectionReason.TERM_OUT_OF_BOUNDS).line,
+        )
+
+        // Сообщение успеха называет операцию и сумму; срок в формулировку не входит.
+        val message = BankOperationMessages.accepted(BankOperation.OpenDeposit(BigDecimal("400.00"), term = 7))
+
+        assertEquals("Вклад открыт: 400", message.line)
+    }
 }

@@ -2,23 +2,30 @@
 
 package net.averkhoglyad.commersant.ui.gui.screens
 
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.util.Locale
+import net.averkhoglyad.commersant.core.domain.session.StockAsset
+import net.averkhoglyad.commersant.ui.shared.content.ExchangeMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
 import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
+import net.averkhoglyad.commersant.ui.shared.party.ExchangeCurrentPriceState
+import net.averkhoglyad.commersant.ui.shared.party.ExchangeHistoryRecordState
+import net.averkhoglyad.commersant.ui.shared.party.ExchangeHistoryRowState
+import net.averkhoglyad.commersant.ui.shared.party.ExchangePanelState
 import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -169,6 +176,44 @@ class PartyScreenTest {
     }
 
     @Test
+    fun `pause button calls the pause intent`() = runDesktopComposeUiTest {
+        val toggles = mutableStateOf(0)
+        setContent {
+            PartyScreen(
+                session = TestSessions.startOfDay,
+                paused = false,
+                onTogglePause = { toggles.value += 1 },
+            )
+        }
+
+        // Кнопка паузы транслирует клик в тот же intent, что и клавиша Space
+        // (spec `polish-gui-visual-style`, ADDED «Кнопка паузы в шапке основного экрана»).
+        onNodeWithTag(PARTY_PAUSE_BUTTON_TAG).performClick()
+
+        assertEquals(1, toggles.value)
+    }
+
+    @Test
+    fun `accept button confirms the message once`() = runDesktopComposeUiTest {
+        var confirms = 0
+        setContent {
+            PartyScreen(
+                session = TestSessions.startOfDay,
+                paused = false,
+                onTogglePause = {},
+                message = PartyMessage(title = "Счет за дом", line = "Вы должны 200"),
+                onConfirmMessage = { confirms += 1 },
+            )
+        }
+
+        // Видимая кнопка «Принять» подтверждает сообщение; клик по оверлею работает как прежде
+        // (spec `polish-gui-visual-style`, ADDED «Кнопка подтверждения в окне сообщения»).
+        onNodeWithTag(PARTY_MESSAGE_ACCEPT_BUTTON_TAG).performClick()
+
+        assertEquals(1, confirms)
+    }
+
+    @Test
     fun `open message keeps input priority over an open panel`() = runDesktopComposeUiTest {
         val message = PartyMessage(title = "Счет за дом", line = "Вы должны 200")
         val messageConfirms = mutableStateOf(0)
@@ -211,4 +256,59 @@ class PartyScreenTest {
         onNodeWithTag(ESTATE_PANEL_OVERLAY_TAG).assertExists()
         onAllNodesWithTag(ESTATE_STEP_TAG).assertCountEquals(1)
     }
+
+    @Test
+    fun `exchange z and n keys select the purchase assets`() = runDesktopComposeUiTest {
+        // Подсказка оригинала «Z, N - покупка» (§14.2): Z — земля, N — нефть.
+        val selections = mutableStateOf(emptyList<StockAsset>())
+        setContent {
+            PartyScreen(
+                session = TestSessions.startOfDay,
+                paused = false,
+                onTogglePause = {},
+                exchangePanel = exchangePanel(),
+                onSelectExchangeAsset = { selections.value = selections.value + it },
+            )
+        }
+
+        onRoot().performKeyInput { pressKey(Key.Z) }
+        onRoot().performKeyInput { pressKey(Key.N) }
+
+        assertEquals(listOf(StockAsset.LAND, StockAsset.OIL), selections.value)
+    }
+
+    @Test
+    fun `exchange letters go to the amount field with an open step`() = runDesktopComposeUiTest {
+        val selections = mutableStateOf(emptyList<StockAsset>())
+        setContent {
+            PartyScreen(
+                session = TestSessions.startOfDay,
+                paused = false,
+                onTogglePause = {},
+                exchangePanel = exchangePanel(purchaseAsset = StockAsset.OIL),
+                onSelectExchangeAsset = { selections.value = selections.value + it },
+            )
+        }
+
+        onRoot().performKeyInput { pressKey(Key.Z) }
+        onRoot().performKeyInput { pressKey(Key.N) }
+
+        assertEquals(emptyList(), selections.value)
+        onNodeWithTag(EXCHANGE_QUESTION_TAG).assertTextEquals(ExchangeMessages.ASK_BARRELS)
+    }
+
+    /** Минимальная проекция окна биржи: по одной записи истории на актив. */
+    private fun exchangePanel(purchaseAsset: StockAsset? = null): ExchangePanelState =
+        ExchangePanelState(
+            oilHistory = ExchangeHistoryRowState(
+                label = ExchangeMessages.ROW_OIL,
+                records = listOf(ExchangeHistoryRecordState(month = "1", price = "30")),
+            ),
+            landHistory = ExchangeHistoryRowState(
+                label = ExchangeMessages.ROW_LAND,
+                records = listOf(ExchangeHistoryRecordState(month = "1", price = "250")),
+            ),
+            currentPrices = ExchangeCurrentPriceState(oil = "30", land = "250"),
+            purchaseAsset = purchaseAsset,
+        )
 }

@@ -2,30 +2,33 @@ package net.averkhoglyad.commersant.ui.gui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
+import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
+import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
+import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
 import net.averkhoglyad.commersant.ui.shared.content.MarketMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.MarketConfirmationState
@@ -43,7 +46,7 @@ internal const val MARKET_ENTRY_BUTTON_TAG: String = "market-entry-button"
 /** Тег канонического заголовка окна рынка. */
 internal const val MARKET_TITLE_TAG: String = "market-title"
 
-/** Тег канонической подсказки окна рынка. */
+/** Тег канонического подсказки окна рынка. */
 internal const val MARKET_HINT_TAG: String = "market-hint"
 
 /** Тег канонического меню разделов окна рынка. */
@@ -139,6 +142,9 @@ private const val MARKET_CURRENT_LEVEL_LABEL: String = "Текущий уров�
 /** Хром адаптера: подпись текущей стоимости актива в шаге подтверждения. */
 private const val MARKET_CURRENT_VALUE_LABEL: String = "Текущая стоимость:"
 
+/** Хром адаптера: подсказка клавиш в футере окна рынка. */
+private const val MARKET_FOOTER_HINT: String = "Enter — подтвердить · Esc — закрыть"
+
 /** Тег раздела актива. */
 internal fun marketSectionTag(asset: LevelAsset): String =
     "market-${marketAssetCode(asset)}-section"
@@ -192,6 +198,11 @@ private fun marketAssetLabel(asset: LevelAsset): String =
  * основном экране»; design `add-market-purchase-ui` §«Состав и сборка окна»,
  * §«Шаг-машина покупки и страховки», §«Детерминированный показ на доме и в шагах»).
  *
+ * Окно собрано на общей рамке модального окна: шапка с меткой клавиши `F2` и «×»,
+ * прокручиваемое тело, футер с подсказкой клавиш и кнопкой «Закрыть». Строки и шаги
+ * окна компактны: окно с открытым шагом обязано оставаться видимым без прокрутки
+ * при 1024×768, как до правки.
+ *
  * Все игровые тексты приходят готовыми: заголовок и подсказка — канонические строки
  * контент-слоя общего UI-модуля ([MarketMessages.TITLE], [MarketMessages.HINT]), меню
  * разделов — готовое поле состояния ([MarketPanelState.menu]), метка сломанной модели —
@@ -235,76 +246,46 @@ internal fun MarketWindow(
     onCancelStep: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
-            .testTag(MARKET_PANEL_OVERLAY_TAG),
-        contentAlignment = Alignment.Center,
+    ModalFrame(
+        overlayTag = MARKET_PANEL_OVERLAY_TAG,
+        title = MarketMessages.TITLE,
+        titleTag = MARKET_TITLE_TAG,
+        onClose = onClose,
+        keyHint = "F2",
+        footerHint = MARKET_FOOTER_HINT,
+        widthMin = 640.dp,
+        widthMax = 860.dp,
+        footer = {
+            AppGhostButton(
+                label = MARKET_CLOSE_LABEL,
+                onClick = onClose,
+                tag = MARKET_CLOSE_BUTTON_TAG,
+                compact = true,
+            )
+        },
     ) {
-        Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = MaterialTheme.shapes.medium,
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(min = 640.dp, max = 860.dp)
-                    .padding(24.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Text(
-                    text = MarketMessages.TITLE,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag(MARKET_TITLE_TAG),
-                )
-                Text(
-                    text = MarketMessages.HINT,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .testTag(MARKET_HINT_TAG),
-                )
-                Text(
-                    text = panel.menu,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .testTag(MARKET_MENU_TAG),
-                )
-                MarketSections(
-                    panel = panel,
-                    onSelectLevel = onSelectLevel,
-                )
-                val confirmation = panel.confirmation
-                if (confirmation != null) {
-                    MarketConfirmationStep(
-                        confirmation = confirmation,
-                        onConfirm = onConfirmStep,
-                        onCancel = onCancelStep,
-                    )
-                }
-                val insurance = panel.insurance
-                if (insurance != null) {
-                    MarketInsuranceStep(
-                        insurance = insurance,
-                        onAnswerInsurance = onAnswerInsurance,
-                        onCancel = onCancelStep,
-                    )
-                }
-                Row(modifier = Modifier.padding(top = 16.dp)) {
-                    TextButton(
-                        onClick = onClose,
-                        modifier = Modifier.testTag(MARKET_CLOSE_BUTTON_TAG),
-                    ) {
-                        Text(MARKET_CLOSE_LABEL)
-                    }
-                }
-            }
+        HintText(text = MarketMessages.HINT, modifier = Modifier.testTag(MARKET_HINT_TAG))
+        HintText(text = panel.menu, modifier = Modifier.padding(top = 4.dp).testTag(MARKET_MENU_TAG))
+        MarketSections(
+            panel = panel,
+            onSelectLevel = onSelectLevel,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        val confirmation = panel.confirmation
+        if (confirmation != null) {
+            MarketConfirmationStep(
+                confirmation = confirmation,
+                onConfirm = onConfirmStep,
+                onCancel = onCancelStep,
+            )
+        }
+        val insurance = panel.insurance
+        if (insurance != null) {
+            MarketInsuranceStep(
+                insurance = insurance,
+                onAnswerInsurance = onAnswerInsurance,
+                onCancel = onCancelStep,
+            )
         }
     }
 }
@@ -314,12 +295,13 @@ internal fun MarketWindow(
 private fun MarketSections(
     panel: MarketPanelState,
     onSelectLevel: (LevelAsset, Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val selectionEnabled = !panel.hasOpenStep
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp)
+            .then(modifier)
             .testTag(MARKET_SECTIONS_TAG),
     ) {
         MarketSection(
@@ -349,11 +331,12 @@ private fun MarketSection(
     onSelectLevel: (LevelAsset, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val p = commersantPalette()
     Column(modifier = modifier.testTag(marketSectionTag(section.asset))) {
         Text(
             text = marketAssetLabel(section.asset),
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = p.accent,
         )
         MarketInfoRow(
             label = MARKET_SECTION_LEVEL_LABEL,
@@ -370,7 +353,7 @@ private fun MarketSection(
             value = section.insuranceStatus,
             valueTag = marketSectionInsuranceTag(section.asset),
         )
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = p.border)
         section.levels.forEach { level ->
             MarketLevelRow(
                 asset = section.asset,
@@ -385,8 +368,8 @@ private fun MarketSection(
 /**
  * Строка уровня раздела: числовая подпись, готовая цена или прочерк и каноническая
  * метка сломанной модели. Нулевая цена ([MarketLevelState.selectable] = false) и
- * открытый шаг отключают выбор строки; приглушённая строка визуально отличается от
- * доступной.
+ * открытый шаг отключают выбор строки; при наведении на доступную строку фон
+ * подсвечивается. Приглушённая строка визуально отличается от доступной.
  */
 @Composable
 private fun MarketLevelRow(
@@ -395,18 +378,30 @@ private fun MarketLevelRow(
     selectionEnabled: Boolean,
     onSelectLevel: (LevelAsset, Int) -> Unit,
 ) {
+    val p = commersantPalette()
     val enabled = level.selectable && selectionEnabled
-    val contentColor = if (enabled) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val contentColor = when {
+        !enabled -> p.fgMuted.copy(alpha = 0.5f)
+        hovered -> p.fg
+        else -> p.fg
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp)
             .testTag(marketLevelRowTag(asset, level.level))
-            .clickable(enabled = enabled) { onSelectLevel(asset, level.level) },
+            .background(
+                color = if (enabled && hovered) p.bg3 else Color.Transparent,
+                shape = MaterialTheme.shapes.extraSmall,
+            )
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                enabled = enabled,
+                onClick = { onSelectLevel(asset, level.level) },
+            )
+            .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -431,7 +426,7 @@ private fun MarketLevelRow(
             Text(
                 text = brokenLabel,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = p.red,
                 modifier = Modifier.testTag(marketLevelBrokenTag(asset, level.level)),
             )
         }
@@ -448,7 +443,7 @@ private fun MarketConfirmationStep(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Column(
+    AppCard(
         modifier = Modifier
             .padding(top = 16.dp)
             .testTag(MARKET_CONFIRMATION_STEP_TAG),
@@ -478,22 +473,11 @@ private fun MarketConfirmationStep(
             value = confirmation.currentValue,
             valueTag = MARKET_CONFIRMATION_CURRENT_VALUE_TAG,
         )
-        Row(modifier = Modifier.padding(top = 8.dp)) {
-            Button(
-                onClick = onConfirm,
-                modifier = Modifier.testTag(MARKET_CONFIRM_BUTTON_TAG),
-            ) {
-                Text(MARKET_CONFIRM_LABEL)
-            }
-            TextButton(
-                onClick = onCancel,
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .testTag(MARKET_CANCEL_BUTTON_TAG),
-            ) {
-                Text(MARKET_CANCEL_LABEL)
-            }
-        }
+        MarketStepButtons(
+            confirmLabel = MARKET_CONFIRM_LABEL,
+            onConfirm = onConfirm,
+            onCancel = onCancel,
+        )
     }
 }
 
@@ -508,7 +492,8 @@ private fun MarketInsuranceStep(
     onAnswerInsurance: (Boolean) -> Unit,
     onCancel: () -> Unit,
 ) {
-    Column(
+    val p = commersantPalette()
+    AppCard(
         modifier = Modifier
             .padding(top = 16.dp)
             .testTag(MARKET_INSURANCE_STEP_TAG),
@@ -516,7 +501,7 @@ private fun MarketInsuranceStep(
         Text(
             text = insurance.title,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = p.accent,
             modifier = Modifier.testTag(MARKET_INSURANCE_TITLE_TAG),
         )
         MarketFactRow(
@@ -532,41 +517,53 @@ private fun MarketInsuranceStep(
         Text(
             text = insurance.prompt,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = p.fg,
             modifier = Modifier
                 .padding(top = 8.dp)
                 .testTag(MARKET_INSURANCE_QUESTION_TAG),
         )
-        Row(modifier = Modifier.padding(top = 8.dp)) {
-            Button(
+        Row(
+            modifier = Modifier.padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppPrimaryButton(
+                label = MARKET_YES_LABEL,
                 onClick = { onAnswerInsurance(true) },
-                modifier = Modifier.testTag(MARKET_INSURANCE_YES_BUTTON_TAG),
-            ) {
-                Text(MARKET_YES_LABEL)
-            }
-            TextButton(
+                tag = MARKET_INSURANCE_YES_BUTTON_TAG,
+                compact = true,
+            )
+            AppGhostButton(
+                label = MARKET_NO_LABEL,
                 onClick = { onAnswerInsurance(false) },
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .testTag(MARKET_INSURANCE_NO_BUTTON_TAG),
-            ) {
-                Text(MARKET_NO_LABEL)
-            }
-            TextButton(
+                tag = MARKET_INSURANCE_NO_BUTTON_TAG,
+                compact = true,
+            )
+            AppGhostButton(
+                label = MARKET_CANCEL_LABEL,
                 onClick = onCancel,
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .testTag(MARKET_CANCEL_BUTTON_TAG),
-            ) {
-                Text(MARKET_CANCEL_LABEL)
-            }
+                tag = MARKET_CANCEL_BUTTON_TAG,
+                compact = true,
+            )
         }
     }
+}
+
+/** Подсказка тела окна: каноническая строка контент-слоя приглушённым цветом. */
+@Composable
+private fun HintText(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = commersantPalette().fgMuted,
+        modifier = modifier,
+    )
 }
 
 /** Строка факта шага: подпись — хром адаптера, значение — готовое поле состояния. */
 @Composable
 private fun MarketFactRow(label: String, value: String, valueTag: String) {
+    val p = commersantPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -575,13 +572,13 @@ private fun MarketFactRow(label: String, value: String, valueTag: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = p.fgMuted,
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = p.fg,
             modifier = Modifier
                 .padding(start = 16.dp)
                 .testTag(valueTag),
@@ -592,6 +589,7 @@ private fun MarketFactRow(label: String, value: String, valueTag: String) {
 /** Строка информационного значения раздела: подпись — хром, значение — факт состояния. */
 @Composable
 private fun MarketInfoRow(label: String, value: String, valueTag: String) {
+    val p = commersantPalette()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -600,16 +598,33 @@ private fun MarketInfoRow(label: String, value: String, valueTag: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = p.fgMuted,
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = p.fg,
             modifier = Modifier
                 .padding(start = 8.dp)
                 .testTag(valueTag),
         )
+    }
+}
+
+/** Кнопки шага с активным подтверждением: общая строка шагов рынка. */
+@Composable
+private fun MarketStepButtons(
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppPrimaryButton(label = confirmLabel, onClick = onConfirm, tag = MARKET_CONFIRM_BUTTON_TAG)
+        AppGhostButton(label = MARKET_CANCEL_LABEL, onClick = onCancel, tag = MARKET_CANCEL_BUTTON_TAG, compact = true)
     }
 }

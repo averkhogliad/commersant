@@ -1,38 +1,47 @@
 package net.averkhoglyad.commersant.ui.gui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -44,6 +53,17 @@ import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.domain.session.World
+import net.averkhoglyad.commersant.ui.gui.theme.CommersantNumber
+import net.averkhoglyad.commersant.ui.gui.theme.CommersantThemeKind
+import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
+import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
+import net.averkhoglyad.commersant.ui.gui.widgets.AppEntryButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppPauseIconButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppThemeIconButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppValueRow
+import net.averkhoglyad.commersant.ui.gui.widgets.AppVerticalDivider
+import net.averkhoglyad.commersant.ui.gui.widgets.MessageCard
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.BankOperationKind
 import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
@@ -75,6 +95,36 @@ internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
 
 /** Тег формы отчёта о выплатах внутри общего оверлея сообщений. */
 internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
+
+/** Тег кнопки подтверждения сообщения («Принять») в общем оверлее сообщений. */
+internal const val PARTY_MESSAGE_ACCEPT_BUTTON_TAG: String = "party-message-accept-button"
+
+/** Тег кнопки паузы в шапке: intent тот же, что у клавиши Space. */
+internal const val PARTY_PAUSE_BUTTON_TAG: String = "party-pause-button"
+
+/** Тег кнопки переключения темы в шапке: Modern Dark и Modern Light. */
+internal const val PARTY_THEME_BUTTON_TAG: String = "party-theme-button"
+
+/** Хром адаптера: подпись кнопки подтверждения сообщения. */
+private const val MESSAGE_ACCEPT_LABEL: String = "Принять"
+
+/** Хром адаптера: метка события в окне сообщения. */
+private const val MESSAGE_EVENT_TAG_LABEL: String = "Событие"
+
+/** Хром адаптера: индикация ручной паузы в шапке. */
+private const val PAUSED_BADGE_LABEL: String = "Пауза"
+
+/** Хром адаптера: заголовок панели счёта. */
+private const val BOARD_PANEL_ACCOUNT_TITLE: String = "Счёт"
+
+/** Хром адаптера: заголовок панели активов. */
+private const val BOARD_PANEL_ASSETS_TITLE: String = "Активы"
+
+/** Хром адаптера: заголовок панели цен. */
+private const val BOARD_PANEL_PRICES_TITLE: String = "Цены"
+
+/** Хром адаптера: заголовок панели ставок и налогов. */
+private const val BOARD_PANEL_RATES_TITLE: String = "Ставки и налоги"
 
 /**
  * Основной игровой экран: шапка даты, индикация ручной паузы и панель показателей.
@@ -130,7 +180,10 @@ internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
  * Окно биржи — четвёртая модальная поверхность того же механизма: кнопка «Биржа»
  * (подпись — заголовок контент-слоя) и F3 открывают его, Esc и «Закрыть» закрывают,
  * Esc с открытым шагом покупки отменяет только шаг, Enter подтверждает покупку при
- * `canConfirm`, а «Отмена» закрывает шаг и оставляет окно открытым. Содержимое приходит
+ * `canConfirm`, а «Отмена» закрывает шаг и оставляет окно открытым. Без открытого
+ * шага клавиши `Z` и `N` выбирают покупку земли и нефти — тот же intent, что кнопки
+ * «Купить» (подсказка оригинала «ESC - выход без покупки; Z, N - покупка», §14.2);
+ * с открытым шагом буквы идут в поле количества. Содержимое приходит
  * готовым из [ExchangePanelState] (таблица истории и текущие цены — проекция снимка,
  * вопрос количества — контент-слой); вёрстка только размещает значения, игровых текстов
  * не содержит. Окно рисуется после панелей и окна Секретаря и до оверлея сообщений:
@@ -155,6 +208,16 @@ internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
  * не открывается при другой поверхности или сообщении (`game/market-ui`,
  * `game/gui-layout`, добавленное требование «Окно рынка на основном экране»).
  *
+ * Оформление — токены мока `docs/ui-ux/mock.html` (тема `theme/CommersantTheme`,
+ * вид — параметр [themeKind]). Шапка собрана по образцу: дата слева (одним текстовым
+ * узлом), бейдж «Пауза», кнопка паузы ([net.averkhoglyad.commersant.ui.gui.widgets.AppPauseIconButton]
+ * — intent `onTogglePause`, как клавиша Space), кнопка смены темы и кнопки разделов
+ * с метками клавиш. Метки клавиш и кнопка «Принять» окна сообщения — хром адаптера
+ * (спецификации изменения `polish-gui-visual-style`): внутри кнопки раздела ровно один
+ * текстовый узел, метка клавиши исключена из семантики. Доска — четыре панели сеткой
+ * («счёт», «активы», «цены», «ставки и налоги»); нижняя часть рабочей области несёт
+ * едва заметную координатную сетку.
+ *
  * Клавиатура модальных сцен (design `polish-estate-bank-panels` §5). Сообщение сохраняет
  * приоритет: Enter подтверждает сообщение, Space ставит паузу, Esc панель не трогает.
  * Панель имущества без шага: `A`/`D`/`Z`/`N` открывают шаг авто/дома/земли/нефти, Esc
@@ -163,8 +226,8 @@ internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
  * Space и буквы уходят в поле запасного актива, а для авто/дома Space поглощается.
  * Банковская панель без шага: `1` выбирает заём, `0` — вклад, Esc закрывает панель, Enter
  * ничего не делает, Space поглощается. С открытым шагом: Enter подтверждает при
- * `canConfirm`, Esc отменяет только шаг, цифры и Space уходят в поле суммы и операцию не
- * переключают. Окно Секретаря: Esc закрывает, Enter и символы не действуют, F1/F4 панели
+ * `canConfirm`, Esc отменяет только шаг, стрелки ↑/↓ шагают контрол срока (тот же intent,
+ * что кнопки степпера), цифры и Space уходят в поле суммы и операцию не переключают. Окно Секретаря: Esc закрывает, Enter и символы не действуют, F1/F4 панели
  * не открывают, Space переключает намерение паузы. Окно биржи: без шага Esc закрывает
  * окно, Enter ничего не делает, Space поглощается; с открытым шагом Esc отменяет шаг,
  * Enter подтверждает при `canConfirm`, цифры и Space уходят в поле количества. Фокус:
@@ -176,6 +239,8 @@ fun PartyScreen(
     session: GameSession,
     paused: Boolean,
     onTogglePause: () -> Unit,
+    themeKind: CommersantThemeKind = CommersantThemeKind.MODERN_DARK,
+    onToggleTheme: () -> Unit = {},
     message: PartyMessage? = null,
     onConfirmMessage: () -> Unit = {},
     bankPanel: BankPanelState? = null,
@@ -183,6 +248,7 @@ fun PartyScreen(
     onCloseBankPanel: () -> Unit = {},
     onSelectBankOperation: (BankOperationKind) -> Unit = {},
     onUpdateBankAmount: (String) -> Unit = {},
+    onStepBankTerm: (Int) -> Unit = {},
     onConfirmBankOperation: () -> Unit = {},
     onCancelBankStep: () -> Unit = {},
     estatePanel: EstatePanelState? = null,
@@ -219,260 +285,308 @@ fun PartyScreen(
     val market = marketPanel
     val entriesEnabled =
         message == null && bank == null && estate == null && secretary == null &&
-            exchange == null && market == null
+                exchange == null && market == null
 
-        Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusRequester(focus)
-                    .focusable()
-                    .testTag(PARTY_SCREEN_ROOT_TAG)
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when {
-                            message != null -> when (event.key) {
-                                Key.Enter, Key.NumPadEnter -> {
-                                    onConfirmMessage()
-                                    true
-                                }
-                                Key.Spacebar -> {
-                                    onTogglePause()
-                                    true
-                                }
-                                else -> false
-                            }
-                            estate != null -> when {
-                                event.key == Key.Escape -> {
-                                    if (estate.asset != null) {
-                                        onCancelEstateStep()
-                                    } else {
-                                        onCloseEstatePanel()
-                                    }
-                                    true
-                                }
-                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
-                                    if (estate.canConfirm) {
-                                        onConfirmEstateOperation()
-                                    }
-                                    true
-                                }
-                                // Уровневый актив поля не имеет: Space поглощается, пауза не ставится.
-                                // Запасной: Space уходит в поле количества.
-                                event.key == Key.Spacebar -> !estate.isStock
-                                else -> {
-                                    val asset = estateAssetKey(event.key)
-                                    when {
-                                        asset == null -> false
-                                        // Клавиши выбора актива действуют только без открытого
-                                        // шага: при открытом шаге (буквы — ввод поля) актив не меняется.
-                                        estate.asset == null -> {
-                                            onSelectEstateAsset(asset)
-                                            true
-                                        }
-                                        else -> !estate.isStock
-                                    }
-                                }
-                            }
-                            bank != null -> when {
-                                event.key == Key.Escape -> {
-                                    if (bank.operation != null) {
-                                        onCancelBankStep()
-                                    } else {
-                                        onCloseBankPanel()
-                                    }
-                                    true
-                                }
-                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
-                                    if (bank.canConfirm) {
-                                        onConfirmBankOperation()
-                                    }
-                                    true
-                                }
-                                // Без шага поля нет: Space поглощается. С шагом — уходит в поле.
-                                event.key == Key.Spacebar -> bank.operation == null
-                                else -> {
-                                    val operation = bankOperationKey(event.key)
-                                    when {
-                                        operation == null -> false
-                                        // Открытый шаг: цифры — ввод поля суммы, операция не меняется.
-                                        bank.operation == null -> {
-                                            onSelectBankOperation(operation)
-                                            true
-                                        }
-                                        else -> false
-                                    }
-                                }
-                            }
-                            secretary != null -> when (event.key) {
-                                Key.Escape -> {
-                                    onCloseSecretaryPanel()
-                                    true
-                                }
-                                Key.Enter, Key.NumPadEnter -> true
-                                Key.Spacebar -> {
-                                    onTogglePause()
-                                    true
-                                }
-                                // Символы и F1/F4 в окне не действуют: панели не открываются.
-                                else -> false
-                            }
-                            exchange != null -> when {
-                                event.key == Key.Escape -> {
-                                    if (exchange.purchaseAsset != null) {
-                                        onCancelExchangeStep()
-                                    } else {
-                                        onCloseExchangePanel()
-                                    }
-                                    true
-                                }
-                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
-                                    if (exchange.canConfirm) {
-                                        onConfirmExchangeOperation()
-                                    }
-                                    true
-                                }
-                                // Без шага поля нет: Space поглощается. С шагом — уходит в поле количества.
-                                event.key == Key.Spacebar -> exchange.purchaseAsset == null
-                                // Символы, F1/F2/F4/F9 и повторный F3 окно не трогают:
-                                // другие поверхности при открытом окне не открываются.
-                                else -> false
-                            }
-                            market != null -> when {
-                                event.key == Key.Escape -> {
-                                    if (market.hasOpenStep) {
-                                        onCancelMarketStep()
-                                    } else {
-                                        onCloseMarketPanel()
-                                    }
-                                    true
-                                }
-                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
-                                    if (market.hasOpenStep) {
-                                        onConfirmMarketStep()
-                                        true
-                                    } else {
-                                        // Без открытого шага Enter — no-op; событие не
-                                        // поглощается, чтобы сфокусированная строка
-                                        // раздела могла активироваться клавиатурой.
-                                        false
-                                    }
-                                }
-                                event.key == Key.One || event.key == Key.NumPad1 -> {
-                                    if (market.insurance != null) {
-                                        onAnswerMarketInsurance(true)
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                }
-                                // Без поля ввода: Space поглощается, пауза не ставится.
-                                // Символы и F1/F2/F3/F4/F9 окно не трогают: другие
-                                // поверхности при открытом окне рынка не открываются.
-                                event.key == Key.Spacebar -> true
-                                else -> false
-                            }
-                            event.key == Key.F1 -> {
-                                onOpenBankPanel()
+    Surface(modifier = modifier.fillMaxSize(), color = commersantPalette().bg1) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusRequester(focus)
+                .focusable()
+                .testTag(PARTY_SCREEN_ROOT_TAG)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when {
+                        message != null -> when (event.key) {
+                            Key.Enter, Key.NumPadEnter -> {
+                                onConfirmMessage()
                                 true
                             }
-                            event.key == Key.F2 -> {
-                                onOpenMarketPanel()
-                                true
-                            }
-                            event.key == Key.F3 -> {
-                                onOpenExchangePanel()
-                                true
-                            }
-                            event.key == Key.F4 -> {
-                                onOpenEstatePanel()
-                                true
-                            }
-                            event.key == Key.F9 -> {
-                                onOpenSecretaryPanel()
-                                true
-                            }
-                            event.key == Key.Spacebar -> {
+
+                            Key.Spacebar -> {
                                 onTogglePause()
                                 true
                             }
+
                             else -> false
                         }
-                    },
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    PartyHeader(
-                        session = session,
-                        onOpenBankPanel = onOpenBankPanel,
-                        onOpenMarketPanel = onOpenMarketPanel,
-                        onOpenExchangePanel = onOpenExchangePanel,
-                        onOpenEstatePanel = onOpenEstatePanel,
-                        onOpenSecretaryPanel = onOpenSecretaryPanel,
-                        entriesEnabled = entriesEnabled,
-                    )
-                    PauseIndicator(paused)
-                    HorizontalDivider()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                    ) {
-                        FinanceBlock(player = session.player, bank = session.bank)
-                        AssetsBlock(estate = session.estate)
-                        PricesBlock(world = session.world)
-                        EconomyBlock(world = session.world, notability = session.player.notability)
+
+                        estate != null -> when {
+                            event.key == Key.Escape -> {
+                                if (estate.asset != null) {
+                                    onCancelEstateStep()
+                                } else {
+                                    onCloseEstatePanel()
+                                }
+                                true
+                            }
+
+                            event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                if (estate.canConfirm) {
+                                    onConfirmEstateOperation()
+                                }
+                                true
+                            }
+                            // Уровневый актив поля не имеет: Space поглощается, пауза не ставится.
+                            // Запасной: Space уходит в поле количества.
+                            event.key == Key.Spacebar -> !estate.isStock
+                            else -> {
+                                val asset = estateAssetKey(event.key)
+                                when {
+                                    asset == null -> false
+                                    // Клавиши выбора актива действуют только без открытого
+                                    // шага: при открытом шаге (буквы — ввод поля) актив не меняется.
+                                    estate.asset == null -> {
+                                        onSelectEstateAsset(asset)
+                                        true
+                                    }
+
+                                    else -> !estate.isStock
+                                }
+                            }
+                        }
+
+                        bank != null -> when {
+                            event.key == Key.Escape -> {
+                                if (bank.operation != null) {
+                                    onCancelBankStep()
+                                } else {
+                                    onCloseBankPanel()
+                                }
+                                true
+                            }
+
+                            event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                if (bank.canConfirm) {
+                                    onConfirmBankOperation()
+                                }
+                                true
+                            }
+                            // Без шага поля нет: Space поглощается. С шагом — уходит в поле.
+                            event.key == Key.Spacebar -> bank.operation == null
+
+                            // Стрелки ↑/↓ шагают контрол срока открытого шага — тот же intent,
+                            // что кнопки контрола. Без выбранного срока ↑ выбирает минимальный,
+                            // ↓ не действует; без открытого шага стрелки не поглощаются.
+                            Key.DirectionUp == event.key && bank.operation != null -> {
+                                onStepBankTerm(+1)
+                                true
+                            }
+
+                            Key.DirectionDown == event.key &&
+                                bank.operation != null &&
+                                bank.term != null
+                            -> {
+                                onStepBankTerm(-1)
+                                true
+                            }
+
+                            else -> {
+                                val operation = bankOperationKey(event.key)
+                                when {
+                                    operation == null -> false
+                                    // Открытый шаг: цифры — ввод поля суммы, операция не меняется.
+                                    bank.operation == null -> {
+                                        onSelectBankOperation(operation)
+                                        true
+                                    }
+
+                                    else -> false
+                                }
+                            }
+                        }
+
+                        secretary != null -> when (event.key) {
+                            Key.Escape -> {
+                                onCloseSecretaryPanel()
+                                true
+                            }
+
+                            Key.Enter, Key.NumPadEnter -> true
+                            Key.Spacebar -> {
+                                onTogglePause()
+                                true
+                            }
+                            // Символы и F1/F4 в окне не действуют: панели не открываются.
+                            else -> false
+                        }
+
+                        exchange != null -> when {
+                            event.key == Key.Escape -> {
+                                if (exchange.purchaseAsset != null) {
+                                    onCancelExchangeStep()
+                                } else {
+                                    onCloseExchangePanel()
+                                }
+                                true
+                            }
+
+                            event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                if (exchange.canConfirm) {
+                                    onConfirmExchangeOperation()
+                                }
+                                true
+                            }
+                            // Без шага поля нет: Space поглощается. С шагом — уходит в поле количества.
+                            event.key == Key.Spacebar -> exchange.purchaseAsset == null
+
+                            // Подсказка оригинала «Z, N - покупка» (§14.2): без открытого шага
+                            // буквы выбирают землю и нефть — тот же intent, что кнопки «Купить».
+                            // С открытым шагом буквы идут в поле количества (не поглощаются).
+                            event.key == Key.Z && exchange.purchaseAsset == null -> {
+                                onSelectExchangeAsset(StockAsset.LAND)
+                                true
+                            }
+
+                            event.key == Key.N && exchange.purchaseAsset == null -> {
+                                onSelectExchangeAsset(StockAsset.OIL)
+                                true
+                            }
+
+                            // Символы, F1/F2/F4/F9 и повторный F3 окно не трогают:
+                            // другие поверхности при открытом окне не открываются.
+                            else -> false
+                        }
+
+                        market != null -> when {
+                            event.key == Key.Escape -> {
+                                if (market.hasOpenStep) {
+                                    onCancelMarketStep()
+                                } else {
+                                    onCloseMarketPanel()
+                                }
+                                true
+                            }
+
+                            event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                if (market.hasOpenStep) {
+                                    onConfirmMarketStep()
+                                    true
+                                } else {
+                                    // Без открытого шага Enter — no-op; событие не
+                                    // поглощается, чтобы сфокусированная строка
+                                    // раздела могла активироваться клавиатурой.
+                                    false
+                                }
+                            }
+
+                            event.key == Key.One || event.key == Key.NumPad1 -> {
+                                if (market.insurance != null) {
+                                    onAnswerMarketInsurance(true)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            // Без поля ввода: Space поглощается, пауза не ставится.
+                            // Символы и F1/F2/F3/F4/F9 окно не трогают: другие
+                            // поверхности при открытом окне рынка не открываются.
+                            event.key == Key.Spacebar -> true
+                            else -> false
+                        }
+
+                        event.key == Key.F1 -> {
+                            onOpenBankPanel()
+                            true
+                        }
+
+                        event.key == Key.F2 -> {
+                            onOpenMarketPanel()
+                            true
+                        }
+
+                        event.key == Key.F3 -> {
+                            onOpenExchangePanel()
+                            true
+                        }
+
+                        event.key == Key.F4 -> {
+                            onOpenEstatePanel()
+                            true
+                        }
+
+                        event.key == Key.F9 -> {
+                            onOpenSecretaryPanel()
+                            true
+                        }
+
+                        event.key == Key.Spacebar -> {
+                            onTogglePause()
+                            true
+                        }
+
+                        else -> false
                     }
-                }
-                if (bank != null) {
-                    BankPanelOverlay(
-                        session = session,
-                        panel = bank,
-                        onSelectOperation = onSelectBankOperation,
-                        onAmountChange = onUpdateBankAmount,
-                        onConfirm = onConfirmBankOperation,
-                        onCancelStep = onCancelBankStep,
-                        onClose = onCloseBankPanel,
-                    )
-                }
-                if (estate != null) {
-                    EstatePanelOverlay(
-                        session = session,
-                        panel = estate,
-                        onSelectAsset = onSelectEstateAsset,
-                        onAmountChange = onUpdateEstateAmount,
-                        onConfirm = onConfirmEstateOperation,
-                        onCancelStep = onCancelEstateStep,
-                        onClose = onCloseEstatePanel,
-                    )
-                }
-                if (secretary != null) {
-                    SecretaryWindow(panel = secretary, onClose = onCloseSecretaryPanel)
-                }
-                if (exchange != null) {
-                    ExchangeWindow(
-                        panel = exchange,
-                        onSelectAsset = onSelectExchangeAsset,
-                        onAmountChange = onUpdateExchangeAmount,
-                        onConfirm = onConfirmExchangeOperation,
-                        onCancelStep = onCancelExchangeStep,
-                        onClose = onCloseExchangePanel,
-                    )
-                }
-                if (market != null) {
-                    MarketWindow(
-                        panel = market,
-                        onSelectLevel = onSelectMarketLevel,
-                        onConfirmStep = onConfirmMarketStep,
-                        onAnswerInsurance = onAnswerMarketInsurance,
-                        onCancelStep = onCancelMarketStep,
-                        onClose = onCloseMarketPanel,
-                    )
-                }
-                if (message != null) {
-                    PartyMessageOverlay(message = message, onConfirm = onConfirmMessage)
-                }
+                },
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                PartyHeader(
+                    session = session,
+                    paused = paused,
+                    themeKind = themeKind,
+                    onTogglePause = onTogglePause,
+                    onToggleTheme = onToggleTheme,
+                    onOpenBankPanel = onOpenBankPanel,
+                    onOpenMarketPanel = onOpenMarketPanel,
+                    onOpenExchangePanel = onOpenExchangePanel,
+                    onOpenEstatePanel = onOpenEstatePanel,
+                    onOpenSecretaryPanel = onOpenSecretaryPanel,
+                    entriesEnabled = entriesEnabled,
+                )
+                HorizontalDivider(color = commersantPalette().border)
+                BoardPanels(session = session)
+            }
+            if (bank != null) {
+                BankPanelOverlay(
+                    session = session,
+                    panel = bank,
+                    onSelectOperation = onSelectBankOperation,
+                    onAmountChange = onUpdateBankAmount,
+                    onTermStep = onStepBankTerm,
+                    onConfirm = onConfirmBankOperation,
+                    onCancelStep = onCancelBankStep,
+                    onClose = onCloseBankPanel,
+                )
+            }
+            if (estate != null) {
+                EstatePanelOverlay(
+                    session = session,
+                    panel = estate,
+                    onSelectAsset = onSelectEstateAsset,
+                    onAmountChange = onUpdateEstateAmount,
+                    onConfirm = onConfirmEstateOperation,
+                    onCancelStep = onCancelEstateStep,
+                    onClose = onCloseEstatePanel,
+                )
+            }
+            if (secretary != null) {
+                SecretaryWindow(panel = secretary, onClose = onCloseSecretaryPanel)
+            }
+            if (exchange != null) {
+                ExchangeWindow(
+                    panel = exchange,
+                    onSelectAsset = onSelectExchangeAsset,
+                    onAmountChange = onUpdateExchangeAmount,
+                    onConfirm = onConfirmExchangeOperation,
+                    onCancelStep = onCancelExchangeStep,
+                    onClose = onCloseExchangePanel,
+                )
+            }
+            if (market != null) {
+                MarketWindow(
+                    panel = market,
+                    onSelectLevel = onSelectMarketLevel,
+                    onConfirmStep = onConfirmMarketStep,
+                    onAnswerInsurance = onAnswerMarketInsurance,
+                    onCancelStep = onCancelMarketStep,
+                    onClose = onCloseMarketPanel,
+                )
+            }
+            if (message != null) {
+                PartyMessageOverlay(message = message, onConfirm = onConfirmMessage)
             }
         }
+    }
 
     // Фокус: шаг с полем забирает фокус в поле (эффект панели), после отмены, подтверждения
     // и закрытия шага или окна корень снова получает фокус — повторные нажатия клавиш работают.
@@ -516,61 +630,110 @@ private fun bankOperationKey(key: Key): BankOperationKind? =
 /**
  * Модальный оверлей сообщения поверх доски.
  *
- * Отчёт о расходах: форма из готовых строк [PartyMessage.payoutReport] — заголовок,
- * двухколоночные строки статей и отдельная строка итога с тем же выравниванием; одно
- * подтверждение закрывает весь отчёт.
+ * Окно сообщения — карточка «Событие» образца. Отчёт о расходах: форма из готовых строк
+ * [PartyMessage.payoutReport] — заголовок, двухколоночные строки статей и отдельная
+ * строка итога с тем же выравниванием; одно подтверждение закрывает весь отчёт.
  * Месячное начисление прежней формы: строки берутся из [PartyMessage] как есть — заголовок
  * показывается только при наличии канонического заголовка, строка начисления — только
  * при непустом значении (у отказа без канонического объяснения строка механически
  * пустая и не рисуется). Результат банковской или имущественной операции — та же форма:
  * строка успеха или отказа. Годовое поздравление: вместо денежных строк — баннер из двух
  * частей сообщения ([YearGreetingBanner]) дословно, без склейки и числа года. Модальность
- * — слой поверх доски, не новый экран; подтверждение дублируется кликом по оверлею.
+ * — слой поверх доски, не новый экран; подтверждение — клик по оверлею (как прежде) или
+ * по видимой кнопке «Принять».
  */
 @Composable
 private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
     val banner = message.yearGreeting
     val report = message.payoutReport
     val title = message.title
+    val p = commersantPalette()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
+            .background(p.overlay)
             .clickable(onClick = onConfirm)
             .testTag(PARTY_MESSAGE_OVERLAY_TAG),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = MaterialTheme.shapes.medium,
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                when {
-                    report != null -> PayoutReportForm(report)
-                    banner != null -> YearGreetingBannerLines(banner)
-                    else -> {
+        MessageCard {
+            when {
+                report != null -> {
+                    PayoutReportForm(report)
+                    MessageAcceptRow(alignEnd = true, onConfirm = onConfirm)
+                }
+
+                banner != null -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        YearGreetingBannerLines(banner)
+                    }
+                    MessageAcceptRow(alignEnd = false, onConfirm = onConfirm)
+                }
+
+                else -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        MessageEventTag()
                         if (title != null) {
                             Text(
                                 text = title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = p.fg,
+                                modifier = Modifier.padding(top = 10.dp),
                             )
                         }
                         if (message.line.isNotEmpty()) {
                             Text(
                                 text = message.line,
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = p.fgMuted,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
                     }
+                    MessageAcceptRow(alignEnd = false, onConfirm = onConfirm)
                 }
             }
         }
     }
+}
+
+/** Видимая кнопка подтверждения: отчёт — по правому краю сумм, событие и баннер — по центру. */
+@Composable
+private fun MessageAcceptRow(alignEnd: Boolean, onConfirm: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp),
+        horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Center,
+    ) {
+        AppPrimaryButton(
+            label = MESSAGE_ACCEPT_LABEL,
+            onClick = onConfirm,
+            tag = PARTY_MESSAGE_ACCEPT_BUTTON_TAG,
+            compact = true,
+        )
+    }
+}
+
+/** Метка события над заголовком окна сообщения. */
+@Composable
+private fun MessageEventTag() {
+    val p = commersantPalette()
+    Text(
+        text = MESSAGE_EVENT_TAG_LABEL,
+        style = MaterialTheme.typography.labelSmall,
+        color = p.amber,
+        modifier = Modifier
+            .background(p.amber.copy(alpha = 0.10f), RoundedCornerShape(3.dp))
+            .border(1.dp, p.amber, RoundedCornerShape(3.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
 }
 
 /**
@@ -582,21 +745,21 @@ private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
  * тысяч. Вёрстка их только размещает: подпись прижата влево, сумма — вправо, правые
  * края сумм строк и итога совпадают; игровые тексты не хранятся, суммы и итог не
  * вычисляются (ADR 0004 §3.4; spec `game/gui-layout`, ADDED «Форма отчёта о расходах
- * в модальном окне»). Подтверждение одно на всю форму — его обрабатывает общий
- * оверлей.
+ * в модальном окне»). Форма занимает ширину карточки сообщения. Подтверждение одно
+ * на всю форму — его обрабатывает общий оверлей.
  */
 @Composable
 private fun PayoutReportForm(report: PayoutReportMessage) {
-    // Общая ширина по самой широкой строке: колонки сумм всех строк и итога совпадают.
+    val p = commersantPalette()
     Column(
         modifier = Modifier
-            .width(IntrinsicSize.Max)
+            .fillMaxWidth()
             .testTag(PAYOUT_REPORT_FORM_TAG),
     ) {
         Text(
             text = report.title,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = p.accent,
         )
         report.items.forEach { line ->
             PayoutReportRow(line = line, modifier = Modifier.padding(top = 8.dp))
@@ -621,6 +784,7 @@ private fun PayoutReportRow(
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
 ) {
+    val p = commersantPalette()
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -628,13 +792,13 @@ private fun PayoutReportRow(
         Text(
             text = line.label,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = p.fg,
         )
         Text(
             text = line.amount,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (emphasized) FontWeight.Medium else null,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = CommersantNumber.medium,
+            fontWeight = if (emphasized) FontWeight.SemiBold else null,
+            color = if (emphasized) p.accent else p.fg,
             modifier = Modifier.padding(start = 16.dp),
         )
     }
@@ -647,24 +811,29 @@ private fun PayoutReportRow(
  */
 @Composable
 private fun YearGreetingBannerLines(banner: YearGreetingBanner) {
+    val p = commersantPalette()
     Column(modifier = Modifier.testTag(YEAR_GREETING_BANNER_TAG)) {
         Text(
             text = banner.prefix,
             style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = p.accent,
         )
         Text(
             text = banner.suffix,
             style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = p.accent,
         )
     }
 }
 
-/** Шапка: дата партии и день недели, кнопки входа в банк, рынок, биржу, имущество и окно Секретаря; смена дня обновляет дату. */
+/** Шапка по образцу: дата слева, справа — бейдж паузы, кнопки паузы и темы, кнопки разделов с метками клавиш. */
 @Composable
 private fun PartyHeader(
     session: GameSession,
+    paused: Boolean,
+    themeKind: CommersantThemeKind,
+    onTogglePause: () -> Unit,
+    onToggleTheme: () -> Unit,
     onOpenBankPanel: () -> Unit,
     onOpenMarketPanel: () -> Unit,
     onOpenExchangePanel: () -> Unit,
@@ -672,75 +841,155 @@ private fun PartyHeader(
     onOpenSecretaryPanel: () -> Unit,
     entriesEnabled: Boolean,
 ) {
+    val p = commersantPalette()
     val weekday = remember(session.date) {
         weekdayName(session.date)
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .background(p.bg2)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = StatusPanel.TODAY,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelSmall,
+                color = p.fgMuted,
             )
             Text(
-                text = "${formatDate(session.date)}, $weekday",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = partyDateText(
+                    date = session.date,
+                    weekday = weekday,
+                    accentColor = p.accent,
+                    weekendColor = p.amber,
+                ),
+                style = CommersantNumber.large,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
-        TextButton(
+        if (paused) {
+            Text(
+                text = PAUSED_BADGE_LABEL,
+                style = MaterialTheme.typography.labelSmall,
+                color = p.amber,
+                modifier = Modifier
+                    .background(p.amber.copy(alpha = 0.10f), RoundedCornerShape(3.dp))
+                    .border(1.dp, p.amber, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        AppPauseIconButton(paused = paused, onClick = onTogglePause, tag = PARTY_PAUSE_BUTTON_TAG)
+        AppThemeIconButton(kind = themeKind, onClick = onToggleTheme, tag = PARTY_THEME_BUTTON_TAG)
+        AppVerticalDivider(modifier = Modifier.padding(start = 4.dp))
+        AppEntryButton(
+            label = BANK_ENTRY_LABEL,
+            keyHint = "F1",
             onClick = onOpenBankPanel,
             enabled = entriesEnabled,
-            modifier = Modifier.testTag(BANK_ENTRY_BUTTON_TAG),
-        ) {
-            Text(BANK_ENTRY_LABEL)
-        }
-        TextButton(
+            tag = BANK_ENTRY_BUTTON_TAG,
+        )
+        AppEntryButton(
+            label = MARKET_ENTRY_LABEL,
+            keyHint = "F2",
             onClick = onOpenMarketPanel,
             enabled = entriesEnabled,
-            modifier = Modifier.testTag(MARKET_ENTRY_BUTTON_TAG),
-        ) {
-            Text(MARKET_ENTRY_LABEL)
-        }
-        TextButton(
+            tag = MARKET_ENTRY_BUTTON_TAG,
+        )
+        AppEntryButton(
+            label = EXCHANGE_ENTRY_LABEL,
+            keyHint = "F3",
             onClick = onOpenExchangePanel,
             enabled = entriesEnabled,
-            modifier = Modifier.testTag(EXCHANGE_ENTRY_BUTTON_TAG),
-        ) {
-            Text(EXCHANGE_ENTRY_LABEL)
-        }
-        TextButton(
+            tag = EXCHANGE_ENTRY_BUTTON_TAG,
+        )
+        AppEntryButton(
+            label = ESTATE_ENTRY_LABEL,
+            keyHint = "F4",
             onClick = onOpenEstatePanel,
             enabled = entriesEnabled,
-            modifier = Modifier.testTag(ESTATE_ENTRY_BUTTON_TAG),
-        ) {
-            Text(ESTATE_ENTRY_LABEL)
-        }
-        TextButton(
+            tag = ESTATE_ENTRY_BUTTON_TAG,
+        )
+        AppEntryButton(
+            label = SECRETARY_ENTRY_LABEL,
+            keyHint = "F9",
             onClick = onOpenSecretaryPanel,
             enabled = entriesEnabled,
-            modifier = Modifier.testTag(SECRETARY_ENTRY_BUTTON_TAG),
-        ) {
-            Text(SECRETARY_ENTRY_LABEL)
+            tag = SECRETARY_ENTRY_BUTTON_TAG,
+        )
+    }
+}
+
+/**
+ * Дата и день недели: один текстовый узел со строкой «1.1.2000, Суббота», как прежде;
+ * дата рисуется моноширинным шрифтом общей темы, день недели — цветом акцента в будни
+ * и янтарным цветом выходного в субботу и воскресенье: в оригинале день недели выходного
+ * печатается цветом выходных (`docs/original/6_technical_constraints.md` §2.4.13).
+ */
+private fun partyDateText(date: LocalDate, weekday: String, accentColor: Color, weekendColor: Color) =
+    buildAnnotatedString {
+        append(formatDate(date))
+        append(", ")
+        withStyle(SpanStyle(color = if (isWeekend(date)) weekendColor else accentColor)) {
+            append(weekday)
+        }
+    }
+
+/** Суббота или воскресенье — цвет выходных. */
+private fun isWeekend(date: LocalDate): Boolean =
+    date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
+
+/** Доска: четыре панели сеткой; рабочая область с едва заметной координатной сеткой. */
+@Composable
+private fun BoardPanels(session: GameSession) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().workspaceGrid()) {
+        if (maxWidth >= 1000.dp) {
+            Column(modifier = Modifier.fillMaxWidth().padding(18.dp)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    FinanceBlock(player = session.player, bank = session.bank, modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    AssetsBlock(estate = session.estate, modifier = Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                    PricesBlock(world = session.world, modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.width(16.dp))
+                    EconomyBlock(
+                        world = session.world,
+                        notability = session.player.notability,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                FinanceBlock(player = session.player, bank = session.bank)
+                AssetsBlock(estate = session.estate)
+                PricesBlock(world = session.world)
+                EconomyBlock(world = session.world, notability = session.player.notability)
+            }
         }
     }
 }
 
-/** Индикация ручной паузы: строка под шапкой, появляется и исчезает вместе с состоянием. */
-@Composable
-private fun PauseIndicator(paused: Boolean) {
-    if (paused) {
-        Text(
-            text = "Пауза",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+/** Едва заметная координатная сетка рабочей области, как эффект «Координатная сетка» образца. */
+private fun Modifier.workspaceGrid(): Modifier = drawBehind {
+    val gridColor = Color(0.5f, 0.5f, 0.5f, alpha = 0.05f)
+    val step = 24.dp.toPx()
+    var y = 0f
+    while (y <= size.height) {
+        drawLine(color = gridColor, start = Offset(0f, y), end = Offset(size.width, y), strokeWidth = 1f)
+        y += step
+    }
+    var x = 0f
+    while (x <= size.width) {
+        drawLine(color = gridColor, start = Offset(x, 0f), end = Offset(x, size.height), strokeWidth = 1f)
+        x += step
     }
 }
 
@@ -749,22 +998,26 @@ private fun PauseIndicator(paused: Boolean) {
  * состояние снапшота ([BankState]) — подписи и формат прежние.
  */
 @Composable
-private fun FinanceBlock(player: Player, bank: BankState) {
-    PanelBlock {
-        PanelRow(label = StatusPanel.ON_ACCOUNT, value = formatAmount(player.balance))
-        PanelRow(label = StatusPanel.OWED_TO_YOU, value = formatAmount(bank.depositsTotal))
-        PanelRow(label = StatusPanel.YOU_OWE, value = formatAmount(bank.loansTotal))
+private fun FinanceBlock(player: Player, bank: BankState, modifier: Modifier = Modifier) {
+    AppCard(
+        modifier = modifier,
+        title = BOARD_PANEL_ACCOUNT_TITLE.uppercase(),
+        accentBar = true,
+    ) {
+        AppValueRow(StatusPanel.ON_ACCOUNT, formatAmount(player.balance), valueColor = commersantPalette().accent)
+        AppValueRow(StatusPanel.OWED_TO_YOU, formatAmount(bank.depositsTotal))
+        AppValueRow(StatusPanel.YOU_OWE, formatAmount(bank.loansTotal))
     }
 }
 
 /** Активы: машина, дом, нефть, земля и стоимости — отдельное поле снапшота [Estate]. */
 @Composable
-private fun AssetsBlock(estate: Estate) {
-    PanelBlock {
-        PanelRow(label = StatusPanel.CAR, value = "уровень ${estate.carLevel}, стоимость ${formatAmount(estate.carValue)}")
-        PanelRow(label = StatusPanel.HOUSE, value = "уровень ${estate.houseLevel}, стоимость ${formatAmount(estate.houseValue)}")
-        PanelRow(label = StatusPanel.OIL, value = formatAmount(estate.oil))
-        PanelRow(label = StatusPanel.LAND, value = formatAmount(estate.land))
+private fun AssetsBlock(estate: Estate, modifier: Modifier = Modifier) {
+    AppCard(modifier = modifier, title = BOARD_PANEL_ASSETS_TITLE.uppercase(), accentBar = true) {
+        AppValueRow(StatusPanel.CAR, "уровень ${estate.carLevel}, стоимость ${formatAmount(estate.carValue)}")
+        AppValueRow(StatusPanel.HOUSE, "уровень ${estate.houseLevel}, стоимость ${formatAmount(estate.houseValue)}")
+        AppValueRow(StatusPanel.OIL, formatAmount(estate.oil))
+        AppValueRow(StatusPanel.LAND, formatAmount(estate.land))
     }
 }
 
@@ -774,50 +1027,26 @@ private fun AssetsBlock(estate: Estate) {
  * источник значений снапшот.
  */
 @Composable
-private fun PricesBlock(world: World) {
-    PanelBlock {
-        PanelRow(label = StatusPanel.LAND_PRICE, value = formatAmount(world.landPrice))
-        PanelRow(label = StatusPanel.OIL_PRICE, value = formatAmount(world.globalOilPrice))
+private fun PricesBlock(world: World, modifier: Modifier = Modifier) {
+    AppCard(modifier = modifier, title = BOARD_PANEL_PRICES_TITLE.uppercase(), accentBar = true) {
+        AppValueRow(StatusPanel.LAND_PRICE, formatAmount(world.landPrice))
+        AppValueRow(StatusPanel.OIL_PRICE, formatAmount(world.globalOilPrice))
     }
 }
 
 /** Экономика: налоговые и процентные параметры, заметность — поля снапшота. */
 @Composable
-private fun EconomyBlock(world: World, notability: Double) {
-    PanelBlock {
-        PanelRow(label = StatusPanel.HOUSE_PAYMENT, value = formatPercent(StatusPanel.fractionPercent(world.houseTaxMultiplier)))
-        PanelRow(label = StatusPanel.LAND_PAYMENT, value = formatPercent(StatusPanel.fractionPercent(world.landTaxMultiplier)))
-        PanelRow(label = StatusPanel.INCOME_TAX, value = formatPercent(StatusPanel.percentPoints(world.incomeTaxRate)))
-        PanelRow(label = StatusPanel.CREDIT_INTEREST, value = formatPercent(StatusPanel.percentPoints(world.creditInterest.toDouble())))
-        PanelRow(label = StatusPanel.DEBT_INTEREST, value = formatPercent(StatusPanel.percentPoints(world.debtInterest.toDouble())))
-        PanelRow(label = StatusPanel.NOTABILITY, value = formatAmount(notability))
-    }
-}
-
-@Composable
-private fun PanelBlock(content: @Composable () -> Unit) {
-    Column(modifier = Modifier.padding(bottom = 12.dp)) { content() }
-}
-
-@Composable
-private fun PanelRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun EconomyBlock(world: World, notability: Double, modifier: Modifier = Modifier) {
+    AppCard(modifier = modifier, title = BOARD_PANEL_RATES_TITLE.uppercase(), accentBar = true) {
+        AppValueRow(StatusPanel.HOUSE_PAYMENT, formatPercent(StatusPanel.fractionPercent(world.houseTaxMultiplier)))
+        AppValueRow(StatusPanel.LAND_PAYMENT, formatPercent(StatusPanel.fractionPercent(world.landTaxMultiplier)))
+        AppValueRow(StatusPanel.INCOME_TAX, formatPercent(StatusPanel.percentPoints(world.incomeTaxRate)))
+        AppValueRow(
+            StatusPanel.CREDIT_INTEREST,
+            formatPercent(StatusPanel.percentPoints(world.creditInterest.toDouble()))
         )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 16.dp),
-        )
+        AppValueRow(StatusPanel.DEBT_INTEREST, formatPercent(StatusPanel.percentPoints(world.debtInterest.toDouble())))
+        AppValueRow(StatusPanel.NOTABILITY, formatAmount(notability))
     }
 }
 

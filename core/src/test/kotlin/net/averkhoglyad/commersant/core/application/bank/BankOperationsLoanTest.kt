@@ -130,6 +130,62 @@ class BankOperationsLoanTest {
         assertEquals(seeded.bank.depositRates, actual.bank.depositRates)
     }
 
+    // Срок интента: слот получает срок операции, диапазон 1..11 валидируется движком
+
+    @Test
+    fun `explicit loan term is written to the operation slot`() {
+        val input = session(balance = MoneyMath.of(500))
+
+        val outcome = BankOperations.apply(
+            BankOperation.TakeLoan(MoneyMath.of(300), term = 5),
+            input,
+        )
+
+        assertEquals(BankOperationResult.Accepted, outcome.result)
+        assertEquals(5.0, outcome.session.bank.loanDue[MARCH_SLOT])
+    }
+
+    @Test
+    fun `loan term boundaries one and eleven are accepted`() {
+        val input = session(balance = MoneyMath.of(500))
+
+        listOf(
+            BankOperation.MIN_TERM_MONTHS,
+            BankOperation.MAX_TERM_MONTHS,
+        ).forEach { term ->
+            val outcome = BankOperations.apply(
+                BankOperation.TakeLoan(MoneyMath.of(100), term = term),
+                input,
+            )
+
+            assertEquals(
+                BankOperationResult.Accepted,
+                outcome.result,
+                "term $term",
+            )
+            assertEquals(term.toDouble(), outcome.session.bank.loanDue[MARCH_SLOT], "term $term")
+        }
+    }
+
+    @Test
+    fun `loan term outside one to eleven is rejected without changing the snapshot`() {
+        val input = session(balance = MoneyMath.of(500))
+
+        listOf(0, 12, -3).forEach { term ->
+            val outcome = BankOperations.apply(
+                BankOperation.TakeLoan(MoneyMath.of(300), term = term),
+                input,
+            )
+
+            assertEquals(
+                BankOperationResult.Rejected(BankOperationRejectionReason.TERM_OUT_OF_BOUNDS),
+                outcome.result,
+                "term $term",
+            )
+            assertEquals(input, outcome.session, "term $term")
+        }
+    }
+
     private fun session(
         balance: BigDecimal,
         date: LocalDate = MARCH_DATE,
