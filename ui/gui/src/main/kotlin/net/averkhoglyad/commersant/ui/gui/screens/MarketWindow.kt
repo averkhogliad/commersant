@@ -27,7 +27,9 @@ import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
 import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
 import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppHint
 import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppStepButtons
 import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
 import net.averkhoglyad.commersant.ui.shared.content.MarketMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
@@ -264,8 +266,16 @@ internal fun MarketWindow(
             )
         },
     ) {
-        HintText(text = MarketMessages.HINT, modifier = Modifier.testTag(MARKET_HINT_TAG))
-        HintText(text = panel.menu, modifier = Modifier.padding(top = 4.dp).testTag(MARKET_MENU_TAG))
+        AppHint(
+            text = MarketMessages.HINT,
+            modifier = Modifier.testTag(MARKET_HINT_TAG),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        AppHint(
+            text = panel.menu,
+            modifier = Modifier.padding(top = 4.dp).testTag(MARKET_MENU_TAG),
+            style = MaterialTheme.typography.bodyMedium,
+        )
         MarketSections(
             panel = panel,
             onSelectLevel = onSelectLevel,
@@ -473,10 +483,15 @@ private fun MarketConfirmationStep(
             value = confirmation.currentValue,
             valueTag = MARKET_CONFIRMATION_CURRENT_VALUE_TAG,
         )
-        MarketStepButtons(
+        AppStepButtons(
             confirmLabel = MARKET_CONFIRM_LABEL,
+            cancelLabel = MARKET_CANCEL_LABEL,
             onConfirm = onConfirm,
             onCancel = onCancel,
+            modifier = Modifier.padding(top = 10.dp),
+            confirmTag = MARKET_CONFIRM_BUTTON_TAG,
+            cancelTag = MARKET_CANCEL_BUTTON_TAG,
+            verticalAlignment = Alignment.CenterVertically,
         )
     }
 }
@@ -549,17 +564,6 @@ private fun MarketInsuranceStep(
     }
 }
 
-/** Подсказка тела окна: каноническая строка контент-слоя приглушённым цветом. */
-@Composable
-private fun HintText(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = commersantPalette().fgMuted,
-        modifier = modifier,
-    )
-}
-
 /** Строка факта шага: подпись — хром адаптера, значение — готовое поле состояния. */
 @Composable
 private fun MarketFactRow(label: String, value: String, valueTag: String) {
@@ -609,22 +613,5 @@ private fun MarketInfoRow(label: String, value: String, valueTag: String) {
                 .padding(start = 8.dp)
                 .testTag(valueTag),
         )
-    }
-}
-
-/** Кнопки шага с активным подтверждением: общая строка шагов рынка. */
-@Composable
-private fun MarketStepButtons(
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.padding(top = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppPrimaryButton(label = confirmLabel, onClick = onConfirm, tag = MARKET_CONFIRM_BUTTON_TAG)
-        AppGhostButton(label = MARKET_CANCEL_LABEL, onClick = onCancel, tag = MARKET_CANCEL_BUTTON_TAG, compact = true)
     }
 }

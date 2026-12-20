@@ -1,7 +1,6 @@
 package net.averkhoglyad.commersant.ui.gui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,6 +54,7 @@ import net.averkhoglyad.commersant.core.domain.session.World
 import net.averkhoglyad.commersant.ui.gui.theme.CommersantNumber
 import net.averkhoglyad.commersant.ui.gui.theme.CommersantThemeKind
 import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
+import net.averkhoglyad.commersant.ui.gui.widgets.AppBadge
 import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
 import net.averkhoglyad.commersant.ui.gui.widgets.AppEntryButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppPauseIconButton
@@ -678,7 +677,7 @@ private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        MessageEventTag()
+                        AppBadge(text = MESSAGE_EVENT_TAG_LABEL)
                         if (title != null) {
                             Text(
                                 text = title,
@@ -719,21 +718,6 @@ private fun MessageAcceptRow(alignEnd: Boolean, onConfirm: () -> Unit) {
             compact = true,
         )
     }
-}
-
-/** Метка события над заголовком окна сообщения. */
-@Composable
-private fun MessageEventTag() {
-    val p = commersantPalette()
-    Text(
-        text = MESSAGE_EVENT_TAG_LABEL,
-        style = MaterialTheme.typography.labelSmall,
-        color = p.amber,
-        modifier = Modifier
-            .background(p.amber.copy(alpha = 0.10f), RoundedCornerShape(3.dp))
-            .border(1.dp, p.amber, RoundedCornerShape(3.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
 }
 
 /**
@@ -871,15 +855,7 @@ private fun PartyHeader(
             )
         }
         if (paused) {
-            Text(
-                text = PAUSED_BADGE_LABEL,
-                style = MaterialTheme.typography.labelSmall,
-                color = p.amber,
-                modifier = Modifier
-                    .background(p.amber.copy(alpha = 0.10f), RoundedCornerShape(3.dp))
-                    .border(1.dp, p.amber, RoundedCornerShape(3.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+            AppBadge(text = PAUSED_BADGE_LABEL, verticalPadding = 4.dp)
             Spacer(modifier = Modifier.width(6.dp))
         }
         AppPauseIconButton(paused = paused, onClick = onTogglePause, tag = PARTY_PAUSE_BUTTON_TAG)

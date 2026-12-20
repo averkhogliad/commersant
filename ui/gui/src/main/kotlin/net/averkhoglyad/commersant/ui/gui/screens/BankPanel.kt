@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -18,14 +16,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-import net.averkhoglyad.commersant.ui.gui.theme.CommersantNumber
 import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
 import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
 import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppHint
 import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppStat
+import net.averkhoglyad.commersant.ui.gui.widgets.AppStepButtons
 import net.averkhoglyad.commersant.ui.gui.widgets.AppStepper
+import net.averkhoglyad.commersant.ui.gui.widgets.AppTextField
 import net.averkhoglyad.commersant.ui.gui.widgets.AppTone
 import net.averkhoglyad.commersant.ui.gui.widgets.AppValueRow
 import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
@@ -285,20 +284,9 @@ internal fun BankPanelOverlay(
                         .padding(top = 14.dp)
                         .testTag(BANK_QUESTION_TAG),
                 )
-                OutlinedTextField(
+                AppTextField(
                     value = panel.amount,
                     onValueChange = { onAmountChange(digitsOnly(it)) },
-                    singleLine = true,
-                    textStyle = CommersantNumber.medium,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = p.bg0,
-                        unfocusedContainerColor = p.bg0,
-                        focusedTextColor = p.fg,
-                        unfocusedTextColor = p.fg,
-                        cursorColor = p.accent,
-                        focusedBorderColor = p.accent,
-                        unfocusedBorderColor = p.borderStrong,
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
@@ -310,20 +298,16 @@ internal fun BankPanelOverlay(
                         .padding(top = 6.dp)
                         .testTag(BANK_AMOUNT_HINT_TAG),
                 )
-                Row(modifier = Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppPrimaryButton(
-                        label = BANK_CONFIRM_LABEL,
-                        onClick = onConfirm,
-                        enabled = panel.canConfirm,
-                        tag = BANK_CONFIRM_BUTTON_TAG,
-                    )
-                    AppGhostButton(
-                        label = BANK_CANCEL_LABEL,
-                        onClick = onCancelStep,
-                        tag = BANK_CANCEL_BUTTON_TAG,
-                        compact = true,
-                    )
-                }
+                AppStepButtons(
+                    confirmLabel = BANK_CONFIRM_LABEL,
+                    cancelLabel = BANK_CANCEL_LABEL,
+                    onConfirm = onConfirm,
+                    onCancel = onCancelStep,
+                    modifier = Modifier.padding(top = 12.dp),
+                    confirmEnabled = panel.canConfirm,
+                    confirmTag = BANK_CONFIRM_BUTTON_TAG,
+                    cancelTag = BANK_CANCEL_BUTTON_TAG,
+                )
             }
         }
     }

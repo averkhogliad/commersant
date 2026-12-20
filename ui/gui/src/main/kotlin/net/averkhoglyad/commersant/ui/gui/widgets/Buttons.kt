@@ -312,3 +312,64 @@ internal fun AppCloseIconButton(
         }
     }
 }
+
+/**
+ * Метка-бейдж: рамка и фоновая тонировка цветом с прозрачностью 0.10, скругление
+ * 3 dp; как метка «Событие» и индикация паузы образца.
+ */
+@Composable
+internal fun AppBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = commersantPalette().amber,
+    verticalPadding: Dp = 3.dp,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = modifier
+            .background(color.copy(alpha = 0.10f), RoundedCornerShape(3.dp))
+            .border(1.dp, color, RoundedCornerShape(3.dp))
+            .padding(horizontal = 8.dp, vertical = verticalPadding),
+    )
+}
+
+/**
+ * Строка шага диалога: основная кнопка подтверждения полного размера и контурная
+ * кнопка отмены (компактная) с общим шагом 8 dp; теги остаются на кнопках.
+ *
+ * @param confirmEnabled доступность кнопки подтверждения; гейт подтверждения живёт у вызывающего
+ * @param verticalAlignment выравнивание кнопок по вертикали; образец шага рынка центрирует
+ */
+@Composable
+internal fun AppStepButtons(
+    confirmLabel: String,
+    cancelLabel: String,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    confirmEnabled: Boolean = true,
+    confirmTag: String? = null,
+    cancelTag: String? = null,
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = verticalAlignment,
+    ) {
+        AppPrimaryButton(
+            label = confirmLabel,
+            onClick = onConfirm,
+            enabled = confirmEnabled,
+            tag = confirmTag,
+        )
+        AppGhostButton(
+            label = cancelLabel,
+            onClick = onCancel,
+            tag = cancelTag,
+            compact = true,
+        )
+    }
+}

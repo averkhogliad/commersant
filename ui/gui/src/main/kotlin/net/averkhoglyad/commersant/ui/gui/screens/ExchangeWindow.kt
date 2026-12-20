@@ -10,9 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -20,9 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
@@ -31,8 +27,10 @@ import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
 import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
 import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppHint
-import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppStat
+import net.averkhoglyad.commersant.ui.gui.widgets.AppStepButtons
+import net.averkhoglyad.commersant.ui.gui.widgets.AppTableCell
+import net.averkhoglyad.commersant.ui.gui.widgets.AppTextField
 import net.averkhoglyad.commersant.ui.gui.widgets.AppTone
 import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
 import net.averkhoglyad.commersant.ui.gui.widgets.digitsOnly
@@ -246,20 +244,9 @@ internal fun ExchangeWindow(
                     color = p.fg,
                     modifier = Modifier.testTag(EXCHANGE_QUESTION_TAG),
                 )
-                OutlinedTextField(
+                AppTextField(
                     value = panel.amount,
                     onValueChange = { onAmountChange(digitsOnly(it)) },
-                    singleLine = true,
-                    textStyle = CommersantNumber.medium,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = p.bg0,
-                        unfocusedContainerColor = p.bg0,
-                        focusedTextColor = p.fg,
-                        unfocusedTextColor = p.fg,
-                        cursorColor = p.accent,
-                        focusedBorderColor = p.accent,
-                        unfocusedBorderColor = p.borderStrong,
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
@@ -274,20 +261,16 @@ internal fun ExchangeWindow(
                             .testTag(EXCHANGE_AMOUNT_HINT_TAG),
                     )
                 }
-                Row(modifier = Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppPrimaryButton(
-                        label = EXCHANGE_CONFIRM_LABEL,
-                        onClick = onConfirm,
-                        enabled = panel.canConfirm,
-                        tag = EXCHANGE_CONFIRM_BUTTON_TAG,
-                    )
-                    AppGhostButton(
-                        label = EXCHANGE_CANCEL_LABEL,
-                        onClick = onCancelStep,
-                        tag = EXCHANGE_CANCEL_BUTTON_TAG,
-                        compact = true,
-                    )
-                }
+                AppStepButtons(
+                    confirmLabel = EXCHANGE_CONFIRM_LABEL,
+                    cancelLabel = EXCHANGE_CANCEL_LABEL,
+                    onConfirm = onConfirm,
+                    onCancel = onCancelStep,
+                    modifier = Modifier.padding(top = 12.dp),
+                    confirmEnabled = panel.canConfirm,
+                    confirmTag = EXCHANGE_CONFIRM_BUTTON_TAG,
+                    cancelTag = EXCHANGE_CANCEL_BUTTON_TAG,
+                )
             }
         }
         CurrentPricesLine(prices = panel.currentPrices)
@@ -334,7 +317,7 @@ private fun CurrentPricesLine(prices: ExchangeCurrentPriceState) {
 private fun ExchangeColumnHeader() {
     val p = commersantPalette()
     Row(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp)) {
-        ExchangeCell(
+        AppTableCell(
             text = ExchangeMessages.COLUMN_MONTH,
             modifier = Modifier
                 .weight(MONTH_COLUMN_WEIGHT)
@@ -342,7 +325,7 @@ private fun ExchangeColumnHeader() {
             color = p.fgMuted,
             style = MaterialTheme.typography.labelMedium,
         )
-        ExchangeCell(
+        AppTableCell(
             text = ExchangeMessages.COLUMN_PRICE,
             modifier = Modifier
                 .weight(PRICE_COLUMN_WEIGHT)
@@ -393,7 +376,7 @@ private fun ExchangeHistorySection(
                     .fillMaxWidth()
                     .padding(vertical = 2.dp),
             ) {
-                ExchangeCell(
+                AppTableCell(
                     text = record.month,
                     modifier = Modifier
                         .weight(MONTH_COLUMN_WEIGHT)
@@ -401,7 +384,7 @@ private fun ExchangeHistorySection(
                     color = p.fgMuted,
                     style = CommersantNumber.medium,
                 )
-                ExchangeCell(
+                AppTableCell(
                     text = record.price,
                     modifier = Modifier
                         .weight(PRICE_COLUMN_WEIGHT)
@@ -413,22 +396,4 @@ private fun ExchangeHistorySection(
             }
         }
     }
-}
-
-/** Ячейка таблицы истории: одна строка без вычислений; ширина задаётся весом колонки. */
-@Composable
-private fun ExchangeCell(
-    text: String,
-    modifier: Modifier,
-    color: Color,
-    textAlign: TextAlign = TextAlign.Start,
-    style: TextStyle? = null,
-) {
-    Text(
-        text = text,
-        style = style ?: MaterialTheme.typography.bodyMedium,
-        color = color,
-        textAlign = textAlign,
-        modifier = modifier,
-    )
 }

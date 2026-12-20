@@ -1,13 +1,9 @@
 ﻿package net.averkhoglyad.commersant.ui.gui.screens
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -17,13 +13,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-import net.averkhoglyad.commersant.ui.gui.theme.CommersantNumber
 import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
 import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
 import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppHint
-import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppStat
+import net.averkhoglyad.commersant.ui.gui.widgets.AppStepButtons
+import net.averkhoglyad.commersant.ui.gui.widgets.AppTextField
 import net.averkhoglyad.commersant.ui.gui.widgets.AppTone
 import net.averkhoglyad.commersant.ui.gui.widgets.AppValueRow
 import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
@@ -278,20 +274,9 @@ internal fun EstatePanelOverlay(
                         color = p.fg,
                         modifier = Modifier.testTag(ESTATE_QUESTION_TAG),
                     )
-                    OutlinedTextField(
+                    AppTextField(
                         value = panel.amount,
                         onValueChange = { onAmountChange(digitsOnly(it)) },
-                        singleLine = true,
-                        textStyle = CommersantNumber.medium,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = p.bg0,
-                            unfocusedContainerColor = p.bg0,
-                            focusedTextColor = p.fg,
-                            unfocusedTextColor = p.fg,
-                            cursorColor = p.accent,
-                            focusedBorderColor = p.accent,
-                            unfocusedBorderColor = p.borderStrong,
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 10.dp)
@@ -314,20 +299,16 @@ internal fun EstatePanelOverlay(
                         modifier = Modifier.testTag(ESTATE_CONFIRM_PROMPT_TAG),
                     )
                 }
-                Row(modifier = Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppPrimaryButton(
-                        label = ESTATE_CONFIRM_LABEL,
-                        onClick = onConfirm,
-                        enabled = panel.canConfirm,
-                        tag = ESTATE_CONFIRM_BUTTON_TAG,
-                    )
-                    AppGhostButton(
-                        label = ESTATE_CANCEL_LABEL,
-                        onClick = onCancelStep,
-                        tag = ESTATE_CANCEL_BUTTON_TAG,
-                        compact = true,
-                    )
-                }
+                AppStepButtons(
+                    confirmLabel = ESTATE_CONFIRM_LABEL,
+                    cancelLabel = ESTATE_CANCEL_LABEL,
+                    onConfirm = onConfirm,
+                    onCancel = onCancelStep,
+                    modifier = Modifier.padding(top = 12.dp),
+                    confirmEnabled = panel.canConfirm,
+                    confirmTag = ESTATE_CONFIRM_BUTTON_TAG,
+                    cancelTag = ESTATE_CANCEL_BUTTON_TAG,
+                )
             }
         }
     }

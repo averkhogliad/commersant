@@ -74,7 +74,7 @@ internal fun ModalFrame(
 ) {
     val p = commersantPalette()
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(p.overlay)
             .testTag(overlayTag),

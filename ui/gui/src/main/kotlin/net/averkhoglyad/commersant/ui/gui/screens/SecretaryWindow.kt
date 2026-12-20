@@ -9,13 +9,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
 import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
 import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppTableCell
 import net.averkhoglyad.commersant.ui.gui.widgets.AppValueRow
 import net.averkhoglyad.commersant.ui.gui.widgets.ModalFrame
 import net.averkhoglyad.commersant.ui.shared.content.SecretaryMessages
@@ -223,19 +223,19 @@ private fun SecretaryJournal(panel: SecretaryPanelState) {
 private fun SecretaryHeaderRow() {
     val p = commersantPalette()
     Row(modifier = Modifier.fillMaxWidth()) {
-        SecretaryCell(
+        AppTableCell(
             text = SecretaryMessages.COLUMN_KIND,
             modifier = Modifier.weight(KIND_COLUMN_WEIGHT),
             color = p.fgMuted,
             style = MaterialTheme.typography.labelMedium,
         )
-        SecretaryCell(
+        AppTableCell(
             text = SecretaryMessages.COLUMN_DEADLINE,
             modifier = Modifier.weight(DEADLINE_COLUMN_WEIGHT),
             color = p.fgMuted,
             style = MaterialTheme.typography.labelMedium,
         )
-        SecretaryCell(
+        AppTableCell(
             text = SecretaryMessages.COLUMN_AMOUNT,
             modifier = Modifier.weight(AMOUNT_COLUMN_WEIGHT),
             color = p.fgMuted,
@@ -254,21 +254,21 @@ private fun SecretaryJournalRow(index: Int, row: SecretaryRowState) {
             .fillMaxWidth()
             .padding(vertical = 2.dp),
     ) {
-        SecretaryCell(
+        AppTableCell(
             text = row.title,
             modifier = Modifier
                 .weight(KIND_COLUMN_WEIGHT)
                 .testTag(secretaryRowKindTag(index)),
             color = p.fg,
         )
-        SecretaryCell(
+        AppTableCell(
             text = deadlineText(row.deadline),
             modifier = Modifier
                 .weight(DEADLINE_COLUMN_WEIGHT)
                 .testTag(secretaryRowDeadlineTag(index)),
             color = p.fg,
         )
-        SecretaryCell(
+        AppTableCell(
             text = row.amount.orEmpty(),
             modifier = Modifier
                 .weight(AMOUNT_COLUMN_WEIGHT)
@@ -277,24 +277,6 @@ private fun SecretaryJournalRow(index: Int, row: SecretaryRowState) {
             textAlign = TextAlign.End,
         )
     }
-}
-
-/** Ячейка таблицы: одна строка без вычислений; ширина задаётся весом колонки. */
-@Composable
-private fun SecretaryCell(
-    text: String,
-    modifier: Modifier,
-    color: Color,
-    textAlign: TextAlign = TextAlign.Start,
-    style: androidx.compose.ui.text.TextStyle? = null,
-) {
-    Text(
-        text = text,
-        style = style ?: MaterialTheme.typography.bodyMedium,
-        color = color,
-        textAlign = textAlign,
-        modifier = modifier,
-    )
 }
 
 /**

@@ -23,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.ui.gui.theme.CommersantNumber
@@ -183,16 +185,38 @@ internal fun AppStat(
     }
 }
 
-/** Подсказка в теле окна: второстепенный текст без игровых смыслов. */
+/**
+ * Подсказка в теле окна: второстепенный текст без игровых смыслов; по умолчанию
+ * стиль `bodySmall`, параметр [style] переопределяет стиль, сохраняя цвет.
+ */
 @Composable
 internal fun AppHint(
     text: String,
     modifier: Modifier = Modifier,
+    style: TextStyle? = null,
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodySmall,
+        style = style ?: MaterialTheme.typography.bodySmall,
         color = commersantPalette().fgMuted,
+        modifier = modifier,
+    )
+}
+
+/** Ячейка таблицы: одна строка без вычислений; ширина задаётся весом колонки вызывающего. */
+@Composable
+internal fun AppTableCell(
+    text: String,
+    modifier: Modifier,
+    color: Color,
+    textAlign: TextAlign = TextAlign.Start,
+    style: TextStyle? = null,
+) {
+    Text(
+        text = text,
+        style = style ?: MaterialTheme.typography.bodyMedium,
+        color = color,
+        textAlign = textAlign,
         modifier = modifier,
     )
 }
