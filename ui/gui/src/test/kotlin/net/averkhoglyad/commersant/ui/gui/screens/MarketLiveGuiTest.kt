@@ -405,6 +405,76 @@ class MarketLiveGuiTest {
         }
 
     @Test
+    fun `live gui house purchase passes selected target level not current level`() =
+        runDesktopComposeUiTest {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val ticker = MarketLiveTicker()
+                val root = liveRoot(ticker, scope)
+                val party = startLiveParty(root)
+                val start = party.state.value
+                val currentLevel = start.estate.houseLevel
+                val targetLevel = (1..11).first { level ->
+                    level != currentLevel &&
+                        start.prices.houseValue(level).signum() > 0 &&
+                        MoneyMath.normalize(
+                            start.player.balance + start.estate.houseValue,
+                        ) > start.prices.houseValue(level)
+                }
+                val targetPrice = start.prices.houseValue(targetLevel)
+                assertTrue(targetLevel != currentLevel)
+                assertTrue(targetPrice.signum() > 0)
+
+                setContent { CommersantApp(root) }
+
+                onRoot().performKeyInput { pressKey(Key.F2) }
+                onNodeWithTag(marketLevelRowTag(LevelAsset.HOUSE, targetLevel))
+                    .assertIsEnabled()
+                    .performClick()
+
+                onNodeWithTag(MARKET_CONFIRMATION_STEP_TAG).assertExists()
+                onNodeWithTag(MARKET_CONFIRMATION_ASSET_TAG).assertTextEquals(StatusPanel.HOUSE)
+                onNodeWithTag(MARKET_CONFIRMATION_TARGET_LEVEL_TAG)
+                    .assertTextEquals(targetLevel.toString())
+                onNodeWithTag(MARKET_CONFIRMATION_TARGET_PRICE_TAG)
+                    .assertTextEquals(PartyMoneyFormat.formatGrobels(targetPrice))
+                onNodeWithTag(MARKET_CONFIRMATION_CURRENT_LEVEL_TAG)
+                    .assertTextEquals(currentLevel.toString())
+                onNodeWithTag(MARKET_CONFIRMATION_CURRENT_VALUE_TAG)
+                    .assertTextEquals(PartyMoneyFormat.formatGrobels(start.estate.houseValue))
+
+                onNodeWithTag(MARKET_CONFIRM_BUTTON_TAG).performClick()
+
+                onNodeWithTag(MARKET_INSURANCE_STEP_TAG).assertExists()
+                onNodeWithTag(MARKET_INSURANCE_ASSET_TAG).assertTextEquals(StatusPanel.HOUSE)
+                onNodeWithTag(MARKET_INSURANCE_TARGET_LEVEL_TAG)
+                    .assertTextEquals(targetLevel.toString())
+                onNodeWithTag(MARKET_INSURANCE_NO_BUTTON_TAG).performClick()
+
+                val after = party.state.value
+                assertEquals(targetLevel, after.estate.houseLevel)
+                assertEquals(targetPrice, after.estate.houseValue)
+                assertEquals(
+                    MoneyMath.normalize(start.player.balance + start.estate.houseValue - targetPrice),
+                    after.player.balance,
+                )
+                assertFalse(after.estate.houseInsurance.insured)
+                val messageLine = "Куплено: Дом, уровень $targetLevel, без страховки"
+                onNodeWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertExists()
+                onAllNodesWithText(messageLine).assertCountEquals(1)
+                onRoot().performKeyInput { pressKey(Key.Enter) }
+                onAllNodesWithTag(PARTY_MESSAGE_OVERLAY_TAG).assertCountEquals(0)
+                onNodeWithTag(MARKET_PANEL_OVERLAY_TAG).assertExists()
+                onNodeWithTag(marketSectionCurrentLevelTag(LevelAsset.HOUSE))
+                    .assertTextEquals(targetLevel.toString())
+                onNodeWithTag(marketSectionCurrentValueTag(LevelAsset.HOUSE))
+                    .assertTextEquals(PartyMoneyFormat.formatGrobels(targetPrice))
+            } finally {
+                scope.cancel()
+            }
+        }
+
+    @Test
     fun `live month report stays above open market step and intercepts input before purchase`() =
         runDesktopComposeUiTest {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

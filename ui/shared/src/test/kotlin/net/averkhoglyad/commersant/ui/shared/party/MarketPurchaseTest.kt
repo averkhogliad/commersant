@@ -235,6 +235,47 @@ class MarketPurchaseTest {
         }
     }
 
+    @Test
+    fun `house purchase passes selected target level and engine price not current level`() {
+        withMarketComponent { component, engine, trades, messages ->
+            component.openMarketPanel()
+            component.selectMarketLevel(LevelAsset.HOUSE, 2)
+
+            val confirmation = assertNotNull(component.marketPanel.value?.confirmation)
+            assertEquals(LevelAsset.HOUSE, confirmation.asset)
+            assertEquals(2, confirmation.targetLevel)
+            assertEquals("6100", confirmation.targetPrice)
+            assertEquals(3, confirmation.currentLevel)
+            assertEquals("8000", confirmation.currentValue)
+
+            component.confirmMarketStep()
+            val insurance = assertNotNull(component.marketPanel.value?.insurance)
+            assertEquals(LevelAsset.HOUSE, insurance.asset)
+            assertEquals(2, insurance.targetLevel)
+
+            component.answerMarketInsurance(insured = false)
+
+            val expectedIntent = EstateTradeIntent.BuyLevelAsset(
+                asset = LevelAsset.HOUSE,
+                targetLevel = 2,
+                insurance = false,
+            )
+            assertEquals(listOf<EstateTradeIntent>(expectedIntent), trades)
+            val after = engine.state.value
+            assertEquals(2, after.estate.houseLevel)
+            assertEquals(BigDecimal("6100.00"), after.estate.houseValue)
+            assertEquals(BigDecimal("51900.00"), after.player.balance)
+            assertFalse(after.estate.houseInsurance.insured)
+            val message = messages.single()
+            assertNull(message.title)
+            assertEquals("Куплено: Дом, уровень 2, без страховки", message.line)
+            val panel = assertNotNull(component.marketPanel.value)
+            assertEquals(MarketStep.Sections, panel.step)
+            assertEquals(2, panel.sections.house.currentLevel)
+            assertEquals("6100", panel.sections.house.currentValue)
+        }
+    }
+
     // Сценарий «Отказ покупки на страховочном шаге» и «Отказ недостатка средств».
 
     @Test
