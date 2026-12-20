@@ -1,5 +1,7 @@
 schema: agentic
 created: 2026-12-20
-skip_specs: true
-goal: All boundaries pass car/house as a structure (asset + level), engine
-  behavior unchanged
+goal: >-
+  Перевести контракты движка, состояния имущества, предложений активов, интентов
+  сделок и интерфейса со строкового числового уровня на стабильные строковые ключи
+  и наименования контент-слоя AssetNames при неизменных формулах, розыгрышах,
+  страховке и правилах проверок

@@ -1,3 +1,5 @@
 # refactor-level-asset-vo
 
-Replace raw Int level passing for cars and houses with an asset-level value object across engine intents, Estate, AssetPrices and market UI state
+Стабильные строковые ключи активов и полные наименования из контент-слоя вместо
+числовых уровней: предложения в снимке, ключ и стоимость в имуществе, интенты и
+показ рынка/имущества по ключу; формулы, розыгрыши, страховка и проверки прежние.
