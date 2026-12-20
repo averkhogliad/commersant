@@ -1,0 +1,5 @@
+schema: agentic
+created: 2026-12-20
+skip_specs: true
+goal: All boundaries pass car/house as a structure (asset + level), engine
+  behavior unchanged
