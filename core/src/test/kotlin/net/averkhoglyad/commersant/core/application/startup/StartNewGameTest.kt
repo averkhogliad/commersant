@@ -445,13 +445,13 @@ class StartNewGameTest {
         val carKey = requireNotNull(estate.car.key)
         val carOffer = session.assetOffers.cars.single { offer -> offer.key == carKey }
 
-        assertEquals(MoneyMath.MIN_PRICE, houseOffer.price)
+        assertEquals(MoneyMath.of(1), houseOffer.price)
         assertEquals(houseOffer.price, estate.house.value)
-        assertTrue(estate.house.value >= MoneyMath.MIN_PRICE)
-        assertTrue(session.assetOffers.houses.all { offer -> offer.price >= MoneyMath.MIN_PRICE })
+        assertTrue(estate.house.value >= MoneyMath.of(1))
+        assertTrue(session.assetOffers.houses.all { offer -> offer.price >= MoneyMath.of(1) })
         assertEquals(carOffer.price, estate.car.value)
-        assertTrue(estate.car.value >= MoneyMath.MIN_PRICE)
-        assertTrue(session.assetOffers.cars.all { offer -> offer.price >= MoneyMath.MIN_PRICE })
+        assertTrue(estate.car.value >= MoneyMath.of(1))
+        assertTrue(session.assetOffers.cars.all { offer -> offer.price >= MoneyMath.of(1) })
     }
 
     @Test

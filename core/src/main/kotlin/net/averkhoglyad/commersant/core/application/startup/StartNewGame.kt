@@ -246,8 +246,8 @@ private fun zeroBankState(): BankState {
  * `R1..R4` — независимые `RandomReal`, по одному набору на уровень.
  * Денежные формулы считаются в `BigDecimal`; trunc-поведение эталона сохраняется:
  * результат отбрасывается до целого и нормализуется к scale 2. Вырожденная цена авто
- * или дома после trunc поднимается до [MoneyMath.MIN_PRICE], чтобы текущая цена на
- * старте была положительной и совпадала с предложением снимка.
+ * или дома после trunc поднимается до минимальной цены в целых гроблях (`1.00`), чтобы
+ * текущая цена на старте была положительной и совпадала с предложением снимка.
  *
  * Источник: `reverse/STATE_7.48.md` §10; `docs/original/2 §3.1.1`.
  */
@@ -275,26 +275,22 @@ private fun generateAssetPrices(
         val r3 = BigDecimal.valueOf(random.nextDouble())
         val r4 = BigDecimal.valueOf(random.nextDouble())
 
-        carByLevel[level - 1] = MoneyMath.min(
-            truncToMoney(
-                k.multiply(
-                    BigDecimal.valueOf(7_000L * level)
-                        .add(BigDecimal.valueOf(3_000L * (level - 1)).multiply(r2))
-                        .add(BigDecimal.valueOf(1_500L * level).multiply(r1)),
-                ),
+        carByLevel[level - 1] = truncToMoney(
+            k.multiply(
+                BigDecimal.valueOf(7_000L * level)
+                    .add(BigDecimal.valueOf(3_000L * (level - 1)).multiply(r2))
+                    .add(BigDecimal.valueOf(1_500L * level).multiply(r1)),
             ),
-        )
-        houseByLevel[level - 1] = MoneyMath.min(
-            truncToMoney(
-                k.multiply(BigDecimal.valueOf(800L))
-                    .multiply(r3)
-                    .multiply(
-                        BigDecimal.valueOf(1_000L * level)
-                            .add(BigDecimal.valueOf(800L * (level - 1)).multiply(r4.add(BigDecimal.ONE))),
-                    )
-                    .divide(BigDecimal.valueOf(3L), INTERMEDIATE_SCALE, RoundingMode.HALF_UP),
-            ),
-        )
+        ).max(MIN_ASSET_PRICE)
+        houseByLevel[level - 1] = truncToMoney(
+            k.multiply(BigDecimal.valueOf(800L))
+                .multiply(r3)
+                .multiply(
+                    BigDecimal.valueOf(1_000L * level)
+                        .add(BigDecimal.valueOf(800L * (level - 1)).multiply(r4.add(BigDecimal.ONE))),
+                )
+                .divide(BigDecimal.valueOf(3L), INTERMEDIATE_SCALE, RoundingMode.HALF_UP),
+        ).max(MIN_ASSET_PRICE)
     }
 
     return AssetPrices(carByLevel = carByLevel, houseByLevel = houseByLevel)
@@ -349,6 +345,9 @@ internal fun buildAssetOffers(
  */
 private fun truncToMoney(value: BigDecimal): BigDecimal =
     MoneyMath.of(value.setScale(0, RoundingMode.DOWN))
+
+/** Минимальная цена актива в целых гроблях: `1.00`, если trunc дал ноль. */
+private val MIN_ASSET_PRICE: BigDecimal = MoneyMath.of(1L)
 
 /**
  * Масштаб промежуточных вычислений — заведомо больше денежного и больше шага trunc,
