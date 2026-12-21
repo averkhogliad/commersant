@@ -24,8 +24,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.math.BigDecimal
 import java.util.Locale
-import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.Estate
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
@@ -42,8 +42,9 @@ import kotlin.test.assertEquals
  *
  * Проверяются вход (кнопка «Имущество», F4) и выход (Esc, «Закрыть»), канонические
  * тексты контент-слоя общего UI-модуля ([EstateMessages]) и хром адаптера, значения снапшота целыми
- * числами (баланс `50000`, авто `2 / 2500`, дом `3 / 8000`, нефть `200`, земля `75`,
- * цены `250`/`30` — фикстура [TestSessions.startOfDay]), список имущества с действием
+ * числами (баланс `50000`, авто `Москвич-412 / 2500`, дом `3-комнатный / 8000`,
+ * нефть `200`, земля `75`, цены `250`/`30` — фикстура [TestSessions.startOfDay]),
+ * отсутствие актива без имени со стоимостью `0`, список имущества с действием
  * «Продать» в каждой строке, область шага продажи: подтверждение авто и дома без поля,
  * канонический вопрос и поле только для нефти и земли, «Подтвердить»/«Отмена» только
  * внутри шага, «Закрыть» всегда; отсутствие покупки, отмена шага, неразобранное
@@ -70,6 +71,9 @@ class EstatePanelScreenTest {
     }
 
     private val message = PartyMessage(title = "Счет за дом", line = "Вы должны 200")
+
+    private fun assetText(key: String, value: String): String =
+        AssetNames.displayName(key) + " / " + value
 
     // AC1: вход по кнопке и F4.
 
@@ -217,8 +221,10 @@ class EstatePanelScreenTest {
 
             onNodeWithTag(ESTATE_TITLE_TAG).assertTextEquals(EstateMessages.PROPERTY_TITLE)
             onNodeWithTag(ESTATE_BALANCE_VALUE_TAG).assertTextEquals("50000")
-            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("2 / 2500")
-            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("3 / 8000")
+            onNodeWithTag(ESTATE_CAR_VALUE_TAG)
+                .assertTextEquals(assetText("car.moskvich-412", "2500"))
+            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG)
+                .assertTextEquals(assetText("property.03", "8000"))
             onNodeWithTag(ESTATE_OIL_VALUE_TAG).assertTextEquals("200 баррелей")
             onNodeWithTag(ESTATE_LAND_VALUE_TAG).assertTextEquals("75 акров")
             onNodeWithTag(ESTATE_LAND_PRICE_VALUE_TAG).assertTextEquals("250")
@@ -778,15 +784,13 @@ class EstatePanelScreenTest {
         }
 
     @Test
-    fun `level zero is rendered by the existing row and keeps the sell action`() =
+    fun `absent asset is rendered by the existing row without name and with zero value and keeps the sell action`() =
         runDesktopComposeUiTest {
             val start = TestSessions.startOfDay
             val absent = start.copy(
                 estate = start.estate.copy(
-                    carLevel = 0,
-                    carValue = BigDecimal("0.00"),
-                    houseLevel = 0,
-                    houseValue = BigDecimal("0.00"),
+                    car = start.estate.car.copy(key = null, value = BigDecimal("0.00")),
+                    house = start.estate.house.copy(key = null, value = BigDecimal("0.00")),
                 ),
             )
             setContent {
@@ -798,9 +802,11 @@ class EstatePanelScreenTest {
                 )
             }
 
-            // Уровень 0 — отсутствие актива: существующая строка показывает «0 / 0»
-            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("0 / 0")
-            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("0 / 0")
+            // Актива нет: существующая строка показывает стоимость «0» без наименования
+            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("0")
+            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("0")
+            onAllNodesWithText(AssetNames.displayName("car.moskvich-412")).assertCountEquals(0)
+            onAllNodesWithText(AssetNames.displayName("property.03")).assertCountEquals(0)
 
             // Действие «Продать» остаётся в каждой строке, покупки нет
             val sellTags = listOf(
@@ -834,8 +840,8 @@ class EstatePanelScreenTest {
             val zeroSession = start.copy(
                 player = start.player.copy(balance = BigDecimal("0.00")),
                 estate = start.estate.copy(
-                    carValue = BigDecimal("0.00"),
-                    houseValue = BigDecimal("0.00"),
+                    car = start.estate.car.copy(key = null, value = BigDecimal("0.00")),
+                    house = start.estate.house.copy(key = null, value = BigDecimal("0.00")),
                     oil = 0.0,
                     land = 0.0,
                 ),
@@ -854,8 +860,8 @@ class EstatePanelScreenTest {
             }
 
             onNodeWithTag(ESTATE_BALANCE_VALUE_TAG).assertTextEquals("0")
-            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("2 / 0")
-            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("3 / 0")
+            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("0")
+            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("0")
             onNodeWithTag(ESTATE_OIL_VALUE_TAG).assertTextEquals("0 баррелей")
             onNodeWithTag(ESTATE_LAND_VALUE_TAG).assertTextEquals("0 акров")
             onNodeWithTag(ESTATE_LAND_PRICE_VALUE_TAG).assertTextEquals("0")
@@ -869,7 +875,7 @@ class EstatePanelScreenTest {
         }
 
     @Test
-    fun `prices and level values keep a whole-number view`() = runDesktopComposeUiTest {
+    fun `prices and asset values keep a whole-number view`() = runDesktopComposeUiTest {
         setContent {
             PartyScreen(
                 session = TestSessions.startOfDay,
@@ -879,8 +885,13 @@ class EstatePanelScreenTest {
             )
         }
 
-        listOf("50000.00", "2 / 2500.00", "3 / 8000.00", "250.00", "30.00")
-            .forEach { onAllNodesWithText(it).assertCountEquals(0) }
+        listOf(
+            "50000.00",
+            assetText("car.moskvich-412", "2500.00"),
+            assetText("property.03", "8000.00"),
+            "250.00",
+            "30.00",
+        ).forEach { onAllNodesWithText(it).assertCountEquals(0) }
     }
 
     @Test
@@ -922,19 +933,16 @@ class EstatePanelScreenTest {
             }
 
             onNodeWithTag(ESTATE_BALANCE_VALUE_TAG).assertTextEquals("50000")
-            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("2 / 2500")
+            onNodeWithTag(ESTATE_CAR_VALUE_TAG)
+                .assertTextEquals(assetText("car.moskvich-412", "2500"))
 
             val updated = start.copy(
                 player = start.player.copy(balance = BigDecimal("77777.00")),
-                estate = Estate(
-                    carLevel = 4,
-                    carValue = BigDecimal("6543.00"),
-                    houseLevel = 5,
-                    houseValue = BigDecimal("7654.00"),
+                estate = start.estate.copy(
+                    car = start.estate.car.copy(key = "car.vaz-2106", value = BigDecimal("6543.00")),
+                    house = start.estate.house.copy(key = "property.05", value = BigDecimal("7654.00")),
                     oil = 321.0,
                     land = 42.0,
-                    carInsurance = AssetInsurance(insured = false, coveragePercent = 60),
-                    houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
                 ),
                 world = start.world.withPriceRevision(
                     landPrice = BigDecimal("399.00"),
@@ -944,8 +952,10 @@ class EstatePanelScreenTest {
             runOnIdle { session.value = updated }
 
             onNodeWithTag(ESTATE_BALANCE_VALUE_TAG).assertTextEquals("77777")
-            onNodeWithTag(ESTATE_CAR_VALUE_TAG).assertTextEquals("4 / 6543")
-            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG).assertTextEquals("5 / 7654")
+            onNodeWithTag(ESTATE_CAR_VALUE_TAG)
+                .assertTextEquals(assetText("car.vaz-2106", "6543"))
+            onNodeWithTag(ESTATE_HOUSE_VALUE_TAG)
+                .assertTextEquals(assetText("property.05", "7654"))
             onNodeWithTag(ESTATE_OIL_VALUE_TAG).assertTextEquals("321 баррелей")
             onNodeWithTag(ESTATE_LAND_VALUE_TAG).assertTextEquals("42 акров")
             onNodeWithTag(ESTATE_LAND_PRICE_VALUE_TAG).assertTextEquals("399")

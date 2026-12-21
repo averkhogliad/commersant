@@ -2,13 +2,14 @@ package net.averkhoglyad.commersant.core.application.estate
 
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
-import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.AssetOffer
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeRejectionReason
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import java.math.BigDecimal
@@ -19,7 +20,7 @@ import java.math.RoundingMode
  *
  * Паттерн `BankOperationOutcome` / `MonthCloseResult`: [session] — источник истины,
  * [result] лишь описывает переход. При отказе [session] тождественно равен входному
- * снимку (баланс, уровни, стоимости, страховочные поля и запасы не тронуты).
+ * снимку (баланс, ключи, стоимости, страховочные поля и запасы не тронуты).
  *
  * @property session снимок после применения интента (входной — при отказе)
  * @property result явный результат: применено или отказ с причиной
@@ -36,17 +37,8 @@ data class EstateTradeOutcome(
  */
 object EstateTrade {
 
-    /** Нижняя граница покупаемых уровней уровневого актива. */
-    private const val MIN_LEVEL: Int = 1
-
-    /** Уровень отсутствующего актива; стоимость отсутствующего актива равна нулю. */
-    private const val ABSENT_LEVEL: Int = 0
-
     /** Денежный ноль scale 2 для стоимости отсутствующего актива. */
     private val ABSENT_VALUE: BigDecimal = MoneyMath.of(0)
-
-    /** Верхняя граница уровней уровневого актива — число уровней таблицы цен. */
-    private const val MAX_LEVEL: Int = AssetPrices.LEVELS_COUNT
 
     /** Делитель четверти стоимости в формуле премии. */
     private val PREMIUM_QUARTER_DIVISOR: BigDecimal = BigDecimal.valueOf(4L)
@@ -67,41 +59,44 @@ object EstateTrade {
      * покупка уровневого актива расходует ровно один `RandomReal` из [random]; отказ
      * покупки, продажа и запасные сделки розыгрыши не расходуют, поэтому их результат
      * определяется только снимком и интентом
-     * (`openspec/changes/add-estate-market/specs/game/estate-trade/spec.md`,
+     * (`openspec/changes/refactor-level-asset-vo/specs/game/estate-trade/spec.md`,
      * «Единый источник случайности и детерминизм»).
      *
-     * Покупка уровневого актива ([EstateTradeIntent.BuyLevelAsset]):
-     * - проверки идут в порядке доступность → сломанная модель авто → средства;
-     * - доступность: `targetLevel in 1..11` и цена уровня в [AssetPrices] больше нуля,
-     *   иначе отказ [EstateTradeRejectionReason.LEVEL_UNAVAILABLE]; обращение к таблице
-     *   цен вне `1..11` не выполняется;
-     * - для [LevelAsset.CAR] проверяется `world.brokenCarModels[targetLevel]` (индекс
-     *   равен уровню; `0` моделями не используется), отказ
-     *   [EstateTradeRejectionReason.BROKEN_CAR_MODEL]; для [LevelAsset.HOUSE] проверка
-     *   не применяется;
-     * - достаточность строгая: `balance + текущая стоимость > цена целевого уровня`,
-     *   иначе отказ [EstateTradeRejectionReason.INSUFFICIENT_FUNDS];
-     * - при успехе: `balance := normalize(balance + текущая стоимость − цена)`, уровень
-     *   и стоимость становятся целевыми; затем расходуется один `RandomReal` `R` и
-     *   рассчитывается страховка;
+     * Покупка уровневого актива по ключу ([EstateTradeIntent.BuyLevelAsset]):
+     * - проверки идут в порядке доступность предложения → сломанная модель авто →
+     *   средства;
+     * - доступность: ключ разрешается в предложение [GameSession.assetOffers] (авто
+     *   или дом); неизвестный ключ или отсутствующее предложение → отказ
+     *   [EstateTradeRejectionReason.LEVEL_UNAVAILABLE]; цены предложений всегда
+     *   положительны, ветки нулевой цены нет;
+     * - сломанная модель: для автомобильного предложения проверяется признак
+     *   [AssetOffer.brokenModel], отказ [EstateTradeRejectionReason.BROKEN_CAR_MODEL];
+     *   для дома проверка не применяется;
+     * - достаточность строгая: `balance + текущая стоимость > цена предложения`,
+     *   иначе отказ [EstateTradeRejectionReason.INSUFFICIENT_FUNDS]; текущая стоимость —
+     *   [OwnedAsset.value] актива (0 при отсутствии);
+     * - при успехе: `balance := normalize(balance + текущая стоимость − цена
+     *   предложения)`, ключ и стоимость актива становятся ключом и ценой предложения;
+     *   затем расходуется один `RandomReal` `R` и рассчитывается страховка;
      * - точная премия без промежуточного округления:
-     *   `exactPremium := стоимость / 4 × R + стоимость / 10`; списываемая премия —
-     *   `normalize(exactPremium)` (scale 2, HALF_UP);
+     *   `exactPremium := цена предложения / 4 × R + цена предложения / 10`;
+     *   списываемая премия — `normalize(exactPremium)` (scale 2, HALF_UP);
      * - процент покрытия —
-     *   `trunc(70 + 100 × exactPremium / стоимость)` в `[80..104]`; рассчитывается из
-     *   неокруглённой премии и записывается в [AssetInsurance.coveragePercent] всегда,
-     *   независимо от [EstateTradeIntent.BuyLevelAsset.insurance];
+     *   `trunc(70 + 100 × exactPremium / цена предложения)` в `[80..104]`;
+     *   рассчитывается из неокруглённой премии и записывается в
+     *   [AssetInsurance.coveragePercent] всегда, независимо от
+     *   [EstateTradeIntent.BuyLevelAsset.insurance];
      * - при согласии на страховку флаг становится `true`, премия списывается без
      *   проверки достатка (отрицательный баланс допускается); при отказе флаг равен
      *   `false`, баланс не меняется.
      *
      * Продажа уровневого актива ([EstateTradeIntent.SellLevelAsset]):
-     * - актив продаётся целиком: при уровне 0 (актива нет) отказ
+     * - актив продаётся целиком: при отсутствующем ключе (актива нет) отказ
      *   [EstateTradeRejectionReason.ASSET_ABSENT] без изменения снимка;
      * - зачисление равно текущей стоимости актива входного снимка
-     *   ([Estate.carValue] / [Estate.houseValue]);
-     * - при успехе: `balance := normalize(balance + зачисление)`, уровень и стоимость
-     *   становятся 0, страховочные поля не меняются, розыгрыш не расходуется.
+     *   ([OwnedAsset.value] авто или дома);
+     * - при успехе: `balance := normalize(balance + зачисление)`, ключ `null` и
+     *   стоимость `0.00`, страховочные поля не меняются, розыгрыш не расходуется.
      *
      * Покупка запасного актива ([EstateTradeIntent.BuyStockAsset]):
      * - `amount` нулевая, отрицательная или `NaN` → отказ
@@ -131,8 +126,7 @@ object EstateTrade {
     ): EstateTradeOutcome =
         when (intent) {
             is EstateTradeIntent.BuyLevelAsset -> buyLevelAsset(
-                asset = intent.asset,
-                targetLevel = intent.targetLevel,
+                key = intent.key,
                 insurance = intent.insurance,
                 session = session,
                 random = random,
@@ -144,53 +138,55 @@ object EstateTrade {
         }
 
     private fun buyLevelAsset(
-        asset: LevelAsset,
-        targetLevel: Int,
+        key: String,
         insurance: Boolean,
         session: GameSession,
         random: RandomSource,
     ): EstateTradeOutcome {
-        if (targetLevel !in MIN_LEVEL..MAX_LEVEL) {
-            return rejected(session, EstateTradeRejectionReason.LEVEL_UNAVAILABLE)
-        }
-        val targetPrice = session.prices.levelValue(asset, targetLevel)
-        if (targetPrice.compareTo(BigDecimal.ZERO) <= 0) {
-            return rejected(session, EstateTradeRejectionReason.LEVEL_UNAVAILABLE)
-        }
-        if (asset == LevelAsset.CAR && session.world.brokenCarModels[targetLevel]) {
+        val resolved = session.resolveOffer(key)
+            ?: return rejected(session, EstateTradeRejectionReason.LEVEL_UNAVAILABLE)
+        val asset = resolved.asset
+        val offer = resolved.offer
+        if (asset == LevelAsset.CAR && offer.brokenModel) {
             return rejected(session, EstateTradeRejectionReason.BROKEN_CAR_MODEL)
         }
         val estate = session.estate
         val currentValue = estate.value(asset)
-        if (session.player.balance.add(currentValue).compareTo(targetPrice) <= 0) {
+        if (session.player.balance.add(currentValue).compareTo(offer.price) <= 0) {
             return rejected(session, EstateTradeRejectionReason.INSUFFICIENT_FUNDS)
         }
 
         val balanceAfterPurchase = MoneyMath.normalize(
-            session.player.balance.add(currentValue).subtract(targetPrice),
+            session.player.balance.add(currentValue).subtract(offer.price),
         )
-        val exactPremium = exactInsurancePremium(value = targetPrice, roll = random.nextDouble())
+        val exactPremium = exactInsurancePremium(value = offer.price, roll = random.nextDouble())
         val premium = MoneyMath.normalize(exactPremium)
-        val coveragePercent = coveragePercent(value = targetPrice, exactPremium = exactPremium)
+        val coveragePercent = coveragePercent(value = offer.price, exactPremium = exactPremium)
         val nextInsurance = AssetInsurance(insured = insurance, coveragePercent = coveragePercent)
         val balance = if (insurance) {
             MoneyMath.normalize(balanceAfterPurchase.subtract(premium))
         } else {
             balanceAfterPurchase
         }
+        val owned = OwnedAsset(
+            key = offer.key,
+            value = offer.price,
+            insurance = nextInsurance,
+        )
 
         return accepted(
             session.copy(
                 player = session.player.copy(balance = balance),
-                estate = estate.withLevelAndInsurance(
-                    asset = asset,
-                    level = targetLevel,
-                    value = targetPrice,
-                    insurance = nextInsurance,
-                ),
+                estate = estate.withAsset(asset = asset, owned = owned),
             ),
         )
     }
+
+    /** Предложение снимка вместе с категорией актива, определённой списком предложений. */
+    private data class ResolvedOffer(
+        val asset: LevelAsset,
+        val offer: AssetOffer,
+    )
 
     /**
      * Точное выражение премии `стоимость / 4 × R + стоимость / 10` без промежуточного
@@ -218,16 +214,17 @@ object EstateTrade {
 
     private fun sellLevelAsset(asset: LevelAsset, session: GameSession): EstateTradeOutcome {
         val estate = session.estate
-        if (estate.level(asset) == ABSENT_LEVEL) {
+        val owned = estate.owned(asset)
+        if (owned.key == null) {
             return rejected(session, EstateTradeRejectionReason.ASSET_ABSENT)
         }
-        val credit = estate.value(asset)
+        val credit = owned.value
         return accepted(
             session.copy(
                 player = session.player.copy(
                     balance = MoneyMath.normalize(session.player.balance + credit),
                 ),
-                estate = estate.withLevel(asset, ABSENT_LEVEL, ABSENT_VALUE),
+                estate = estate.clearAsset(asset),
             ),
         )
     }
@@ -301,42 +298,24 @@ object EstateTrade {
     private fun hasFunds(session: GameSession, price: BigDecimal): Boolean =
         session.player.balance.compareTo(price) >= 0
 
-    private fun Estate.level(asset: LevelAsset): Int =
+    private fun Estate.owned(asset: LevelAsset): OwnedAsset =
         when (asset) {
-            LevelAsset.CAR -> carLevel
-            LevelAsset.HOUSE -> houseLevel
+            LevelAsset.CAR -> car
+            LevelAsset.HOUSE -> house
         }
 
-    private fun Estate.value(asset: LevelAsset): BigDecimal =
+    private fun Estate.value(asset: LevelAsset): BigDecimal = owned(asset).value
+
+    private fun Estate.clearAsset(asset: LevelAsset): Estate =
         when (asset) {
-            LevelAsset.CAR -> carValue
-            LevelAsset.HOUSE -> houseValue
+            LevelAsset.CAR -> copy(car = car.copy(key = null, value = ABSENT_VALUE))
+            LevelAsset.HOUSE -> copy(house = house.copy(key = null, value = ABSENT_VALUE))
         }
 
-    private fun Estate.withLevel(asset: LevelAsset, level: Int, value: BigDecimal): Estate =
+    private fun Estate.withAsset(asset: LevelAsset, owned: OwnedAsset): Estate =
         when (asset) {
-            LevelAsset.CAR -> copy(carLevel = level, carValue = value)
-            LevelAsset.HOUSE -> copy(houseLevel = level, houseValue = value)
-        }
-
-    private fun Estate.withLevelAndInsurance(
-        asset: LevelAsset,
-        level: Int,
-        value: BigDecimal,
-        insurance: AssetInsurance,
-    ): Estate =
-        when (asset) {
-            LevelAsset.CAR -> copy(
-                carLevel = level,
-                carValue = value,
-                carInsurance = insurance,
-            )
-
-            LevelAsset.HOUSE -> copy(
-                houseLevel = level,
-                houseValue = value,
-                houseInsurance = insurance,
-            )
+            LevelAsset.CAR -> copy(car = owned)
+            LevelAsset.HOUSE -> copy(house = owned)
         }
 
     private fun Estate.stock(asset: StockAsset): Double =
@@ -351,11 +330,15 @@ object EstateTrade {
             StockAsset.LAND -> copy(land = stock)
         }
 
-    private fun AssetPrices.levelValue(asset: LevelAsset, level: Int): BigDecimal =
-        when (asset) {
-            LevelAsset.CAR -> carValue(level)
-            LevelAsset.HOUSE -> houseValue(level)
+    private fun GameSession.resolveOffer(key: String): ResolvedOffer? {
+        assetOffers.cars.firstOrNull { offer -> offer.key == key }?.let { offer ->
+            return ResolvedOffer(asset = LevelAsset.CAR, offer = offer)
         }
+        assetOffers.houses.firstOrNull { offer -> offer.key == key }?.let { offer ->
+            return ResolvedOffer(asset = LevelAsset.HOUSE, offer = offer)
+        }
+        return null
+    }
 
     private fun accepted(session: GameSession): EstateTradeOutcome =
         EstateTradeOutcome(session = session, result = EstateTradeResult.Accepted)

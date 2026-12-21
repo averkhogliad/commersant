@@ -3,15 +3,16 @@ package net.averkhoglyad.commersant.core.domain.session
 import java.math.BigDecimal
 
 /**
- * Таблицы стоимостей авто и домов по уровням.
+ * Внутренние таблицы стоимостей авто и домов по уровням — деталь генерации старта.
  *
- * Таблицы заполняются `GenerateCarAndHouseAssets` в пределах порога, остальные уровни
- * остаются нулевыми. Индекс списка `level - 1` соответствует уровню `1..11`.
- * Стоимости — денежные `BigDecimal` со scale 2
+ * Таблицы не входят в снимок [GameSession] и не передаются в UI: наружу снимок отдаёт
+ * предложения [AssetOffers]. Таблицы заполняются `GenerateCarAndHouseAssets` в пределах
+ * порога, остальные уровни остаются нулевыми. Индекс списка `level - 1` соответствует
+ * уровню `1..11`. Стоимости — денежные `BigDecimal` со scale 2
  * (`openspec/changes/add-month-events/specs/game/money/spec.md`).
  * Источник: `reverse/STATE_7.48.md` §10; `docs/original/2 §3.1.1`.
  */
-data class AssetPrices(
+internal data class AssetPrices(
     val carByLevel: List<BigDecimal>,
     val houseByLevel: List<BigDecimal>,
 ) {

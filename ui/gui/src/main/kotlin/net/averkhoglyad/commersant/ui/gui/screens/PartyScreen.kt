@@ -47,7 +47,6 @@ import kotlin.math.roundToLong
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.domain.session.World
@@ -67,6 +66,7 @@ import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.BankOperationKind
 import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
 import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
+import net.averkhoglyad.commersant.ui.shared.party.EstateAssetRowState
 import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
 import net.averkhoglyad.commersant.ui.shared.party.ExchangePanelState
 import net.averkhoglyad.commersant.ui.shared.party.MarketPanelState
@@ -76,6 +76,7 @@ import net.averkhoglyad.commersant.ui.shared.party.PayoutReportLine
 import net.averkhoglyad.commersant.ui.shared.party.PayoutReportMessage
 import net.averkhoglyad.commersant.ui.shared.party.SecretaryPanelState
 import net.averkhoglyad.commersant.ui.shared.party.YearGreetingBanner
+import net.averkhoglyad.commersant.ui.shared.party.estateAssetRow
 
 /**
  * Тег корня экрана партии: владелец клавиатуры и фокуса доски и модальных сцен.
@@ -270,7 +271,7 @@ fun PartyScreen(
     marketPanel: MarketPanelState? = null,
     onOpenMarketPanel: () -> Unit = {},
     onCloseMarketPanel: () -> Unit = {},
-    onSelectMarketLevel: (LevelAsset, Int) -> Unit = { _, _ -> },
+    onSelectMarketOffer: (String) -> Unit = {},
     onConfirmMarketStep: () -> Unit = {},
     onAnswerMarketInsurance: (Boolean) -> Unit = {},
     onCancelMarketStep: () -> Unit = {},
@@ -574,7 +575,7 @@ fun PartyScreen(
             if (market != null) {
                 MarketWindow(
                     panel = market,
-                    onSelectLevel = onSelectMarketLevel,
+                    onSelectOffer = onSelectMarketOffer,
                     onConfirmStep = onConfirmMarketStep,
                     onAnswerInsurance = onAnswerMarketInsurance,
                     onCancelStep = onCancelMarketStep,
@@ -986,15 +987,25 @@ private fun FinanceBlock(player: Player, bank: BankState, modifier: Modifier = M
     }
 }
 
-/** Активы: машина, дом, нефть, земля и стоимости — отдельное поле снапшота [Estate]. */
+/**
+ * Активы: машина, дом, нефть, земля и стоимости — отдельное поле снапшота [Estate].
+ * Наименования авто и дома берутся из контент-слоя по ключам актива; при отсутствии
+ * ключа имени нет, стоимость равна 0.
+ */
 @Composable
 private fun AssetsBlock(estate: Estate, modifier: Modifier = Modifier) {
     AppCard(modifier = modifier, title = BOARD_PANEL_ASSETS_TITLE.uppercase(), accentBar = true) {
-        AppValueRow(StatusPanel.CAR, "уровень ${estate.carLevel}, стоимость ${formatAmount(estate.carValue)}")
-        AppValueRow(StatusPanel.HOUSE, "уровень ${estate.houseLevel}, стоимость ${formatAmount(estate.houseValue)}")
+        AppValueRow(StatusPanel.CAR, assetRowValue(estateAssetRow(estate.car)))
+        AppValueRow(StatusPanel.HOUSE, assetRowValue(estateAssetRow(estate.house)))
         AppValueRow(StatusPanel.OIL, formatAmount(estate.oil))
         AppValueRow(StatusPanel.LAND, formatAmount(estate.land))
     }
+}
+
+/** Наименование по ключу и стоимость актива; при отсутствии ключа только стоимость 0. */
+private fun assetRowValue(row: EstateAssetRowState): String {
+    val name = row.name ?: return row.value
+    return "$name / ${row.value}"
 }
 
 /**

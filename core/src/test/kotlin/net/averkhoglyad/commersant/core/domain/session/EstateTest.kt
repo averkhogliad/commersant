@@ -5,144 +5,197 @@ import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 /**
- * Модель имущества и страховочное состояние уровневого актива
- * (`openspec/changes/add-estate-market/specs/game/estate/spec.md`: «Доменный объект
- * состояния имущества», «Граница денежных и не-денежных величин имущества»,
- * «Страховочное состояние уровневого актива»).
+ * Модель имущества: вложенные активы [OwnedAsset], инварианты ключа и стоимости,
+ * отсутствие числовых уровней и независимость страховочного состояния
+ * (`openspec/changes/refactor-level-asset-vo/specs/game/estate/spec.md`:
+ * «Граница ключей, денежных и не-денежных величин имущества», «Доменный объект
+ * состояния имущества», «Игрок не дублирует имущество»).
  */
 class EstateTest {
 
+    private fun owned(
+        key: String? = AssetKeyCatalog.carKey(3),
+        value: BigDecimal = MoneyMath.of(20_000),
+        insurance: AssetInsurance = AssetInsurance(insured = false, coveragePercent = 75),
+    ): OwnedAsset = OwnedAsset(key = key, value = value, insurance = insurance)
+
     private fun estate(
-        carLevel: Int = 3,
-        carValue: BigDecimal = MoneyMath.of(20_000),
-        houseLevel: Int = 3,
-        houseValue: BigDecimal = MoneyMath.of(10_000),
-        carInsurance: AssetInsurance = AssetInsurance(insured = false, coveragePercent = 75),
-        houseInsurance: AssetInsurance = AssetInsurance(insured = false, coveragePercent = 75),
+        car: OwnedAsset = OwnedAsset(
+            key = AssetKeyCatalog.carKey(3),
+            value = MoneyMath.of(20_000),
+            insurance = AssetInsurance(insured = false, coveragePercent = 75),
+        ),
+        house: OwnedAsset = OwnedAsset(
+            key = AssetKeyCatalog.houseKey(3),
+            value = MoneyMath.of(10_000),
+            insurance = AssetInsurance(insured = false, coveragePercent = 75),
+        ),
     ): Estate = Estate(
-        carLevel = carLevel,
-        carValue = carValue,
-        houseLevel = houseLevel,
-        houseValue = houseValue,
+        car = car,
+        house = house,
         oil = 200.0,
         land = 75.0,
-        carInsurance = carInsurance,
-        houseInsurance = houseInsurance,
     )
 
     @Test
-    fun `accepts car and house levels zero through eleven`() {
-        (0..11).forEach { level ->
-            val value = MoneyMath.of(level * 100)
-
-            val withCar = estate(carLevel = level, carValue = value)
-            assertEquals(level, withCar.carLevel)
-            assertEquals(value, withCar.carValue)
-
-            val withHouse = estate(houseLevel = level, houseValue = value)
-            assertEquals(level, withHouse.houseLevel)
-            assertEquals(value, withHouse.houseValue)
-        }
-    }
-
-    @Test
-    fun `rejects car and house levels outside zero through eleven`() {
-        listOf(-1, 12).forEach { level ->
-            assertFailsWith<IllegalArgumentException> {
-                estate(carLevel = level, carValue = MoneyMath.of(0))
-            }
-            assertFailsWith<IllegalArgumentException> {
-                estate(houseLevel = level, houseValue = MoneyMath.of(0))
-            }
-        }
-    }
-
-    @Test
-    fun `level zero requires zero monetary value for car and house`() {
-        assertFailsWith<IllegalArgumentException> {
-            estate(carLevel = 0, carValue = MoneyMath.of(100))
-        }
-        assertFailsWith<IllegalArgumentException> {
-            estate(houseLevel = 0, houseValue = MoneyMath.of(100))
-        }
-
-        val absent = estate(
-            carLevel = 0,
-            carValue = MoneyMath.of(0),
-            houseLevel = 0,
-            houseValue = MoneyMath.of(0),
+    fun `absent asset has null key and zero monetary value of scale two`() {
+        val absent = OwnedAsset(
+            key = null,
+            value = MoneyMath.of(0),
+            insurance = AssetInsurance(insured = false, coveragePercent = 75),
         )
 
-        assertEquals(0, absent.carLevel)
-        assertEquals(MoneyMath.of(0), absent.carValue)
-        assertEquals(MoneyMath.MONEY_SCALE, absent.carValue.scale())
-        assertEquals(0, absent.houseLevel)
-        assertEquals(MoneyMath.of(0), absent.houseValue)
-        assertEquals(MoneyMath.MONEY_SCALE, absent.houseValue.scale())
+        assertNull(absent.key)
+        assertEquals(MoneyMath.of(0), absent.value)
+        assertEquals(MoneyMath.MONEY_SCALE, absent.value.scale())
+        assertEquals(BigDecimal("0.00"), absent.value)
     }
 
     @Test
-    fun `level zero is distinct from owning levels one through eleven`() {
+    fun `null key requires zero monetary value`() {
+        assertFailsWith<IllegalArgumentException> {
+            OwnedAsset(
+                key = null,
+                value = MoneyMath.of(100),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            OwnedAsset(
+                key = null,
+                value = BigDecimal("0.01"),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            )
+        }
+    }
+
+    @Test
+    fun `present key requires non empty key and positive monetary value of scale two`() {
+        val valid = OwnedAsset(
+            key = AssetKeyCatalog.carKey(1),
+            value = MoneyMath.of(BigDecimal("0.01")),
+            insurance = AssetInsurance(insured = true, coveragePercent = 80),
+        )
+        assertEquals(AssetKeyCatalog.carKey(1), valid.key)
+        assertEquals(BigDecimal("0.01"), valid.value)
+        assertEquals(MoneyMath.MONEY_SCALE, valid.value.scale())
+
+        assertFailsWith<IllegalArgumentException> {
+            owned(key = "", value = MoneyMath.of(100))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            owned(key = AssetKeyCatalog.carKey(2), value = MoneyMath.of(0))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            owned(key = AssetKeyCatalog.carKey(2), value = MoneyMath.of(-1))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            owned(key = AssetKeyCatalog.houseKey(2), value = BigDecimal("20000"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            owned(key = AssetKeyCatalog.houseKey(2), value = BigDecimal("10000.000"))
+        }
+    }
+
+    @Test
+    fun `absence with null key is distinct from ownership with non empty key and positive value`() {
         val absent = estate(
-            carLevel = 0,
-            carValue = MoneyMath.of(0),
-            houseLevel = 0,
-            houseValue = MoneyMath.of(0),
+            car = OwnedAsset(
+                key = null,
+                value = MoneyMath.of(0),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            ),
+            house = OwnedAsset(
+                key = null,
+                value = MoneyMath.of(0),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            ),
         )
         val owned = estate(
-            carLevel = 1,
-            carValue = MoneyMath.of(7_856),
-            houseLevel = 1,
-            houseValue = MoneyMath.of(158_692),
+            car = OwnedAsset(
+                key = AssetKeyCatalog.carKey(1),
+                value = MoneyMath.of(7_856),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            ),
+            house = OwnedAsset(
+                key = AssetKeyCatalog.houseKey(1),
+                value = MoneyMath.of(158_692),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            ),
         )
 
-        assertEquals(0, absent.carLevel)
-        assertEquals(1, owned.carLevel)
-        assertEquals(0, absent.houseLevel)
-        assertEquals(1, owned.houseLevel)
+        assertNull(absent.car.key)
+        assertNull(absent.house.key)
+        assertEquals(AssetKeyCatalog.carKey(1), owned.car.key)
+        assertEquals(AssetKeyCatalog.houseKey(1), owned.house.key)
+        assertEquals(MoneyMath.of(0), absent.car.value)
+        assertEquals(MoneyMath.of(0), absent.house.value)
+        assertEquals(MoneyMath.of(7_856), owned.car.value)
+        assertEquals(MoneyMath.of(158_692), owned.house.value)
     }
 
     @Test
-    fun `levels one through eleven preserve monetary values with scale two`() {
-        (1..11).forEach { level ->
-            val value = MoneyMath.of(level * 1_000)
-
-            val withCar = estate(carLevel = level, carValue = value)
-            assertEquals(MoneyMath.MONEY_SCALE, withCar.carValue.scale())
-            assertEquals(value, withCar.carValue)
-
-            val withHouse = estate(houseLevel = level, houseValue = value)
-            assertEquals(MoneyMath.MONEY_SCALE, withHouse.houseValue.scale())
-            assertEquals(value, withHouse.houseValue)
+    fun `estate keeps monetary values with scale two for car and house`() {
+        AssetKeyCatalog.carKeys.forEachIndexed { index, carKey ->
+            val value = MoneyMath.of((index + 1) * 1_000)
+            val withCar = estate(
+                car = OwnedAsset(
+                    key = carKey,
+                    value = value,
+                    insurance = AssetInsurance(insured = false, coveragePercent = 75),
+                ),
+            )
+            assertEquals(MoneyMath.MONEY_SCALE, withCar.car.value.scale())
+            assertEquals(value, withCar.car.value)
+            assertEquals(carKey, withCar.car.key)
         }
-
-        assertFailsWith<IllegalArgumentException> {
-            estate(carValue = BigDecimal("20000"))
-        }
-        assertFailsWith<IllegalArgumentException> {
-            estate(houseValue = BigDecimal("10000.000"))
+        AssetKeyCatalog.houseKeys.forEachIndexed { index, houseKey ->
+            val value = MoneyMath.of((index + 1) * 2_000)
+            val withHouse = estate(
+                house = OwnedAsset(
+                    key = houseKey,
+                    value = value,
+                    insurance = AssetInsurance(insured = false, coveragePercent = 75),
+                ),
+            )
+            assertEquals(MoneyMath.MONEY_SCALE, withHouse.house.value.scale())
+            assertEquals(value, withHouse.house.value)
+            assertEquals(houseKey, withHouse.house.key)
         }
     }
 
     @Test
     fun `car and house insurance fields are independent`() {
         val input = estate(
-            carInsurance = AssetInsurance(insured = true, coveragePercent = 104),
-            houseInsurance = AssetInsurance(insured = false, coveragePercent = 50),
+            car = OwnedAsset(
+                key = AssetKeyCatalog.carKey(3),
+                value = MoneyMath.of(20_000),
+                insurance = AssetInsurance(insured = true, coveragePercent = 104),
+            ),
+            house = OwnedAsset(
+                key = AssetKeyCatalog.houseKey(3),
+                value = MoneyMath.of(10_000),
+                insurance = AssetInsurance(insured = false, coveragePercent = 50),
+            ),
         )
 
-        assertEquals(AssetInsurance(insured = true, coveragePercent = 104), input.carInsurance)
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 50), input.houseInsurance)
+        assertEquals(AssetInsurance(insured = true, coveragePercent = 104), input.car.insurance)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 50), input.house.insurance)
 
-        val carChanged = input.copy(carInsurance = AssetInsurance(insured = false, coveragePercent = 80))
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 80), carChanged.carInsurance)
-        assertEquals(input.houseInsurance, carChanged.houseInsurance)
+        val carChanged = input.copy(
+            car = input.car.copy(insurance = AssetInsurance(insured = false, coveragePercent = 80)),
+        )
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 80), carChanged.car.insurance)
+        assertEquals(input.house.insurance, carChanged.house.insurance)
 
-        val houseChanged = input.copy(houseInsurance = AssetInsurance(insured = true, coveragePercent = 99))
-        assertEquals(input.carInsurance, houseChanged.carInsurance)
-        assertEquals(AssetInsurance(insured = true, coveragePercent = 99), houseChanged.houseInsurance)
+        val houseChanged = input.copy(
+            house = input.house.copy(insurance = AssetInsurance(insured = true, coveragePercent = 99)),
+        )
+        assertEquals(input.car.insurance, houseChanged.car.insurance)
+        assertEquals(AssetInsurance(insured = true, coveragePercent = 99), houseChanged.house.insurance)
     }
 
     @Test
@@ -159,19 +212,30 @@ class EstateTest {
     }
 
     @Test
-    fun `estate and insurance declare only numeric level and flag fields`() {
+    fun `estate has no numeric level fields and declares only nested assets and stocks`() {
+        val estateFields = Estate::class.java.declaredFields.associate { field -> field.name to field.type }
         assertEquals(
             mapOf<String, Class<*>>(
-                "carLevel" to Int::class.javaPrimitiveType!!,
-                "carValue" to BigDecimal::class.java,
-                "houseLevel" to Int::class.javaPrimitiveType!!,
-                "houseValue" to BigDecimal::class.java,
+                "car" to OwnedAsset::class.java,
+                "house" to OwnedAsset::class.java,
                 "oil" to Double::class.javaPrimitiveType!!,
                 "land" to Double::class.javaPrimitiveType!!,
-                "carInsurance" to AssetInsurance::class.java,
-                "houseInsurance" to AssetInsurance::class.java,
             ),
-            Estate::class.java.declaredFields.associate { field -> field.name to field.type },
+            estateFields,
+        )
+        assertEquals(
+            emptyList(),
+            estateFields.filterValues { type -> type == Int::class.javaPrimitiveType || type == Int::class.java }
+                .keys
+                .toList(),
+        )
+        assertEquals(
+            mapOf<String, Class<*>>(
+                "key" to String::class.java,
+                "value" to BigDecimal::class.java,
+                "insurance" to AssetInsurance::class.java,
+            ),
+            OwnedAsset::class.java.declaredFields.associate { field -> field.name to field.type },
         )
         assertEquals(
             mapOf<String, Class<*>>(

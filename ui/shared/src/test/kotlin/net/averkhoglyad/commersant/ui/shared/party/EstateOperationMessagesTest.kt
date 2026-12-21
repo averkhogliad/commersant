@@ -12,46 +12,102 @@ import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
 import net.averkhoglyad.commersant.ui.shared.content.PlayerNameDefaults
 import org.junit.jupiter.api.Test
-import java.math.BigDecimal
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 /**
- * Сообщения результата операции с имуществом: успех — хром адаптера с уровнем или
- * количеством, отказ — канонические тексты контент-слоя общего UI-модуля для каждой
- * причины движка (design `add-estate-trade-ui` §4).
+ * Сообщения результата операции с имуществом: успех — хром адаптера с наименованием
+ * актива из контент-слоя по ключу или количеством, отказ — канонические тексты
+ * контент-слоя общего UI-модуля для каждой причины движка (design
+ * `refactor-level-asset-vo` §«Общий UI: рынок, имущество и сообщения по ключу»).
  */
 class EstateOperationMessagesTest {
 
     @Test
-    fun `bought level names the asset and the new level from the snapshot`() {
+    fun `bought asset names the asset from the intent key via content layer`() {
         val message = EstateOperationMessages.accepted(
-            EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 3, insurance = false),
-            session(carLevel = 3),
+            EstateTradeIntent.BuyLevelAsset(key = "car.moskvich-2141", insurance = false),
+            session(),
         )
 
         assertNull(message.title)
-        assertEquals("Куплено: Машина, уровень 3", message.line)
+        assertEquals("Куплено: Москвич-2141", message.line)
         assertNull(message.yearGreeting)
+        assertFalse(message.line.contains("уровень", ignoreCase = true), "success must not name a numeric level")
     }
 
     @Test
-    fun `sold level names the asset and the zero level from the snapshot`() {
+    fun `bought asset preserves exact canonical names with trailing spaces historical spelling and full house names`() {
+        val cases = listOf(
+            EstateTradeIntent.BuyLevelAsset(key = "car.luaz-969", insurance = false) to
+                "Куплено: ЛуАЗ-969    ",
+            EstateTradeIntent.BuyLevelAsset(key = "car.moskvich-412", insurance = true) to
+                "Куплено: Москвич-412 ",
+            EstateTradeIntent.BuyLevelAsset(key = "car.mercedes", insurance = false) to
+                "Куплено: Мерседесс   ",
+            EstateTradeIntent.BuyLevelAsset(key = "car.audi", insurance = true) to
+                "Куплено: Ауди        ",
+            EstateTradeIntent.BuyLevelAsset(key = "property.01", insurance = false) to
+                "Куплено: 1-комнатный",
+            EstateTradeIntent.BuyLevelAsset(key = "property.11", insurance = false) to
+                "Куплено: 11-комнатный",
+        )
+
+        cases.forEach { (intent, expectedLine) ->
+            val message = EstateOperationMessages.accepted(intent, session())
+
+            assertNull(message.title, "intent: $intent")
+            assertEquals(expectedLine, message.line, "intent: $intent")
+            assertFalse(message.line.contains("уровень", ignoreCase = true), "intent: $intent")
+        }
+    }
+
+    @Test
+    fun `sold asset names the asset by the key captured before the sale`() {
         val car = EstateOperationMessages.accepted(
             EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
-            session(carLevel = 0),
+            session(),
+            soldKey = "car.moskvich-412",
         )
         val house = EstateOperationMessages.accepted(
             EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE),
-            session(houseLevel = 0),
+            session(),
+            soldKey = "property.03",
+        )
+        val mercedes = EstateOperationMessages.accepted(
+            EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
+            session(),
+            soldKey = "car.mercedes",
         )
 
         assertNull(car.title)
-        assertEquals("Продано: Машина, уровень 0", car.line)
+        assertEquals("Продано: Москвич-412 ", car.line)
         assertNull(car.yearGreeting)
+        assertFalse(car.line.contains("уровень", ignoreCase = true), "sale must not name a numeric level")
         assertNull(house.title)
-        assertEquals("Продано: Дом, уровень 0", house.line)
+        assertEquals("Продано: 3-комнатный", house.line)
         assertNull(house.yearGreeting)
+        assertNull(mercedes.title)
+        assertEquals("Продано: Мерседесс   ", mercedes.line)
+        assertNull(mercedes.yearGreeting)
+    }
+
+    @Test
+    fun `sold asset without the captured key falls back to the canonical asset label`() {
+        val car = EstateOperationMessages.accepted(
+            EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
+            session(),
+        )
+        val house = EstateOperationMessages.accepted(
+            EstateTradeIntent.SellLevelAsset(LevelAsset.HOUSE),
+            session(),
+        )
+
+        assertEquals("Продано: Машина", car.line)
+        assertEquals("Продано: Дом", house.line)
+        assertFalse(car.line.contains("уровень", ignoreCase = true))
+        assertFalse(house.line.contains("уровень", ignoreCase = true))
     }
 
     @Test
@@ -102,30 +158,29 @@ class EstateOperationMessagesTest {
         )
 
         common.forEach { reason ->
-            val levelSale = EstateOperationMessages.rejected(
+            val assetSale = EstateOperationMessages.rejected(
                 EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
                 reason,
             )
-            val levelPurchase = EstateOperationMessages.rejected(
+            val assetPurchase = EstateOperationMessages.rejected(
                 EstateTradeIntent.BuyLevelAsset(
-                    LevelAsset.CAR,
-                    targetLevel = 7,
+                    key = "car.moskvich-2141",
                     insurance = true,
                 ),
                 reason,
             )
 
-            assertEquals(EstateMessages.SORRY, levelSale.title, "title for $reason")
+            assertEquals(EstateMessages.SORRY, assetSale.title, "title for $reason")
             assertEquals(
                 "",
-                levelSale.line,
-                "level sale line for $reason must be mechanically empty",
+                assetSale.line,
+                "asset sale line for $reason must be mechanically empty",
             )
-            assertEquals(EstateMessages.SORRY, levelPurchase.title, "title for $reason")
+            assertEquals(EstateMessages.SORRY, assetPurchase.title, "title for $reason")
             assertEquals(
                 "",
-                levelPurchase.line,
-                "level purchase line for $reason must be mechanically empty",
+                assetPurchase.line,
+                "asset purchase line for $reason must be mechanically empty",
             )
         }
     }
@@ -170,7 +225,7 @@ class EstateOperationMessagesTest {
             val rejected = EstateTradeResult.Rejected(reason)
 
             val message = EstateOperationMessages.rejected(
-                EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 7, insurance = false),
+                EstateTradeIntent.BuyLevelAsset(key = "car.moskvich-2141", insurance = false),
                 rejected.reason,
             )
 
@@ -179,17 +234,6 @@ class EstateOperationMessagesTest {
         }
     }
 
-    private fun session(carLevel: Int = 1, houseLevel: Int = 1): GameSession {
-        val base = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
-        val carValue = if (carLevel == 0) BigDecimal("0.00") else base.estate.carValue
-        val houseValue = if (houseLevel == 0) BigDecimal("0.00") else base.estate.houseValue
-        return base.copy(
-            estate = base.estate.copy(
-                carLevel = carLevel,
-                carValue = carValue,
-                houseLevel = houseLevel,
-                houseValue = houseValue,
-            ),
-        )
-    }
+    private fun session(): GameSession =
+        startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
 }

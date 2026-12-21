@@ -6,7 +6,6 @@ import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeRejectionReason
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
 import net.averkhoglyad.commersant.ui.shared.content.MarketMessages
@@ -22,50 +21,88 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Сообщения отказа покупки в окне рынка (spec `game/market-ui`, требование «Сообщение
- * результата покупки»): канонический заголовок и вторая строка для каждой причины движка,
- * единая очередь сообщений и негатив — маппинг без `else`, покрывающий все причины явно.
+ * Сообщения окна рынка (spec `game/market-ui`, требования «Сообщение результата покупки»,
+ * «Тексты окна рынка»): успех называет актив из контент-слоя по ключу интента и факт
+ * страховки без премии; отказ — канонический заголовок и вторая строка для каждой
+ * причины движка; единая очередь сообщений и негатив — маппинг без `else`, покрывающий
+ * все причины явно.
  */
 class MarketOperationMessagesTest {
 
     @Test
-    fun `successful insured car purchase names purchase asset level and insurance without premium`() {
-        val intent = EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 3, insurance = true)
-        val message = MarketOperationMessages.accepted(intent, marketResultSession(carLevel = 3))
+    fun `successful insured car purchase names purchase asset from content layer and insurance without premium`() {
+        val intent = EstateTradeIntent.BuyLevelAsset(key = "car.moskvich-2141", insurance = true)
+        val message = MarketOperationMessages.accepted(intent, marketResultSession())
 
         assertNull(message.title)
-        assertEquals("Куплено: Машина, уровень 3, со страховкой", message.line)
+        assertEquals("Куплено: Москвич-2141, со страховкой", message.line)
         assertEquals(
             message,
-            MarketOperationMessages.accepted(intent, marketResultSession(carLevel = 3)),
+            MarketOperationMessages.accepted(intent, marketResultSession()),
         )
         assertNull(message.yearGreeting)
         assertNull(message.payoutReport)
         assertFalse(message.line.contains("преми", ignoreCase = true), "success must not name the premium")
+        assertFalse(message.line.contains("уровень", ignoreCase = true), "success must not name a numeric level")
     }
 
     @Test
-    fun `successful uninsured house purchase names the asset level and absence of insurance`() {
-        val intent = EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 2, insurance = false)
-        val message = MarketOperationMessages.accepted(intent, marketResultSession(houseLevel = 2))
+    fun `successful uninsured house purchase names the asset from content layer and absence of insurance`() {
+        val intent = EstateTradeIntent.BuyLevelAsset(key = "property.02", insurance = false)
+        val message = MarketOperationMessages.accepted(intent, marketResultSession())
 
         assertNull(message.title)
-        assertEquals("Куплено: Дом, уровень 2, без страховки", message.line)
+        assertEquals("Куплено: 2-комнатный, без страховки", message.line)
         assertFalse(message.line.contains("преми", ignoreCase = true), "success must not name the premium")
         assertNull(message.yearGreeting)
         assertNull(message.payoutReport)
     }
 
     @Test
+    fun `purchase message preserves exact canonical names with trailing spaces historical spelling and full house names`() {
+        val cases = listOf(
+            EstateTradeIntent.BuyLevelAsset(key = "car.luaz-969", insurance = false) to
+                "Куплено: ЛуАЗ-969    , без страховки",
+            EstateTradeIntent.BuyLevelAsset(key = "car.moskvich-412", insurance = true) to
+                "Куплено: Москвич-412 , со страховкой",
+            EstateTradeIntent.BuyLevelAsset(key = "car.mercedes", insurance = true) to
+                "Куплено: Мерседесс   , со страховкой",
+            EstateTradeIntent.BuyLevelAsset(key = "car.audi", insurance = false) to
+                "Куплено: Ауди        , без страховки",
+            EstateTradeIntent.BuyLevelAsset(key = "property.01", insurance = false) to
+                "Куплено: 1-комнатный, без страховки",
+            EstateTradeIntent.BuyLevelAsset(key = "property.11", insurance = true) to
+                "Куплено: 11-комнатный, со страховкой",
+        )
+
+        cases.forEach { (intent, expectedLine) ->
+            val message = MarketOperationMessages.accepted(intent, marketResultSession())
+
+            assertNull(message.title, "intent: $intent")
+            assertEquals(expectedLine, message.line, "intent: $intent")
+            assertFalse(message.line.contains("уровень", ignoreCase = true), "intent: $intent")
+        }
+    }
+
+    @Test
+    fun `purchase message falls back to the key itself for an unknown asset key`() {
+        val intent = EstateTradeIntent.BuyLevelAsset(key = "car.unknown", insurance = false)
+
+        val message = MarketOperationMessages.accepted(intent, marketResultSession())
+
+        assertEquals("Куплено: car.unknown, без страховки", message.line)
+    }
+
+    @Test
     fun `success message does not depend on balance or insurance coverage percent`() {
-        val intent = EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 3, insurance = true)
-        val rich = marketResultSession(carLevel = 3, balance = "100000.00", coveragePercent = 104)
-        val negative = marketResultSession(carLevel = 3, balance = "-250.00", coveragePercent = 80)
+        val intent = EstateTradeIntent.BuyLevelAsset(key = "car.moskvich-2141", insurance = true)
+        val rich = marketResultSession(balance = "100000.00", coveragePercent = 104)
+        val negative = marketResultSession(balance = "-250.00", coveragePercent = 80)
 
         val message = MarketOperationMessages.accepted(intent, rich)
 
         assertEquals(message, MarketOperationMessages.accepted(intent, negative))
-        assertEquals("Куплено: Машина, уровень 3, со страховкой", message.line)
+        assertEquals("Куплено: Москвич-2141, со страховкой", message.line)
         assertFalse(message.line.contains("100000"))
         assertFalse(message.line.contains("-250"))
         assertFalse(message.line.contains("104"))
@@ -73,8 +110,6 @@ class MarketOperationMessagesTest {
     }
 
     private fun marketResultSession(
-        carLevel: Int = 2,
-        houseLevel: Int = 3,
         balance: String = "50000.00",
         coveragePercent: Int = 80,
     ): GameSession {
@@ -86,12 +121,12 @@ class MarketOperationMessagesTest {
         return base.copy(
             player = base.player.copy(balance = BigDecimal(balance)),
             estate = base.estate.copy(
-                carLevel = carLevel,
-                carValue = BigDecimal("3300.00"),
-                houseLevel = houseLevel,
-                houseValue = BigDecimal("6100.00"),
-                carInsurance = AssetInsurance(insured = true, coveragePercent = coveragePercent),
-                houseInsurance = AssetInsurance(insured = true, coveragePercent = coveragePercent),
+                car = base.estate.car.copy(
+                    insurance = AssetInsurance(insured = true, coveragePercent = coveragePercent),
+                ),
+                house = base.estate.house.copy(
+                    insurance = AssetInsurance(insured = true, coveragePercent = coveragePercent),
+                ),
             ),
         )
     }

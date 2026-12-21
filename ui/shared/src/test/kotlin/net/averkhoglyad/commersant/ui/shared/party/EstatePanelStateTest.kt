@@ -1,9 +1,12 @@
 package net.averkhoglyad.commersant.ui.shared.party
 
+import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -155,6 +158,62 @@ class EstatePanelStateTest {
                 "asset ${panel.asset} must build a sale intent",
             )
         }
+    }
+
+    @Test
+    fun `estate asset row names the owned asset from content layer and formats value`() {
+        val row = estateAssetRow(
+            OwnedAsset(
+                key = "car.moskvich-412",
+                value = BigDecimal("2500.00"),
+                insurance = AssetInsurance(insured = false, coveragePercent = 80),
+            ),
+        )
+
+        assertEquals("car.moskvich-412", row.key)
+        assertEquals("Москвич-412 ", row.name)
+        assertEquals("2500", row.value)
+    }
+
+    @Test
+    fun `estate asset row preserves canonical names with trailing spaces mercedes and full house names`() {
+        val cases = listOf(
+            "car.luaz-969" to "ЛуАЗ-969    ",
+            "car.mercedes" to "Мерседесс   ",
+            "car.audi" to "Ауди        ",
+            "property.01" to "1-комнатный",
+            "property.07" to "7-комнатный",
+            "property.11" to "11-комнатный",
+        )
+
+        cases.forEach { (key, expectedName) ->
+            val row = estateAssetRow(
+                OwnedAsset(
+                    key = key,
+                    value = BigDecimal("3300.00"),
+                    insurance = AssetInsurance(insured = false, coveragePercent = 80),
+                ),
+            )
+
+            assertEquals(key, row.key, "key: $key")
+            assertEquals(expectedName, row.name, "name for $key")
+            assertEquals("3300", row.value, "value for $key")
+        }
+    }
+
+    @Test
+    fun `absent asset row has no key no name and zero value`() {
+        val row = estateAssetRow(
+            OwnedAsset(
+                key = null,
+                value = BigDecimal("0.00"),
+                insurance = AssetInsurance(insured = false, coveragePercent = 80),
+            ),
+        )
+
+        assertNull(row.key)
+        assertNull(row.name)
+        assertEquals("0", row.value)
     }
 
     private fun stockPanel(amount: String): EstatePanelState =

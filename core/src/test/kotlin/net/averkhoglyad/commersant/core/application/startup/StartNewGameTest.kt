@@ -2,11 +2,12 @@ package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
-import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.AssetKeyCatalog
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.domain.session.World
@@ -56,8 +57,8 @@ class StartNewGameTest {
         assertEquals(50, world.carPayoutRoll)
         assertEquals(51, world.insurancePercent)
         assertEquals(52.0, session.estate.land)
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 50), session.estate.carInsurance)
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 51), session.estate.houseInsurance)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 50), session.estate.car.insurance)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 51), session.estate.house.insurance)
     }
 
     @Test
@@ -67,18 +68,18 @@ class StartNewGameTest {
         val estate = session.estate
         val world = session.world
 
-        assertFalse(estate.carInsurance.insured)
-        assertFalse(estate.houseInsurance.insured)
-        assertEquals(world.carPayoutRoll, estate.carInsurance.coveragePercent)
-        assertEquals(world.insurancePercent, estate.houseInsurance.coveragePercent)
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 98), estate.carInsurance)
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 97), estate.houseInsurance)
+        assertFalse(estate.car.insurance.insured)
+        assertFalse(estate.house.insurance.insured)
+        assertEquals(world.carPayoutRoll, estate.car.insurance.coveragePercent)
+        assertEquals(world.insurancePercent, estate.house.insurance.coveragePercent)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 98), estate.car.insurance)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 97), estate.house.insurance)
         assertEquals(START_INT_DRAWS, random.intCalls.size)
         assertEquals(START_DOUBLE_DRAWS, random.doubleCalls)
     }
 
     @Test
-    fun `draws estate levels as one to seven in unchanged start order`() {
+    fun `draws estate levels as one to seven and maps them to catalog keys in unchanged start order`() {
         val random = RecordingRandomSource(seed = 42)
         val session = startNewGame("Игрок", StartGameConfig(), random)
 
@@ -86,24 +87,24 @@ class StartNewGameTest {
         // имущество и баланс 5 (земля, нефть, баланс, авто, дом), паспорт 2.
         assertEquals(0 to 7, random.intCalls[36])
         assertEquals(0 to 7, random.intCalls[37])
-        assertTrue(session.estate.carLevel in 1..7)
-        assertTrue(session.estate.houseLevel in 1..7)
+        assertEquals(AssetKeyCatalog.carKey(random.intResults[36] + 1), session.estate.car.key)
+        assertEquals(AssetKeyCatalog.houseKey(random.intResults[37] + 1), session.estate.house.key)
     }
 
     @Test
-    fun `keeps reference estate values and random stream continuation for fixed seed`() {
+    fun `keeps reference estate keys values insurance and random stream continuation for fixed seed`() {
         val random = SeededRandomSource(seed = 42)
         val session = startNewGame("Игрок", StartGameConfig(), random)
         val estate = session.estate
 
-        assertEquals(2, estate.carLevel)
-        assertEquals(MoneyMath.of(17_419), estate.carValue)
-        assertEquals(4, estate.houseLevel)
-        assertEquals(MoneyMath.of(1_325_539), estate.houseValue)
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 98), estate.carInsurance)
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 97), estate.houseInsurance)
-        assertEquals(MoneyMath.MONEY_SCALE, estate.carValue.scale())
-        assertEquals(MoneyMath.MONEY_SCALE, estate.houseValue.scale())
+        assertEquals(AssetKeyCatalog.carKey(2), estate.car.key)
+        assertEquals(MoneyMath.of(17_419), estate.car.value)
+        assertEquals(AssetKeyCatalog.houseKey(4), estate.house.key)
+        assertEquals(MoneyMath.of(1_325_539), estate.house.value)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 98), estate.car.insurance)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 97), estate.house.insurance)
+        assertEquals(MoneyMath.MONEY_SCALE, estate.car.value.scale())
+        assertEquals(MoneyMath.MONEY_SCALE, estate.house.value.scale())
 
         // Продолжение того же источника после стартовых 40 целочисленных и 50 дробных
         // розыгрышей: значения совпадают с эталонной последовательностью без смещения.
@@ -166,8 +167,10 @@ class StartNewGameTest {
         assertInRange(estate.land, 50.0, 99.0)
         assertInRange(estate.oil, 150.0, 299.0)
         assertInRange(player.balance, 30_000, 79_500)
-        assertInRange(estate.carLevel.toDouble(), 1.0, 7.0)
-        assertInRange(estate.houseLevel.toDouble(), 1.0, 7.0)
+        assertTrue(estate.car.key in AssetKeyCatalog.carKeys.take(7))
+        assertTrue(estate.house.key in AssetKeyCatalog.houseKeys.take(7))
+        assertTrue(estate.car.value > BigDecimal.ZERO)
+        assertTrue(estate.house.value > BigDecimal.ZERO)
         assertEquals(MoneyMath.of(0), session.bank.depositsTotal)
         assertEquals(MoneyMath.of(0), session.bank.loansTotal)
         assertEquals(MoneyMath.MONEY_SCALE, session.bank.depositsTotal.scale())
@@ -181,35 +184,44 @@ class StartNewGameTest {
     }
 
     @Test
-    fun `takes estate car and house values from generated level tables`() {
+    fun `takes estate car and house values from generated asset offers by catalog keys`() {
         val session = newSession(seed = 42)
         val estate = session.estate
+        val carOffer = session.assetOffers.cars.single { offer -> offer.key == estate.car.key }
+        val houseOffer = session.assetOffers.houses.single { offer -> offer.key == estate.house.key }
 
-        assertEquals(session.prices.carValue(estate.carLevel), estate.carValue)
-        assertEquals(session.prices.houseValue(estate.houseLevel), estate.houseValue)
-        assertTrue(estate.carValue > BigDecimal.ZERO)
-        assertTrue(estate.houseValue > BigDecimal.ZERO)
-        assertEquals(MoneyMath.MONEY_SCALE, estate.carValue.scale())
-        assertEquals(MoneyMath.MONEY_SCALE, estate.houseValue.scale())
+        assertEquals(carOffer.price, estate.car.value)
+        assertEquals(houseOffer.price, estate.house.value)
+        assertEquals(AssetKeyCatalog.carKey(2), estate.car.key)
+        assertEquals(AssetKeyCatalog.houseKey(4), estate.house.key)
+        assertTrue(estate.car.value > BigDecimal.ZERO)
+        assertTrue(estate.house.value > BigDecimal.ZERO)
+        assertEquals(MoneyMath.MONEY_SCALE, estate.car.value.scale())
+        assertEquals(MoneyMath.MONEY_SCALE, estate.house.value.scale())
     }
 
     @Test
-    fun `estate declares only the numeric state fields`() {
-        // Карта «имя → тип»: фиксирует состав модели имущества и отсутствие текстовых
-        // полей или ссылок на UI, не завися от порядка объявления (прецедент —
-        // `GameEventTest`, проверка `YearClosed`).
+    fun `estate declares only nested assets and stock fields without numeric levels`() {
+        // Карта «имя → тип»: фиксирует состав модели имущества и отсутствие числовых
+        // уровней, текстовых полей или ссылок на UI (прецедент — `GameEventTest`).
+        val estateFields = Estate::class.java.declaredFields.associate { field -> field.name to field.type }
         assertEquals(
             mapOf<String, Class<*>>(
-                "carLevel" to Int::class.javaPrimitiveType!!,
-                "carValue" to BigDecimal::class.java,
-                "houseLevel" to Int::class.javaPrimitiveType!!,
-                "houseValue" to BigDecimal::class.java,
+                "car" to OwnedAsset::class.java,
+                "house" to OwnedAsset::class.java,
                 "oil" to Double::class.javaPrimitiveType!!,
                 "land" to Double::class.javaPrimitiveType!!,
-                "carInsurance" to AssetInsurance::class.java,
-                "houseInsurance" to AssetInsurance::class.java,
             ),
-            Estate::class.java.declaredFields.associate { field -> field.name to field.type },
+            estateFields,
+        )
+        assertTrue(estateFields.values.none { type -> type == Int::class.javaPrimitiveType })
+        assertEquals(
+            mapOf<String, Class<*>>(
+                "key" to String::class.java,
+                "value" to BigDecimal::class.java,
+                "insurance" to AssetInsurance::class.java,
+            ),
+            OwnedAsset::class.java.declaredFields.associate { field -> field.name to field.type },
         )
     }
 
@@ -239,14 +251,14 @@ class StartNewGameTest {
             world.globalOilPrice,
             world.heatingOilCost,
             session.player.balance,
-            estate.carValue,
-            estate.houseValue,
+            estate.car.value,
+            estate.house.value,
             session.bank.depositsTotal,
             session.bank.loansTotal,
         ) + world.landPriceHistory + world.oilPriceHistory +
             session.monthly.landHistory + session.monthly.oilHistory +
             session.bank.deposits + session.bank.loans +
-            session.prices.carByLevel + session.prices.houseByLevel
+            session.assetOffers.cars.map { it.price } + session.assetOffers.houses.map { it.price }
 
         moneyValues.forEach { value ->
             assertEquals(MoneyMath.MONEY_SCALE, value.scale(), "$value must have money scale")
@@ -267,10 +279,11 @@ class StartNewGameTest {
     }
 
     @Test
-    fun `keeps trunc behaviour of generated asset tables`() {
-        val prices = newSession(seed = 42).prices
+    fun `keeps trunc behaviour of generated asset prices`() {
+        val session = newSession(seed = 42)
+        val offerPrices = session.assetOffers.cars.map { it.price } + session.assetOffers.houses.map { it.price }
 
-        (prices.carByLevel + prices.houseByLevel).forEach { value ->
+        offerPrices.forEach { value ->
             val truncated = value.setScale(0, RoundingMode.DOWN)
 
             assertEquals(0, value.compareTo(truncated), "$value must be truncated to whole units")
@@ -281,8 +294,8 @@ class StartNewGameTest {
         // trunc → 17419.00, HALF_UP дал бы 17420.00.
         // Дом уровня 1 — 158692.73…, дробная часть 0.73 (>= 0.5):
         // trunc → 158692.00, HALF_UP дал бы 158693.00.
-        assertEquals(BigDecimal("17419.00"), prices.carValue(2))
-        assertEquals(BigDecimal("158692.00"), prices.houseValue(1))
+        assertEquals(BigDecimal("17419.00"), session.carPrice(2))
+        assertEquals(BigDecimal("158692.00"), session.housePrice(1))
     }
 
     @Test
@@ -292,9 +305,9 @@ class StartNewGameTest {
         val session = startNewGame("Игрок", StartGameConfig(), random)
 
         val threshold = maxOf(
-            minOf((session.player.notability / 20.0).toInt() + 6, AssetPrices.LEVELS_COUNT),
-            session.estate.carLevel,
-            session.estate.houseLevel,
+            minOf((session.player.notability / 20.0).toInt() + 6, AssetKeyCatalog.LEVELS_COUNT),
+            AssetKeyCatalog.carLevel(requireNotNull(session.estate.car.key)),
+            AssetKeyCatalog.houseLevel(requireNotNull(session.estate.house.key)),
         )
         val levelDraws = (1..threshold).sumOf { if (it < 8) 4 else 5 }
         val notabilityAndHeatingDraws = 2
@@ -454,6 +467,12 @@ class StartNewGameTest {
     private fun newSession(seed: Long): GameSession =
         startNewGame("Игрок", StartGameConfig(), SeededRandomSource(seed))
 
+    private fun GameSession.carPrice(level: Int): BigDecimal =
+        assetOffers.cars.single { offer -> offer.key == AssetKeyCatalog.carKey(level) }.price
+
+    private fun GameSession.housePrice(level: Int): BigDecimal =
+        assetOffers.houses.single { offer -> offer.key == AssetKeyCatalog.houseKey(level) }.price
+
     private fun assertInRange(value: Double, min: Double, max: Double) {
         assertTrue(value in min..max, "$value is out of [$min..$max]")
     }
@@ -482,9 +501,13 @@ private class RecordingRandomSource(seed: Long) : RandomSource {
     var doubleCalls: Int = 0
         private set
 
+    val intResults: MutableList<Int> = mutableListOf()
+
     override fun nextInt(fromInclusive: Int, untilExclusive: Int): Int {
         intCalls += fromInclusive to untilExclusive
-        return delegate.nextInt(fromInclusive, untilExclusive)
+        val value = delegate.nextInt(fromInclusive, untilExclusive)
+        intResults += value
+        return value
     }
 
     override fun nextDouble(): Double {

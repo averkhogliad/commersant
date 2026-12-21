@@ -12,6 +12,7 @@ import net.averkhoglyad.commersant.core.application.startup.startNewGame
 import net.averkhoglyad.commersant.core.application.time.GameEngine
 import net.averkhoglyad.commersant.core.application.time.GameTimeConfig
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
+import net.averkhoglyad.commersant.core.domain.session.AssetOffers
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
@@ -20,9 +21,9 @@ import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
-import net.averkhoglyad.commersant.core.domain.session.World
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.EstateMessages
 import net.averkhoglyad.commersant.ui.shared.content.MarketMessages
 import net.averkhoglyad.commersant.ui.shared.content.MonthMessages
@@ -39,17 +40,18 @@ import kotlin.test.assertTrue
 /**
  * Сквозные интеграционные сценарии окна рынка на живом движке с фиксированным
  * источником (`openspec` задачи 4.1 change `add-market-purchase-ui`; design
- * §«Стратегия проверки»).
+ * `refactor-level-asset-vo` §«Стратегия проверки»).
  *
  * Сценарий проходит цепочку целиком: старт партии `startNewGame` → живой `GameEngine`
  * на том же фиксированном `SeededRandomSource` → реальные торговые интенты движка →
  * реальные закрытия месяца механикой `MonthClose` (события идут в единую очередь
- * `PartyComponent`) → координация и компонент окна рынка. Покрыты покупка с зачётом
- * (повышение, тот же уровень, понижение, с уровня 0), страховка да/нет и отрицательный
- * баланс после премии, отказ каждой причины движка с каноническим сообщением,
- * эксклюзивность F1/F4/F2 через интенты координации, пауза окна и ручная пауза,
- * единая очередь сообщений с месячными отчётами и негатив «один расход розыгрыша
- * только на успешную покупку, отказ не смещает последовательность».
+ * `PartyComponent`) → координация и компонент окна рынка. Покрыты покупка по
+ * строковому ключу предложения с зачётом (повышение, тот же актив, понижение, с
+ * отсутствующего актива), страховка да/нет и отрицательный баланс после премии, отказ
+ * каждой причины движка с каноническим сообщением, эксклюзивность F1/F4/F2 через
+ * интенты координации, пауза окна и ручная пауза, единая очередь сообщений с
+ * месячными отчётами и негатив «один расход розыгрыша только на успешную покупку,
+ * отказ не смещает последовательность».
  */
 class MarketEndToEndTest {
 
@@ -110,82 +112,89 @@ class MarketEndToEndTest {
     }
 
     @Test
-    fun `live car purchases cover upgrade same level and downgrade with real trade-in`() {
+    fun `live car purchases cover upgrade same offer and downgrade with real trade-in`() {
         withLiveParty { party ->
             val start = party.engine.state.value
-            val initialLevel = start.estate.carLevel
-            val initialValue = start.estate.carValue
-            val upgradeLevel = arrangeAffordableCarUpgrade(party)
-            val upgradePrice = start.prices.carValue(upgradeLevel)
-            assertTrue(upgradeLevel > initialLevel)
+            val initialKey = assertNotNull(start.estate.car.key)
+            val initialValue = start.estate.car.value
+            val initialIndex = start.assetOffers.cars.indexOfFirst { offer -> offer.key == initialKey }
+            val upgradeKey = arrangeAffordableCarUpgrade(party)
+            val upgradeOffer = start.assetOffers.cars.single { offer -> offer.key == upgradeKey }
+            val upgradePrice = upgradeOffer.price
+            val upgradeIndex = start.assetOffers.cars.indexOfFirst { offer -> offer.key == upgradeKey }
+            assertTrue(upgradeIndex > initialIndex)
             assertTrue(upgradePrice > initialValue)
 
             party.component.openMarketPanel()
 
-            // Повышение без страховки: баланс уменьшается на цену уровня минус зачёт.
+            // Повышение без страховки: баланс уменьшается на цену предложения минус зачёт.
             val beforeUpgrade = party.engine.state.value
             val drawsBeforeUpgrade = party.random.totalDraws
-            purchaseThroughMarket(party, LevelAsset.CAR, upgradeLevel, insured = false)
+            purchaseThroughMarket(party, upgradeKey, insured = false)
             val afterUpgrade = party.engine.state.value
             assertEquals(drawsBeforeUpgrade + 1, party.random.totalDraws, "success consumes exactly one random draw")
             assertNotSame(beforeUpgrade, afterUpgrade)
             assertEquals(
-                MoneyMath.normalize(beforeUpgrade.player.balance + beforeUpgrade.estate.carValue - upgradePrice),
+                MoneyMath.normalize(beforeUpgrade.player.balance + beforeUpgrade.estate.car.value - upgradePrice),
                 afterUpgrade.player.balance,
             )
-            assertEquals(upgradeLevel, afterUpgrade.estate.carLevel)
-            assertEquals(upgradePrice, afterUpgrade.estate.carValue)
-            assertEquals(beforeUpgrade.estate.houseLevel, afterUpgrade.estate.houseLevel)
-            assertEquals(beforeUpgrade.estate.houseValue, afterUpgrade.estate.houseValue)
-            assertFalse(afterUpgrade.estate.carInsurance.insured, "refusing insurance keeps the flag false")
-            assertTrue(afterUpgrade.estate.carInsurance.coveragePercent in 80..104)
+            assertEquals(upgradeKey, afterUpgrade.estate.car.key)
+            assertEquals(upgradePrice, afterUpgrade.estate.car.value)
+            assertEquals(beforeUpgrade.estate.house.key, afterUpgrade.estate.house.key)
+            assertEquals(beforeUpgrade.estate.house.value, afterUpgrade.estate.house.value)
+            assertFalse(afterUpgrade.estate.car.insurance.insured, "refusing insurance keeps the flag false")
+            assertTrue(afterUpgrade.estate.car.insurance.coveragePercent in 80..104)
             assertEquals(afterUpgrade.estate, party.engine.estate.value)
             assertSuccessMessage(
                 party,
-                expectedLine = "Куплено: Машина, уровень $upgradeLevel, без страховки",
+                expectedLine = "Куплено: ${AssetNames.displayName(upgradeKey)}, без страховки",
             )
-            assertMarketSections(party, LevelAsset.CAR, upgradeLevel, upgradePrice)
+            assertMarketSections(party, LevelAsset.CAR, upgradeKey, upgradePrice)
 
-            // Тот же уровень со страховкой: зачёт равен цене, премия списывается движком.
+            // То же предложение со страховкой: зачёт равен цене, премия списывается движком.
             val beforeInsured = party.engine.state.value
             val drawsBeforeInsured = party.random.totalDraws
-            purchaseThroughMarket(party, LevelAsset.CAR, upgradeLevel, insured = true)
+            purchaseThroughMarket(party, upgradeKey, insured = true)
             val afterInsured = party.engine.state.value
             assertEquals(drawsBeforeInsured + 1, party.random.totalDraws, "insured success consumes exactly one draw")
-            assertEquals(upgradeLevel, afterInsured.estate.carLevel)
-            assertEquals(upgradePrice, afterInsured.estate.carValue)
-            assertTrue(afterInsured.estate.carInsurance.insured)
-            assertTrue(afterInsured.estate.carInsurance.coveragePercent in 80..104)
+            assertEquals(upgradeKey, afterInsured.estate.car.key)
+            assertEquals(upgradePrice, afterInsured.estate.car.value)
+            assertTrue(afterInsured.estate.car.insurance.insured)
+            assertTrue(afterInsured.estate.car.insurance.coveragePercent in 80..104)
             assertTrue(
                 afterInsured.player.balance < beforeInsured.player.balance,
                 "insurance premium is charged by the engine",
             )
             assertSuccessMessage(
                 party,
-                expectedLine = "Куплено: Машина, уровень $upgradeLevel, со страховкой",
+                expectedLine = "Куплено: ${AssetNames.displayName(upgradeKey)}, со страховкой",
             )
-            assertMarketSections(party, LevelAsset.CAR, upgradeLevel, upgradePrice)
+            assertMarketSections(party, LevelAsset.CAR, upgradeKey, upgradePrice)
 
             // Понижение без страховки: зачёт текущей стоимости возвращает разницу на баланс.
             val beforeDowngrade = party.engine.state.value
-            val downgradePrice = beforeDowngrade.prices.carValue(initialLevel)
-            assertTrue(downgradePrice < beforeDowngrade.estate.carValue)
+            val downgradePrice = beforeDowngrade.assetOffers.cars
+                .single { offer -> offer.key == initialKey }
+                .price
+            assertTrue(downgradePrice < beforeDowngrade.estate.car.value)
             val drawsBeforeDowngrade = party.random.totalDraws
-            purchaseThroughMarket(party, LevelAsset.CAR, initialLevel, insured = false)
+            purchaseThroughMarket(party, initialKey, insured = false)
             val afterDowngrade = party.engine.state.value
             assertEquals(drawsBeforeDowngrade + 1, party.random.totalDraws)
             assertEquals(
-                MoneyMath.normalize(beforeDowngrade.player.balance + beforeDowngrade.estate.carValue - downgradePrice),
+                MoneyMath.normalize(
+                    beforeDowngrade.player.balance + beforeDowngrade.estate.car.value - downgradePrice,
+                ),
                 afterDowngrade.player.balance,
             )
-            assertEquals(initialLevel, afterDowngrade.estate.carLevel)
-            assertEquals(downgradePrice, afterDowngrade.estate.carValue)
-            assertFalse(afterDowngrade.estate.carInsurance.insured)
+            assertEquals(initialKey, afterDowngrade.estate.car.key)
+            assertEquals(downgradePrice, afterDowngrade.estate.car.value)
+            assertFalse(afterDowngrade.estate.car.insurance.insured)
             assertSuccessMessage(
                 party,
-                expectedLine = "Куплено: Машина, уровень $initialLevel, без страховки",
+                expectedLine = "Куплено: ${AssetNames.displayName(initialKey)}, без страховки",
             )
-            assertMarketSections(party, LevelAsset.CAR, initialLevel, downgradePrice)
+            assertMarketSections(party, LevelAsset.CAR, initialKey, downgradePrice)
 
             assertEquals(listOf(TickerCall.PAUSE), party.ticker.calls)
             assertTrue(party.component.paused.value)
@@ -196,53 +205,52 @@ class MarketEndToEndTest {
     }
 
     @Test
-    fun `live purchase from level zero after selling through live engine buys at full price`() {
+    fun `live purchase after selling through live engine buys at full price`() {
         withLiveParty { party ->
             val start = party.engine.state.value
             val saleResult = party.engine.trade(EstateTradeIntent.SellLevelAsset(LevelAsset.CAR))
             assertEquals(EstateTradeResult.Accepted, saleResult)
             val afterSale = party.engine.state.value
-            assertEquals(0, afterSale.estate.carLevel)
-            assertEquals(0, afterSale.estate.carValue.compareTo(BigDecimal.ZERO))
+            assertNull(afterSale.estate.car.key)
+            assertEquals(0, afterSale.estate.car.value.compareTo(BigDecimal.ZERO))
             assertEquals(
-                MoneyMath.normalize(start.player.balance + start.estate.carValue),
+                MoneyMath.normalize(start.player.balance + start.estate.car.value),
                 afterSale.player.balance,
             )
 
-            val targetLevel = assertNotNull(
-                MarketPanelState.LEVELS
-                    .filter { level ->
-                        val price = afterSale.prices.carValue(level)
-                        price.signum() > 0 && price < afterSale.player.balance
-                    }
-                    .minByOrNull { level -> afterSale.prices.carValue(level) },
-                "live snapshot must have an affordable car level after selling the car",
+            val targetOffer = assertNotNull(
+                afterSale.assetOffers.cars
+                    .filter { offer -> offer.price < afterSale.player.balance }
+                    .minByOrNull { offer -> offer.price },
+                "live snapshot must have an affordable car offer after selling the car",
             )
-            val targetPrice = afterSale.prices.carValue(targetLevel)
+            val targetKey = targetOffer.key
+            val targetPrice = targetOffer.price
 
             party.component.openMarketPanel()
             val beforePanel = assertNotNull(party.component.marketPanel.value)
-            assertEquals(0, beforePanel.sections.car.currentLevel)
+            assertNull(beforePanel.sections.car.currentKey)
+            assertNull(beforePanel.sections.car.currentName)
             assertEquals("0", beforePanel.sections.car.currentValue)
-            assertTrue(beforePanel.sections.car.levels.first { it.level == targetLevel }.selectable)
+            assertTrue(beforePanel.sections.car.offers.any { offer -> offer.key == targetKey })
 
             val drawsBefore = party.random.totalDraws
-            purchaseThroughMarket(party, LevelAsset.CAR, targetLevel, insured = false)
+            purchaseThroughMarket(party, targetKey, insured = false)
             val afterPurchase = party.engine.state.value
             assertEquals(drawsBefore + 1, party.random.totalDraws)
             assertEquals(
                 MoneyMath.normalize(afterSale.player.balance - targetPrice),
                 afterPurchase.player.balance,
-                "a level zero car gives no trade-in credit",
+                "an absent car gives no trade-in credit",
             )
-            assertEquals(targetLevel, afterPurchase.estate.carLevel)
-            assertEquals(targetPrice, afterPurchase.estate.carValue)
-            assertFalse(afterPurchase.estate.carInsurance.insured)
+            assertEquals(targetKey, afterPurchase.estate.car.key)
+            assertEquals(targetPrice, afterPurchase.estate.car.value)
+            assertFalse(afterPurchase.estate.car.insurance.insured)
             assertSuccessMessage(
                 party,
-                expectedLine = "Куплено: Машина, уровень $targetLevel, без страховки",
+                expectedLine = "Куплено: ${AssetNames.displayName(targetKey)}, без страховки",
             )
-            assertMarketSections(party, LevelAsset.CAR, targetLevel, targetPrice)
+            assertMarketSections(party, LevelAsset.CAR, targetKey, targetPrice)
             assertEquals(listOf(TickerCall.PAUSE), party.ticker.calls)
         }
     }
@@ -260,15 +268,17 @@ class MarketEndToEndTest {
             val before = party.engine.state.value
             assertEquals(MoneyMath.ofCents(1), before.player.balance)
 
-            val targetLevel = before.estate.houseLevel
-            val targetPrice = before.prices.houseValue(targetLevel)
+            val targetKey = assertNotNull(before.estate.house.key)
+            val targetOffer = before.assetOffers.houses.single { offer -> offer.key == targetKey }
+            val targetPrice = targetOffer.price
+            val targetPriceText = PartyMoneyFormat.formatGrobels(targetPrice)
             assertTrue(targetPrice.signum() > 0)
-            assertTrue(before.estate.houseValue.compareTo(targetPrice) == 0)
+            assertTrue(before.estate.house.value.compareTo(targetPrice) == 0)
 
             party.component.openMarketPanel()
-            party.component.selectMarketLevel(LevelAsset.HOUSE, targetLevel)
+            party.component.selectMarketOffer(targetKey)
             assertEquals(
-                MarketStep.Confirmation(LevelAsset.HOUSE, targetLevel),
+                MarketStep.Confirmation(LevelAsset.HOUSE, targetKey, targetPriceText),
                 party.component.marketPanel.value?.step,
             )
             party.component.confirmMarketStep()
@@ -276,7 +286,7 @@ class MarketEndToEndTest {
             assertEquals(MarketMessages.INSURANCE_HOUSE_QUESTION, insurance.question)
             assertEquals("Вы не хотели бы застраховать дом [1- да]", insurance.prompt)
             assertEquals(
-                MarketStep.Insurance(LevelAsset.HOUSE, targetLevel),
+                MarketStep.Insurance(LevelAsset.HOUSE, targetKey, targetPriceText),
                 party.component.marketPanel.value?.step,
             )
             assertSame(before, party.engine.state.value, "steps before the engine call must not change the snapshot")
@@ -286,10 +296,10 @@ class MarketEndToEndTest {
             val after = party.engine.state.value
             assertEquals(drawsBefore + 1, party.random.totalDraws)
             assertNotSame(before, after)
-            assertEquals(targetLevel, after.estate.houseLevel)
-            assertEquals(targetPrice, after.estate.houseValue)
-            assertTrue(after.estate.houseInsurance.insured)
-            assertTrue(after.estate.houseInsurance.coveragePercent in 80..104)
+            assertEquals(targetKey, after.estate.house.key)
+            assertEquals(targetPrice, after.estate.house.value)
+            assertTrue(after.estate.house.insurance.insured)
+            assertTrue(after.estate.house.insurance.coveragePercent in 80..104)
             assertTrue(
                 after.player.balance < BigDecimal.ZERO,
                 "premium is charged without a funds check; negative balance is allowed",
@@ -298,13 +308,17 @@ class MarketEndToEndTest {
 
             val message = assertNotNull(party.component.message.value)
             assertNull(message.title)
-            assertEquals("Куплено: Дом, уровень $targetLevel, со страховкой", message.line)
+            assertEquals(
+                "Куплено: ${AssetNames.displayName(targetKey)}, со страховкой",
+                message.line,
+            )
             assertFalse(message.line.contains("преми", ignoreCase = true), "success must not name the premium")
             val panel = assertNotNull(party.component.marketPanel.value)
             assertEquals(MarketStep.Sections, panel.step)
             assertFalse(panel.hasOpenStep)
-            assertEquals(targetLevel, panel.sections.house.currentLevel)
-            assertEquals(PartyMoneyFormat.formatGrobels(targetPrice), panel.sections.house.currentValue)
+            assertEquals(targetKey, panel.sections.house.currentKey)
+            assertEquals(AssetNames.displayName(targetKey), panel.sections.house.currentName)
+            assertEquals(targetPriceText, panel.sections.house.currentValue)
             assertEquals(listOf(TickerCall.PAUSE), party.ticker.calls)
             assertTrue(party.component.paused.value)
 
@@ -321,19 +335,22 @@ class MarketEndToEndTest {
 
     @Test
     fun `broken car model rejection on live engine shows mechanic message and consumes no random`() {
-        val brokenLevel = 2
-        withLiveParty(startSession = { session -> session.withBrokenCarModel(brokenLevel) }) { party ->
+        withLiveParty(startSession = { session ->
+            session.withBrokenCarOffer(session.assetOffers.cars.first().key)
+        }) { party ->
             val before = party.engine.state.value
+            val brokenKey = before.assetOffers.cars.single { offer -> offer.brokenModel }.key
             val drawsBefore = party.random.totalDraws
 
             party.component.openMarketPanel()
             val row = assertNotNull(party.component.marketPanel.value)
-                .sections.car.levels.first { level -> level.level == brokenLevel }
+                .sections.car.offers.first { offer -> offer.key == brokenKey }
             assertTrue(row.brokenModel)
             assertEquals(MarketMessages.BROKEN_CAR, row.brokenLabel)
-            assertTrue(row.selectable, "broken car level remains selectable; the engine keeps authority")
+            assertEquals("Эта машина сломана!", row.brokenLabel)
+            assertEquals(brokenKey, row.key, "broken car offer remains selectable; the engine keeps authority")
 
-            purchaseThroughMarket(party, LevelAsset.CAR, brokenLevel, insured = true)
+            purchaseThroughMarket(party, brokenKey, insured = true)
 
             assertSame(before, party.engine.state.value, "engine rejection keeps the snapshot unchanged")
             assertEquals(drawsBefore, party.random.totalDraws, "rejected purchase consumes no random draw")
@@ -366,27 +383,34 @@ class MarketEndToEndTest {
             )
             val before = party.engine.state.value
             val candidate = assertNotNull(
-                LevelAsset.entries
-                    .flatMap { asset ->
+                listOf(
+                    LevelAsset.CAR to before.assetOffers.cars,
+                    LevelAsset.HOUSE to before.assetOffers.houses,
+                )
+                    .flatMap { (asset, offers) ->
                         val limit = before.player.balance + before.assetValue(asset)
-                        MarketPanelState.LEVELS
-                            .filter { level -> before.assetPrice(asset, level) >= limit }
-                            .map { level -> asset to level }
+                        offers
+                            .filter { offer -> offer.price >= limit }
+                            .map { offer -> asset to offer }
                     }
-                    .firstOrNull { (asset, level) -> before.assetPrice(asset, level).signum() > 0 },
-                "live snapshot must have an unaffordable positive-priced level",
+                    .firstOrNull(),
+                "live snapshot must have an unaffordable offer",
             )
-            val (asset, targetLevel) = candidate
+            val (asset, targetOffer) = candidate
+            val targetKey = targetOffer.key
+            val targetPriceText = PartyMoneyFormat.formatGrobels(targetOffer.price)
             val drawsBefore = party.random.totalDraws
 
             party.component.openMarketPanel()
-            party.component.selectMarketLevel(asset, targetLevel)
+            party.component.selectMarketOffer(targetKey)
             val confirmation = assertNotNull(party.component.marketPanel.value?.confirmation)
             assertEquals(asset, confirmation.asset)
-            assertEquals(targetLevel, confirmation.targetLevel)
+            assertEquals(targetKey, confirmation.targetKey)
+            assertEquals(AssetNames.displayName(targetKey), confirmation.targetName)
+            assertEquals(targetPriceText, confirmation.targetPrice)
             party.component.confirmMarketStep()
             assertEquals(
-                MarketStep.Insurance(asset, targetLevel),
+                MarketStep.Insurance(asset, targetKey, targetPriceText),
                 party.component.marketPanel.value?.step,
                 "UI must not pre-check affordability before the engine call",
             )
@@ -412,41 +436,61 @@ class MarketEndToEndTest {
     }
 
     @Test
-    fun `zero priced level never opens a step while live engine rejects level unavailable`() {
-        val zeroLevel = 3
+    fun `absent offers are not shown and unknown keys never open a step while live engine rejects unavailable`() {
+        var omittedCarKey = ""
+        var omittedHouseKey = ""
         withLiveParty(startSession = { session ->
-            val carPrices = session.prices.carByLevel.toMutableList().also { prices ->
-                prices[zeroLevel - 1] = MoneyMath.of(0)
-            }
-            session.copy(prices = session.prices.copy(carByLevel = carPrices))
+            omittedCarKey = session.assetOffers.cars.first().key
+            omittedHouseKey = session.assetOffers.houses.first().key
+            session.copy(
+                assetOffers = session.assetOffers.copy(
+                    cars = session.assetOffers.cars.filterNot { offer -> offer.key == omittedCarKey },
+                    houses = session.assetOffers.houses.filterNot { offer -> offer.key == omittedHouseKey },
+                ),
+            )
         }) { party ->
             val before = party.engine.state.value
             val drawsBefore = party.random.totalDraws
 
             party.component.openMarketPanel()
             val panel = assertNotNull(party.component.marketPanel.value)
-            val row = panel.sections.car.levels.first { level -> level.level == zeroLevel }
-            assertEquals(MarketPanelState.UNAVAILABLE_PRICE, row.price)
-            assertFalse(row.selectable)
-            party.component.selectMarketLevel(LevelAsset.CAR, zeroLevel)
-            assertSame(panel, party.component.marketPanel.value, "zero price must not open a step")
+            assertEquals(
+                before.assetOffers.cars.map { offer -> offer.key },
+                panel.sections.car.offers.map { offer -> offer.key },
+            )
+            assertEquals(
+                before.assetOffers.houses.map { offer -> offer.key },
+                panel.sections.house.offers.map { offer -> offer.key },
+            )
+            assertFalse(panel.sections.car.offers.any { offer -> offer.key == omittedCarKey })
+            assertFalse(panel.sections.house.offers.any { offer -> offer.key == omittedHouseKey })
+            (panel.sections.car.offers + panel.sections.house.offers).forEach { offer ->
+                assertTrue(offer.price.isNotEmpty())
+                assertTrue(offer.price.all(Char::isDigit), "only positive prices are shown: ${offer.price}")
+                assertFalse(offer.price.contains("—"), "dash price is impossible: ${offer.price}")
+            }
+            party.component.selectMarketOffer(omittedCarKey)
+            party.component.selectMarketOffer(omittedHouseKey)
+            party.component.selectMarketOffer("car.unknown")
+            assertSame(panel, party.component.marketPanel.value, "missing or unknown key must not open a step")
             assertEquals(MarketStep.Sections, party.component.marketPanel.value?.step)
             assertNull(party.component.message.value)
 
             val directIntents = listOf(
-                EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, zeroLevel, insurance = false),
-                EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, 0, insurance = false),
-                EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, 12, insurance = true),
+                EstateTradeIntent.BuyLevelAsset(key = omittedCarKey, insurance = false),
+                EstateTradeIntent.BuyLevelAsset(key = omittedHouseKey, insurance = false),
+                EstateTradeIntent.BuyLevelAsset(key = "car.unknown", insurance = false),
+                EstateTradeIntent.BuyLevelAsset(key = "property.12", insurance = true),
             )
             directIntents.forEach { intent ->
                 assertEquals(
                     EstateTradeResult.Rejected(EstateTradeRejectionReason.LEVEL_UNAVAILABLE),
                     party.engine.trade(intent),
-                    "live engine rejects level unavailable: $intent",
+                    "live engine rejects unavailable offer key: $intent",
                 )
                 assertSame(before, party.engine.state.value, "level unavailable rejection keeps the snapshot: $intent")
             }
-            assertEquals(drawsBefore, party.random.totalDraws, "level unavailable rejections consume no random")
+            assertEquals(drawsBefore, party.random.totalDraws, "unavailable rejections consume no random")
             assertEquals(
                 MarketOperationMessages.rejected(EstateTradeRejectionReason.LEVEL_UNAVAILABLE).title,
                 EstateMessages.SORRY,
@@ -462,13 +506,15 @@ class MarketEndToEndTest {
 
     @Test
     fun `live engine produces every rejection reason and maps it to canonical market message`() {
-        val brokenLevel = 2
-        withLiveParty(startSession = { session -> session.withBrokenCarModel(brokenLevel) }) { party ->
+        withLiveParty(startSession = { session ->
+            session.withBrokenCarOffer(session.assetOffers.cars.first().key)
+        }) { party ->
+            val brokenKey = party.engine.state.value.assetOffers.cars.single { offer -> offer.brokenModel }.key
             val drawsAtStart = party.random.totalDraws
             val rejectedCases = listOf(
-                EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, brokenLevel, insurance = false) to
+                EstateTradeIntent.BuyLevelAsset(key = brokenKey, insurance = false) to
                     EstateTradeRejectionReason.BROKEN_CAR_MODEL,
-                EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, 0, insurance = false) to
+                EstateTradeIntent.BuyLevelAsset(key = "property.00", insurance = false) to
                     EstateTradeRejectionReason.LEVEL_UNAVAILABLE,
                 EstateTradeIntent.BuyStockAsset(StockAsset.OIL, 1_000_000.0) to
                     EstateTradeRejectionReason.INSUFFICIENT_FUNDS,
@@ -493,6 +539,8 @@ class MarketEndToEndTest {
             )
             val afterSale = party.engine.state.value
             assertNotSame(beforeSale, afterSale)
+            assertNull(afterSale.estate.car.key)
+            assertEquals(0, afterSale.estate.car.value.compareTo(BigDecimal.ZERO))
             assertEquals(drawsAtStart, party.random.totalDraws, "sale consumes no random")
             val beforeAbsentSale = party.engine.state.value
             assertEquals(
@@ -524,8 +572,9 @@ class MarketEndToEndTest {
 
     @Test
     fun `successful insured purchase uses one random draw and rejection does not shift the sequence`() {
-        val brokenLevel = 2
-        val brokenWorld: (GameSession) -> GameSession = { session -> session.withBrokenCarModel(brokenLevel) }
+        val brokenWorld: (GameSession) -> GameSession = { session ->
+            session.withBrokenCarOffer(session.assetOffers.cars.first().key)
+        }
         var rejectedThenPurchased: GameSession? = null
 
         withLiveParty(startSession = brokenWorld) { party ->
@@ -533,8 +582,9 @@ class MarketEndToEndTest {
             val doubleDrawsAtStart = party.random.doubleDraws
             val intDrawsAtStart = party.random.intDraws
             val start = party.engine.state.value
+            val brokenKey = start.assetOffers.cars.single { offer -> offer.brokenModel }.key
             party.component.openMarketPanel()
-            party.component.selectMarketLevel(LevelAsset.CAR, brokenLevel)
+            party.component.selectMarketOffer(brokenKey)
             party.component.confirmMarketStep()
             assertEquals(drawsAtStart, party.random.totalDraws, "steps before the engine call consume no random")
             party.component.answerMarketInsurance(insured = true)
@@ -547,9 +597,9 @@ class MarketEndToEndTest {
             party.component.confirmCurrentMessage()
             assertNull(party.component.message.value)
 
-            val targetLevel = start.estate.houseLevel
-            val targetPrice = start.prices.houseValue(targetLevel)
-            purchaseThroughMarket(party, LevelAsset.HOUSE, targetLevel, insured = true)
+            val targetKey = assertNotNull(start.estate.house.key)
+            val targetPrice = start.assetOffers.houses.single { offer -> offer.key == targetKey }.price
+            purchaseThroughMarket(party, targetKey, insured = true)
             assertEquals(
                 drawsAtStart + 1,
                 party.random.totalDraws,
@@ -562,9 +612,9 @@ class MarketEndToEndTest {
             )
             assertEquals(intDrawsAtStart, party.random.intDraws, "purchase consumes no integer draws")
             val after = party.engine.state.value
-            assertEquals(targetLevel, after.estate.houseLevel)
-            assertEquals(targetPrice, after.estate.houseValue)
-            assertTrue(after.estate.houseInsurance.insured)
+            assertEquals(targetKey, after.estate.house.key)
+            assertEquals(targetPrice, after.estate.house.value)
+            assertTrue(after.estate.house.insurance.insured)
             rejectedThenPurchased = after
             party.component.confirmCurrentMessage()
             party.component.closeMarketPanel()
@@ -574,8 +624,8 @@ class MarketEndToEndTest {
         withLiveParty(startSession = brokenWorld) { party ->
             val drawsAtStart = party.random.totalDraws
             party.component.openMarketPanel()
-            val targetLevel = party.engine.state.value.estate.houseLevel
-            purchaseThroughMarket(party, LevelAsset.HOUSE, targetLevel, insured = true)
+            val targetKey = assertNotNull(party.engine.state.value.estate.house.key)
+            purchaseThroughMarket(party, targetKey, insured = true)
             assertEquals(drawsAtStart + 1, party.random.totalDraws)
             reference = party.engine.state.value
             party.component.confirmCurrentMessage()
@@ -615,19 +665,24 @@ class MarketEndToEndTest {
 
             val beforePurchase = party.engine.state.value
             assertTrue(beforePurchase.player.balance.signum() > 0)
-            val targetLevel = beforePurchase.estate.carLevel
-            val targetPrice = beforePurchase.prices.carValue(targetLevel)
-            val intent = EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel, insurance = false)
-            component.selectMarketLevel(LevelAsset.CAR, targetLevel)
+            val targetKey = assertNotNull(beforePurchase.estate.car.key)
+            val targetPrice = beforePurchase.assetOffers.cars
+                .single { offer -> offer.key == targetKey }
+                .price
+            val intent = EstateTradeIntent.BuyLevelAsset(key = targetKey, insurance = false)
+            component.selectMarketOffer(targetKey)
             component.confirmMarketStep()
             component.answerMarketInsurance(insured = false)
 
             val afterPurchase = party.engine.state.value
             assertEquals(
-                MoneyMath.normalize(beforePurchase.player.balance + beforePurchase.estate.carValue - targetPrice),
+                MoneyMath.normalize(
+                    beforePurchase.player.balance + beforePurchase.estate.car.value - targetPrice,
+                ),
                 afterPurchase.player.balance,
             )
-            assertEquals(targetLevel, afterPurchase.estate.carLevel)
+            assertEquals(targetKey, afterPurchase.estate.car.key)
+            assertEquals(targetPrice, afterPurchase.estate.car.value)
             assertEquals(monthMessage, component.message.value, "purchase result queues behind the open report")
             val panel = assertNotNull(component.marketPanel.value, "the window stays open")
             assertEquals(MarketStep.Sections, panel.step)
@@ -638,7 +693,10 @@ class MarketEndToEndTest {
             val purchaseMessage = assertNotNull(component.message.value, "the queued purchase result comes next")
             assertEquals(MarketOperationMessages.accepted(intent, afterPurchase), purchaseMessage)
             assertNull(purchaseMessage.title)
-            assertEquals("Куплено: Машина, уровень $targetLevel, без страховки", purchaseMessage.line)
+            assertEquals(
+                "Куплено: ${AssetNames.displayName(targetKey)}, без страховки",
+                purchaseMessage.line,
+            )
             assertNull(purchaseMessage.payoutReport)
 
             component.confirmCurrentMessage()
@@ -659,16 +717,16 @@ class MarketEndToEndTest {
     fun `live insurance flag after purchase updates from snapshot and stays on reopen`() {
         withLiveParty { party ->
             val component = party.component
-            val targetLevel = party.engine.state.value.estate.carLevel
+            val targetKey = assertNotNull(party.engine.state.value.estate.car.key)
             component.openMarketPanel()
             val startPanel = assertNotNull(component.marketPanel.value)
             assertFalse(startPanel.sections.car.insured)
             assertEquals(MarketMessages.INSURANCE_FACT_LABEL, startPanel.sections.car.insuranceLabel)
             assertEquals(MarketMessages.INSURANCE_UNINSURED, startPanel.sections.car.insuranceStatus)
 
-            purchaseThroughMarket(party, LevelAsset.CAR, targetLevel, insured = true)
+            purchaseThroughMarket(party, targetKey, insured = true)
 
-            assertTrue(party.engine.state.value.estate.carInsurance.insured)
+            assertTrue(party.engine.state.value.estate.car.insurance.insured)
             val insuredPanel = assertNotNull(component.marketPanel.value)
             assertTrue(insuredPanel.sections.car.insured)
             assertEquals(MarketMessages.INSURANCE_INSURED, insuredPanel.sections.car.insuranceStatus)
@@ -676,15 +734,15 @@ class MarketEndToEndTest {
             assertFalse(insuredPanel.sections.house.insured, "the other asset keeps its snapshot flag")
             val insuredMessage = assertNotNull(component.message.value)
             assertEquals(
-                "Куплено: Машина, уровень $targetLevel, со страховкой",
+                "Куплено: ${AssetNames.displayName(targetKey)}, со страховкой",
                 insuredMessage.line,
             )
             component.confirmCurrentMessage()
             assertNull(component.message.value)
 
-            purchaseThroughMarket(party, LevelAsset.CAR, targetLevel, insured = false)
+            purchaseThroughMarket(party, targetKey, insured = false)
 
-            assertFalse(party.engine.state.value.estate.carInsurance.insured)
+            assertFalse(party.engine.state.value.estate.car.insurance.insured)
             val uninsuredPanel = assertNotNull(component.marketPanel.value)
             assertFalse(uninsuredPanel.sections.car.insured)
             assertEquals(MarketMessages.INSURANCE_UNINSURED, uninsuredPanel.sections.car.insuranceStatus)
@@ -699,15 +757,15 @@ class MarketEndToEndTest {
             assertFalse(reopenedUninsured.sections.car.insured)
             assertEquals(MarketMessages.INSURANCE_UNINSURED, reopenedUninsured.sections.car.insuranceStatus)
 
-            purchaseThroughMarket(party, LevelAsset.CAR, targetLevel, insured = true)
+            purchaseThroughMarket(party, targetKey, insured = true)
 
-            assertTrue(party.engine.state.value.estate.carInsurance.insured)
+            assertTrue(party.engine.state.value.estate.car.insurance.insured)
             val refreshedPanel = assertNotNull(component.marketPanel.value)
             assertTrue(refreshedPanel.sections.car.insured)
             assertEquals(MarketMessages.INSURANCE_INSURED, refreshedPanel.sections.car.insuranceStatus)
             val refreshedMessage = assertNotNull(component.message.value)
             assertEquals(
-                "Куплено: Машина, уровень $targetLevel, со страховкой",
+                "Куплено: ${AssetNames.displayName(targetKey)}, со страховкой",
                 refreshedMessage.line,
             )
             component.confirmCurrentMessage()
@@ -719,7 +777,8 @@ class MarketEndToEndTest {
             val reopenedInsured = assertNotNull(component.marketPanel.value)
             assertTrue(reopenedInsured.sections.car.insured)
             assertEquals(MarketMessages.INSURANCE_INSURED, reopenedInsured.sections.car.insuranceStatus)
-            assertEquals(targetLevel, reopenedInsured.sections.car.currentLevel)
+            assertEquals(targetKey, reopenedInsured.sections.car.currentKey)
+            assertEquals(AssetNames.displayName(targetKey), reopenedInsured.sections.car.currentName)
         }
     }
 
@@ -806,69 +865,59 @@ class MarketEndToEndTest {
 
     private fun assertSection(section: MarketSectionState, asset: LevelAsset, session: GameSession) {
         assertEquals(asset, section.asset)
-        val estate = session.estate
-        val expectedInsured = when (asset) {
-            LevelAsset.CAR -> {
-                assertEquals(estate.carLevel, section.currentLevel)
-                assertEquals(PartyMoneyFormat.formatGrobels(estate.carValue), section.currentValue)
-                estate.carInsurance.insured
-            }
-
-            LevelAsset.HOUSE -> {
-                assertEquals(estate.houseLevel, section.currentLevel)
-                assertEquals(PartyMoneyFormat.formatGrobels(estate.houseValue), section.currentValue)
-                estate.houseInsurance.insured
-            }
-        }
-        assertEquals(expectedInsured, section.insured, "insured flag for $asset")
+        val owned = session.ownedAsset(asset)
+        val offers = session.assetOffers.offers(asset)
+        assertEquals(owned.key, section.currentKey)
+        assertEquals(owned.key?.let { key -> AssetNames.displayName(key) }, section.currentName)
+        assertEquals(PartyMoneyFormat.formatGrobels(owned.value), section.currentValue)
+        assertEquals(owned.insurance.insured, section.insured, "insured flag for $asset")
         assertEquals(MarketMessages.INSURANCE_FACT_LABEL, section.insuranceLabel)
         assertEquals(
-            if (expectedInsured) MarketMessages.INSURANCE_INSURED else MarketMessages.INSURANCE_UNINSURED,
+            if (owned.insurance.insured) MarketMessages.INSURANCE_INSURED else MarketMessages.INSURANCE_UNINSURED,
             section.insuranceStatus,
             "insurance status for $asset",
         )
-        assertEquals(MarketPanelState.LEVELS.toList(), section.levels.map { level -> level.level })
+        assertEquals(offers.map { offer -> offer.key }, section.offers.map { offer -> offer.key })
         assertEquals(
-            MarketPanelState.LEVELS.map { level -> level.toString() },
-            section.levels.map { level -> level.label },
+            offers.map { offer -> AssetNames.displayName(offer.key) },
+            section.offers.map { offer -> offer.name },
         )
-        section.levels.forEach { level ->
-            val price = session.assetPrice(asset, level.level)
-            val expectedPrice = if (price.signum() > 0) {
-                PartyMoneyFormat.formatGrobels(price)
-            } else {
-                MarketPanelState.UNAVAILABLE_PRICE
-            }
-            assertEquals(expectedPrice, level.price, "price for $asset level ${level.level}")
-            assertEquals(price.signum() > 0, level.selectable, "availability for $asset level ${level.level}")
-            val expectedBroken = asset == LevelAsset.CAR && session.world.brokenCarModels[level.level]
-            assertEquals(expectedBroken, level.brokenModel, "broken flag for $asset level ${level.level}")
+        assertEquals(
+            offers.map { offer -> PartyMoneyFormat.formatGrobels(offer.price) },
+            section.offers.map { offer -> offer.price },
+        )
+        assertEquals(
+            offers.map { offer -> offer.brokenModel },
+            section.offers.map { offer -> offer.brokenModel },
+        )
+        section.offers.forEach { offer ->
+            assertTrue(offer.price.isNotEmpty(), "price for $asset ${offer.key} must not be empty")
+            assertTrue(offer.price.all(Char::isDigit), "price for $asset ${offer.key} must be positive")
+            assertFalse(offer.price.contains("—"), "dash price for $asset ${offer.key} is impossible")
             assertEquals(
-                if (expectedBroken) MarketMessages.BROKEN_CAR else null,
-                level.brokenLabel,
-                "broken label for $asset level ${level.level}",
+                if (offer.brokenModel) MarketMessages.BROKEN_CAR else null,
+                offer.brokenLabel,
+                "broken label for $asset ${offer.key}",
             )
         }
     }
 
-    private fun arrangeAffordableCarUpgrade(party: LiveParty): Int {
+    private fun arrangeAffordableCarUpgrade(party: LiveParty): String {
         val session = party.engine.state.value
-        val initialLevel = session.estate.carLevel
-        val initialValue = session.estate.carValue
-        val candidates = MarketPanelState.LEVELS
-            .filter { level -> level > initialLevel }
-            .filter { level ->
-                val price = session.prices.carValue(level)
-                price.signum() > 0 && price > initialValue
-            }
-            .sortedBy { level -> session.prices.carValue(level) }
+        val initialKey = assertNotNull(session.estate.car.key)
+        val initialValue = session.estate.car.value
+        val initialIndex = session.assetOffers.cars.indexOfFirst { offer -> offer.key == initialKey }
+        val candidates = session.assetOffers.cars
+            .drop(initialIndex + 1)
+            .filter { offer -> offer.price > initialValue }
+            .sortedBy { offer -> offer.price }
         val cheapest = assertNotNull(
             candidates.firstOrNull(),
-            "live snapshot must have a more expensive car level above current level",
+            "live snapshot must have a more expensive car offer above the current one",
         )
-        val cheapestPrice = session.prices.carValue(cheapest)
+        val cheapestPrice = cheapest.price
         if (beforePurchaseBalance(session) > cheapestPrice) {
-            return cheapest
+            return cheapest.key
         }
         val needed = MoneyMath.normalize(cheapestPrice - initialValue - session.player.balance + MoneyMath.of(1))
         val limit = MoneyMath.multiplyBy(session.player.balance, BigDecimal.valueOf(2L))
@@ -884,34 +933,48 @@ class MarketEndToEndTest {
             beforePurchaseBalance(afterLoan) > cheapestPrice,
             "selected car upgrade must be affordable on the live engine",
         )
-        return cheapest
+        return cheapest.key
     }
 
     private fun beforePurchaseBalance(session: GameSession): BigDecimal =
-        MoneyMath.normalize(session.player.balance + session.estate.carValue)
+        MoneyMath.normalize(session.player.balance + session.estate.car.value)
 
     private fun purchaseThroughMarket(
         party: LiveParty,
-        asset: LevelAsset,
-        targetLevel: Int,
+        key: String,
         insured: Boolean,
     ): EstateTradeIntent {
         val component = party.component
         assertNotNull(component.marketPanel.value, "market window must be open before purchase")
-        component.selectMarketLevel(asset, targetLevel)
+        val snapshot = party.engine.state.value
+        val carOffer = snapshot.assetOffers.cars.firstOrNull { offer -> offer.key == key }
+        val asset: LevelAsset
+        val priceText: String
+        if (carOffer != null) {
+            asset = LevelAsset.CAR
+            priceText = PartyMoneyFormat.formatGrobels(carOffer.price)
+        } else {
+            val houseOffer = assertNotNull(
+                snapshot.assetOffers.houses.firstOrNull { offer -> offer.key == key },
+                "offer $key must exist in the live snapshot",
+            )
+            asset = LevelAsset.HOUSE
+            priceText = PartyMoneyFormat.formatGrobels(houseOffer.price)
+        }
+        component.selectMarketOffer(key)
         assertEquals(
-            MarketStep.Confirmation(asset, targetLevel),
+            MarketStep.Confirmation(asset, key, priceText),
             component.marketPanel.value?.step,
-            "selecting level $targetLevel of $asset opens confirmation",
+            "selecting offer $key of $asset opens confirmation",
         )
         component.confirmMarketStep()
         assertEquals(
-            MarketStep.Insurance(asset, targetLevel),
+            MarketStep.Insurance(asset, key, priceText),
             component.marketPanel.value?.step,
             "confirming opens insurance without calling the engine",
         )
         component.answerMarketInsurance(insured = insured)
-        return EstateTradeIntent.BuyLevelAsset(asset, targetLevel, insurance = insured)
+        return EstateTradeIntent.BuyLevelAsset(key = key, insurance = insured)
     }
 
     private fun assertSuccessMessage(party: LiveParty, expectedLine: String) {
@@ -919,6 +982,7 @@ class MarketEndToEndTest {
         assertNull(message.title)
         assertEquals(expectedLine, message.line)
         assertFalse(message.line.contains("преми", ignoreCase = true), "success must not name the premium")
+        assertFalse(message.line.contains("уровень", ignoreCase = true), "success must not name a numeric level")
         val panel = assertNotNull(party.component.marketPanel.value, "the window stays open after success")
         assertEquals(MarketStep.Sections, panel.step, "steps close after success")
         assertFalse(panel.hasOpenStep)
@@ -932,12 +996,13 @@ class MarketEndToEndTest {
     private fun assertMarketSections(
         party: LiveParty,
         asset: LevelAsset,
-        expectedLevel: Int,
+        expectedKey: String,
         expectedValue: BigDecimal,
     ) {
         val panel = assertNotNull(party.component.marketPanel.value)
         val section = panel.sections.section(asset)
-        assertEquals(expectedLevel, section.currentLevel)
+        assertEquals(expectedKey, section.currentKey)
+        assertEquals(AssetNames.displayName(expectedKey), section.currentName)
         assertEquals(PartyMoneyFormat.formatGrobels(expectedValue), section.currentValue)
         val snapshot = party.engine.state.value
         assertEquals(snapshot.estate, party.engine.estate.value)
@@ -951,29 +1016,39 @@ class MarketEndToEndTest {
         )
     }
 
-    private fun GameSession.withBrokenCarModel(level: Int): GameSession =
-        copy(
-            world = world.copy(
-                brokenCarModels = List(World.BROKEN_CAR_MODELS_COUNT) { index -> index == level },
+    private fun GameSession.ownedAsset(asset: LevelAsset) =
+        when (asset) {
+            LevelAsset.CAR -> estate.car
+            LevelAsset.HOUSE -> estate.house
+        }
+
+    private fun AssetOffers.offers(asset: LevelAsset) =
+        when (asset) {
+            LevelAsset.CAR -> cars
+            LevelAsset.HOUSE -> houses
+        }
+
+    private fun GameSession.withBrokenCarOffer(key: String): GameSession {
+        require(assetOffers.cars.any { offer -> offer.key == key }) { "car offer $key must exist in the snapshot" }
+        return copy(
+            assetOffers = assetOffers.copy(
+                cars = assetOffers.cars.map { offer ->
+                    if (offer.key == key) offer.copy(brokenModel = true) else offer
+                },
             ),
         )
+    }
 
     private fun GameSession.assetValue(asset: LevelAsset): BigDecimal =
         when (asset) {
-            LevelAsset.CAR -> estate.carValue
-            LevelAsset.HOUSE -> estate.houseValue
-        }
-
-    private fun GameSession.assetPrice(asset: LevelAsset, level: Int): BigDecimal =
-        when (asset) {
-            LevelAsset.CAR -> prices.carValue(level)
-            LevelAsset.HOUSE -> prices.houseValue(level)
+            LevelAsset.CAR -> estate.car.value
+            LevelAsset.HOUSE -> estate.house.value
         }
 
     private fun GameSession.assetInsured(asset: LevelAsset): Boolean =
         when (asset) {
-            LevelAsset.CAR -> estate.carInsurance.insured
-            LevelAsset.HOUSE -> estate.houseInsurance.insured
+            LevelAsset.CAR -> estate.car.insurance.insured
+            LevelAsset.HOUSE -> estate.house.insurance.insured
         }
 
     private fun advanceTo(engine: GameEngine, target: LocalDate) {

@@ -4,6 +4,9 @@ import java.lang.reflect.Modifier
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import net.averkhoglyad.commersant.core.application.startup.StartGameConfig
+import net.averkhoglyad.commersant.core.application.startup.startNewGame
+import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -349,11 +352,10 @@ class AssetNamesTest {
     }
 
     @Test
-    fun `asset names and keys are defined only in AssetNames across production sources`() {
+    fun `asset names and house fragments are defined only in AssetNames across production sources`() {
         val root = repositoryRoot()
         val assetNames = root.resolve(ASSET_NAMES_PATH).toAbsolutePath().normalize()
         val forbiddenNames = canonicalCarNames.map { (_, name) -> name.trimEnd() }
-        val forbiddenKeyPrefixes = listOf("\"car.", "\"property.")
         val forbiddenFragments = listOf("-комнатный", "-комн. -")
 
         val violations = productionSources(root)
@@ -361,12 +363,69 @@ class AssetNamesTest {
             .flatMap { path ->
                 val code = stripKotlinComments(Files.readString(path))
                 val relative = root.relativize(path).toString().replace('\\', '/')
-                (forbiddenNames + forbiddenFragments + forbiddenKeyPrefixes)
+                (forbiddenNames + forbiddenFragments)
                     .filter { token -> code.contains(token) }
                     .map { token -> "$relative: $token" }
             }
 
-        assertEquals(emptyList(), violations, "наименования и ключи активов определены только в AssetNames")
+        assertEquals(emptyList(), violations, "наименования и фрагменты активов определены только в AssetNames")
+    }
+
+    @Test
+    fun `asset key literals are defined only in AssetNames and the internal core catalog`() {
+        val root = repositoryRoot()
+        val assetNames = root.resolve(ASSET_NAMES_PATH).toAbsolutePath().normalize()
+        val coreCatalog = root.resolve(CORE_KEY_CATALOG_PATH).toAbsolutePath().normalize()
+        val keys = declaredTable("carNames").keys + declaredTable("propertyNames").keys
+
+        val violations = productionSources(root)
+            .filter { path ->
+                val normalized = path.toAbsolutePath().normalize()
+                normalized != assetNames && normalized != coreCatalog
+            }
+            .flatMap { path ->
+                val code = stripKotlinComments(Files.readString(path))
+                val relative = root.relativize(path).toString().replace('\\', '/')
+                keys
+                    .filter { key -> code.contains("\"$key\"") }
+                    .map { key -> "$relative: $key" }
+            }
+
+        assertEquals(
+            emptyList(),
+            violations,
+            "строковые ключи объявлены только в AssetNames и внутреннем каталоге ядра",
+        )
+    }
+
+    @Test
+    fun `every engine offer key resolves in AssetNames and every AssetNames key is offered by the engine`() {
+        val session = startNewGame(
+            PlayerNameDefaults.DEFAULT,
+            StartGameConfig(),
+            SeededRandomSource(seed = 42),
+        )
+        val engineCarKeys = session.assetOffers.cars.map { offer -> offer.key }
+        val engineHouseKeys = session.assetOffers.houses.map { offer -> offer.key }
+        val engineKeys = (engineCarKeys + engineHouseKeys).toSet()
+
+        assertEquals(carKeys, engineCarKeys, "предложения авто покрывают все автомобильные ключи AssetNames")
+        assertEquals(propertyKeys, engineHouseKeys, "предложения домов покрывают все ключи домов AssetNames")
+        assertEquals(
+            (carKeys + propertyKeys).toSet(),
+            engineKeys,
+            "набор ключей предложений движка совпадает с набором ключей AssetNames",
+        )
+        engineCarKeys.forEach { key ->
+            val name = assertNotNull(AssetNames.carName(key), "ключ предложения авто есть в AssetNames: $key")
+            assertTrue(name.isNotBlank(), "наименование авто не пустое: $key")
+            assertEquals(AssetNames.displayName(key), name, "displayName для авто: $key")
+        }
+        engineHouseKeys.forEach { key ->
+            val name = assertNotNull(AssetNames.propertyName(key), "ключ предложения дома есть в AssetNames: $key")
+            assertTrue(name.isNotBlank(), "наименование дома не пустое: $key")
+            assertEquals(AssetNames.displayName(key), name, "displayName для дома: $key")
+        }
     }
 
     @Test
@@ -441,6 +500,9 @@ class AssetNamesTest {
     private companion object {
         const val ASSET_NAMES_PATH =
             "ui/shared/src/main/kotlin/net/averkhoglyad/commersant/ui/shared/content/AssetNames.kt"
+
+        const val CORE_KEY_CATALOG_PATH =
+            "core/src/main/kotlin/net/averkhoglyad/commersant/core/domain/session/AssetKeyCatalog.kt"
 
         val PRODUCTION_SOURCE_ROOTS = listOf(
             "core/src/main",

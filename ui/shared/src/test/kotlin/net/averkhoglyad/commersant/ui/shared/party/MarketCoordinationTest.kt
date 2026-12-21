@@ -29,7 +29,7 @@ class MarketCoordinationTest {
             assertNull(component.marketPanel.value)
 
             component.closeMarketPanel()
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             component.confirmMarketStep()
             component.cancelMarketStep()
 
@@ -258,10 +258,13 @@ class MarketCoordinationTest {
         PartyTestHarness().use { harness ->
             val component = harness.component
             component.openMarketPanel()
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             component.confirmMarketStep()
             val stepBefore = assertNotNull(component.marketPanel.value)
-            assertEquals(MarketStep.Insurance(LevelAsset.CAR, 3), stepBefore.step)
+            assertEquals(
+                MarketStep.Insurance(LevelAsset.CAR, CAR_OFFER_KEY, "3300"),
+                stepBefore.step,
+            )
             val snapshot = component.state.value
 
             harness.emitEvent(YearClosed(closedYear = 1999))
@@ -314,16 +317,16 @@ class MarketCoordinationTest {
             component.openMarketPanel()
             val snapshot = component.state.value
 
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             assertEquals(
-                MarketStep.Confirmation(LevelAsset.CAR, 3),
+                MarketStep.Confirmation(LevelAsset.CAR, CAR_OFFER_KEY, "3300"),
                 component.marketPanel.value?.step,
             )
             assertSame(snapshot, component.state.value, "opening the confirmation step must not change the snapshot")
 
             component.confirmMarketStep()
             assertEquals(
-                MarketStep.Insurance(LevelAsset.CAR, 3),
+                MarketStep.Insurance(LevelAsset.CAR, CAR_OFFER_KEY, "3300"),
                 component.marketPanel.value?.step,
             )
             assertSame(snapshot, component.state.value, "opening the insurance step must not change the snapshot")
@@ -365,10 +368,10 @@ class MarketCoordinationTest {
             val component = harness.component
             component.openMarketPanel()
             val snapshot = component.state.value
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             val confirmation = component.marketPanel.value
 
-            component.selectMarketLevel(LevelAsset.HOUSE, 2)
+            component.selectMarketOffer(HOUSE_OFFER_KEY)
 
             assertSame(confirmation, component.marketPanel.value)
             assertSame(snapshot, component.state.value)
@@ -376,7 +379,7 @@ class MarketCoordinationTest {
             component.confirmMarketStep()
             val insurance = component.marketPanel.value
 
-            component.selectMarketLevel(LevelAsset.HOUSE, 2)
+            component.selectMarketOffer(HOUSE_OFFER_KEY)
 
             assertSame(insurance, component.marketPanel.value)
             assertSame(snapshot, component.state.value)
@@ -390,7 +393,7 @@ class MarketCoordinationTest {
             val snapshot = component.state.value
 
             component.openMarketPanel()
-            component.selectMarketLevel(LevelAsset.HOUSE, 2)
+            component.selectMarketOffer(HOUSE_OFFER_KEY)
             component.confirmMarketStep()
             component.cancelMarketStep()
             component.closeMarketPanel()
@@ -402,3 +405,6 @@ class MarketCoordinationTest {
         }
     }
 }
+
+private const val CAR_OFFER_KEY = "car.moskvich-2141"
+private const val HOUSE_OFFER_KEY = "property.02"

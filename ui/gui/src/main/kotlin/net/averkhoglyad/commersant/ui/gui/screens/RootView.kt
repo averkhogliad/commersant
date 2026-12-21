@@ -74,7 +74,7 @@ fun RootView(
             marketPanel = child.component.marketPanel.collectAsState().value,
             onOpenMarketPanel = child.component::openMarketPanel,
             onCloseMarketPanel = child.component::closeMarketPanel,
-            onSelectMarketLevel = child.component::selectMarketLevel,
+            onSelectMarketOffer = child.component::selectMarketOffer,
             onConfirmMarketStep = child.component::confirmMarketStep,
             onAnswerMarketInsurance = child.component::answerMarketInsurance,
             onCancelMarketStep = child.component::cancelMarketStep,

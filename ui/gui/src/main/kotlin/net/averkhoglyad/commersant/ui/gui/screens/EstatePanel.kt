@@ -13,6 +13,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
 import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
 import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
@@ -29,7 +30,7 @@ import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
 import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
 import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat
-import java.math.BigDecimal
+import net.averkhoglyad.commersant.ui.shared.party.estateAssetRow
 import kotlin.math.roundToLong
 
 /** Тег модального оверлея панели имущества поверх доски экрана партии. */
@@ -44,10 +45,10 @@ internal const val ESTATE_TITLE_TAG: String = "estate-title"
 /** Тег значения баланса на панели имущества. */
 internal const val ESTATE_BALANCE_VALUE_TAG: String = "estate-balance-value"
 
-/** Тег значения авто: уровень и стоимость из снапшота. */
+/** Тег значения авто: наименование по ключу и стоимость из снапшота. */
 internal const val ESTATE_CAR_VALUE_TAG: String = "estate-car-value"
 
-/** Тег значения дома: уровень и стоимость из снапшота. */
+/** Тег значения дома: наименование по ключу и стоимость из снапшота. */
 internal const val ESTATE_HOUSE_VALUE_TAG: String = "estate-house-value"
 
 /** Тег значения запаса нефти. */
@@ -119,8 +120,8 @@ private const val ESTATE_AMOUNT_HINT_LABEL: String = "Введите колич�
 /** Хром адаптера: подсказка клавиш в футере окна имущества. */
 private const val ESTATE_FOOTER_HINT: String = "Enter — подтвердить · Esc — закрыть"
 
-/** Хром адаптера: разделитель уровня и стоимости уровневого актива. */
-private const val ESTATE_LEVEL_VALUE_SEPARATOR: String = " / "
+/** Хром адаптера: разделитель наименования и стоимости актива. */
+private const val ESTATE_ASSET_VALUE_SEPARATOR: String = " / "
 
 /** Хром адаптера: разделитель действия и актива в строке подтверждения. */
 private const val ESTATE_CONFIRM_PROMPT_SEPARATOR: String = ": "
@@ -140,13 +141,14 @@ private const val ESTATE_PRICES_CARD_TITLE: String = "Цены"
  * Окно собрано на общей рамке модального окна: шапка с меткой клавиши `F4` и «×»,
  * тело, футер с подсказкой клавиш и кнопкой «Закрыть». Заголовок и вопрос количества —
  * константы контент-слоя общего UI-модуля ([EstateMessages], корпус §14.4–§14.6);
- * подписи действий и кнопок — хром UI-адаптера. Баланс, уровни и стоимости авто и
- * дома, запасы нефти и земли, текущие цены — только значения снапшота [session]:
- * оверлей рисует их целыми числами, ничего не вычисляя и не кэшируя. Запасы показаны
+ * подписи действий и кнопок — хром UI-адаптера. Баланс, наименования и стоимости авто
+ * и дома, запасы нефти и земли, текущие цены — только значения снапшота [session]:
+ * оверлей рисует их целыми числами, ничего не вычисляя и не кэшируя. Наименования авто
+ * и дома берутся из контент-слоя по ключу актива ([estateAssetRow]); при отсутствии
+ * ключа имени нет, строка показывает стоимость `0`. Запасы показаны
  * с каноническими единицами контент-слоя ([EstateMessages.BARRELS]/[EstateMessages.ACRES]);
- * главная доска показывает запасы без единиц (`game/gui-layout`). Уровень 0 —
- * отсутствие актива — рисуется существующей строкой («0 / 0») без новых элементов,
- * действие «Продать» остаётся.
+ * главная доска показывает запасы без единиц (`game/gui-layout`). Отсутствие актива
+ * рисуется существующей строкой без новых элементов, действие «Продать» остаётся.
  *
  * Раскладка — список имущества и отдельная область шага (design
  * `polish-estate-bank-panels` §4). Каждая строка имущества содержит действие «Продать»:
@@ -216,14 +218,14 @@ internal fun EstatePanelOverlay(
         ) {
             EstateAssetRow(
                 label = StatusPanel.CAR,
-                value = levelValue(estate.carLevel, estate.carValue),
+                value = ownedAssetValue(estate.car),
                 valueTag = ESTATE_CAR_VALUE_TAG,
                 sellTag = ESTATE_CAR_SELL_TAG,
                 onSell = { onSelectAsset(EstateAsset.CAR) },
             )
             EstateAssetRow(
                 label = StatusPanel.HOUSE,
-                value = levelValue(estate.houseLevel, estate.houseValue),
+                value = ownedAssetValue(estate.house),
                 valueTag = ESTATE_HOUSE_VALUE_TAG,
                 sellTag = ESTATE_HOUSE_SELL_TAG,
                 onSell = { onSelectAsset(EstateAsset.HOUSE) },
@@ -372,9 +374,15 @@ private fun assetLabel(asset: EstateAsset): String =
         EstateAsset.LAND -> StatusPanel.LAND
     }
 
-/** Уровень и стоимость уровневого актива: значения снапшота целым видом. */
-private fun levelValue(level: Int, value: BigDecimal): String =
-    level.toString() + ESTATE_LEVEL_VALUE_SEPARATOR + PartyMoneyFormat.formatGrobels(value)
+/**
+ * Наименование и стоимость актива: имя из контент-слоя по ключу и стоимость снапшота
+ * целым видом. При отсутствии ключа имени нет — строка показывает только стоимость 0.
+ */
+private fun ownedAssetValue(owned: OwnedAsset): String {
+    val row = estateAssetRow(owned)
+    val name = row.name ?: return row.value
+    return name + ESTATE_ASSET_VALUE_SEPARATOR + row.value
+}
 
 /** Запас актива: не-денежная величина снапшота целым видом; единица — контент-слой. */
 private fun stockValue(value: Double): String = value.roundToLong().toString()

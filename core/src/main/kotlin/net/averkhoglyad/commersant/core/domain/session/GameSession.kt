@@ -19,7 +19,7 @@ data class GameSession(
     val estate: Estate,
     val bank: BankState,
     val monthly: MonthlyStructures,
-    val prices: AssetPrices,
+    val assetOffers: AssetOffers,
 ) {
     companion object {
         val START_DATE: LocalDate = LocalDate.of(2000, 1, 1)

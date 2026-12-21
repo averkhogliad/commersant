@@ -16,12 +16,14 @@ import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
+import net.averkhoglyad.commersant.core.domain.session.AssetKeyCatalog
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeRejectionReason
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -92,19 +94,18 @@ class EstateTradeMonthCloseTest {
         val session = TestGameSessions.assembled(date = APRIL_30)
         val engine = monthTradeEngine(backgroundScope, session)
 
-        // Покупка дома уровня 4 со страховкой: стоимость 4 × 2500 = 10000.00, зачёт
-        // текущей стоимости дома 10000.00 и один розыгрыш страховки из общего источника.
+        // Покупка дома по ключу property.04 со страховкой: стоимость 4 × 2500 = 10000.00,
+        // зачёт текущей стоимости дома 10000.00 и один розыгрыш страховки из общего источника.
         assertEquals(
             EstateTradeResult.Accepted,
             engine.trade(
                 EstateTradeIntent.BuyLevelAsset(
-                    asset = LevelAsset.HOUSE,
-                    targetLevel = 4,
+                    key = AssetKeyCatalog.houseKey(4),
                     insurance = true,
                 ),
             ),
         )
-        // Продажа авто целиком: уровень 0, стоимость 0, страховка авто сохраняется.
+        // Продажа авто целиком: ключ отсутствует, стоимость 0, страховка авто сохраняется.
         assertEquals(
             EstateTradeResult.Accepted,
             engine.trade(EstateTradeIntent.SellLevelAsset(LevelAsset.CAR)),
@@ -141,21 +142,28 @@ class EstateTradeMonthCloseTest {
         assertEquals(event.estate, snapshotsAtEvent.single().estate)
         assertEquals(event.estate, estatesAtEvent.single())
 
-        // Уровень 0 после продажи целиком и страховочные поля присутствуют в payload.
+        // Отсутствие ключа после продажи целиком и страховочные поля присутствуют в payload.
         assertEquals(205.0, event.estate.oil)
         assertEquals(75.0, event.estate.land)
-        assertEquals(0, event.estate.carLevel)
-        assertEquals(MoneyMath.of(0), event.estate.carValue)
-        assertEquals(MoneyMath.MONEY_SCALE, event.estate.carValue.scale())
         assertEquals(
-            AssetInsurance(insured = false, coveragePercent = 75),
-            event.estate.carInsurance,
+            OwnedAsset(
+                key = null,
+                value = MoneyMath.of(0),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            ),
+            event.estate.car,
         )
-        assertEquals(4, event.estate.houseLevel)
-        assertEquals(session.prices.houseValue(4), event.estate.houseValue)
-        assertTrue(event.estate.houseInsurance.insured)
-        assertTrue(event.estate.houseInsurance.coveragePercent in 80..104)
-        assertTrue(event.estate.houseInsurance.coveragePercent != session.estate.houseInsurance.coveragePercent)
+        assertEquals(MoneyMath.MONEY_SCALE, event.estate.car.value.scale())
+        assertEquals(AssetKeyCatalog.houseKey(4), event.estate.house.key)
+        assertEquals(
+            session.assetOffers.houses.single { offer -> offer.key == AssetKeyCatalog.houseKey(4) }.price,
+            event.estate.house.value,
+        )
+        assertTrue(event.estate.house.insurance.insured)
+        assertTrue(event.estate.house.insurance.coveragePercent in 80..104)
+        assertTrue(
+            event.estate.house.insurance.coveragePercent != session.estate.house.insurance.coveragePercent,
+        )
 
         // Событие опубликовано после снапшота: в обработчике уже видны эффекты закрытия.
         assertEquals(engine.state.value, snapshotsAtEvent.single())
@@ -217,8 +225,8 @@ class EstateTradeMonthCloseTest {
         assertEquals(first.state.value.estate, firstClosed.estate)
         assertEquals(210.0, firstClosed.estate.oil)
         assertEquals(65.0, firstClosed.estate.land)
-        assertEquals(originalSession.estate.carLevel, firstClosed.estate.carLevel)
-        assertEquals(originalSession.estate.houseLevel, firstClosed.estate.houseLevel)
+        assertEquals(originalSession.estate.car.key, firstClosed.estate.car.key)
+        assertEquals(originalSession.estate.house.key, firstClosed.estate.house.key)
         assertEquals(second.state.value.estate, secondClosed.estate)
         assertEquals(originalSession.estate, secondClosed.estate)
 

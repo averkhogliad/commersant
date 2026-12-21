@@ -8,7 +8,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.averkhoglyad.commersant.core.application.startup.StartGameConfig
 import net.averkhoglyad.commersant.core.application.startup.startNewGame
-import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.AssetOffer
+import net.averkhoglyad.commersant.core.domain.session.AssetOffers
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
@@ -24,12 +25,13 @@ import kotlin.test.assertTrue
 
 /**
  * Окно рынка без Decompose, движка и тикера: состояние окна, no-op правила входа/выхода и
- * шаг-машина «разделы → подтверждение → страховка» (`game/market-ui`, требования «Вход в
- * окно рынка и выход», «Клавиши окна рынка»; design `add-market-purchase-ui` §«Шаг-машина
- * покупки и страховки»). Детерминированный показ и нулевая цена проверяются в
- * [MarketDisplayTest]. Применение покупки и результат в очереди — задача 2.3; интервал
- * удержания и эксклюзивность компоненту неизвестны — их синхронизирует координация
- * партии ([PartyComponent]).
+ * шаг-машина «разделы → подтверждение → страховка» (`game/market-ui`, требования «Выбор
+ * доступного предложения актива», «Клавиши окна рынка»; design `refactor-level-asset-vo`
+ * §«Общий UI: рынок, имущество и сообщения по ключу»). Детерминированный показ, имена из
+ * `AssetNames` и отсутствие недоступных позиций проверяются в [MarketDisplayTest].
+ * Применение покупки и результат в очереди — задача 2.3; интервал удержания и
+ * эксклюзивность компоненту неизвестны — их синхронизирует координация партии
+ * ([PartyComponent]).
  */
 class MarketPanelComponentTest {
 
@@ -40,7 +42,7 @@ class MarketPanelComponentTest {
 
             assertNull(component.marketPanel.value)
 
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             component.confirmMarketStep()
             component.cancelMarketStep()
             component.closeMarketPanel()
@@ -60,7 +62,7 @@ class MarketPanelComponentTest {
             assertEquals(MarketPanelContent.state(fixture.snapshot.value), panel)
             assertEquals(MarketStep.Sections, panel.step)
             assertNull(panel.selectedAsset)
-            assertNull(panel.targetLevel)
+            assertNull(panel.targetKey)
             assertFalse(panel.hasOpenStep)
 
             component.openMarketPanel()
@@ -83,62 +85,95 @@ class MarketPanelComponentTest {
     }
 
     @Test
-    fun `selecting a level on sections opens the confirmation step for both assets`() {
+    fun `selecting an offer key on sections opens the confirmation step for both assets`() {
         MarketFixture().use { fixture ->
             val component = fixture.component
             component.openMarketPanel()
 
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
 
             val car = assertNotNull(component.marketPanel.value)
-            assertEquals(MarketStep.Confirmation(LevelAsset.CAR, 3), car.step)
+            assertEquals(MarketStep.Confirmation(LevelAsset.CAR, CAR_OFFER_KEY, "300"), car.step)
             assertEquals(LevelAsset.CAR, car.selectedAsset)
-            assertEquals(3, car.targetLevel)
+            assertEquals(CAR_OFFER_KEY, car.targetKey)
             assertTrue(car.hasOpenStep)
 
             component.cancelMarketStep()
-            component.selectMarketLevel(LevelAsset.HOUSE, 2)
+            component.selectMarketOffer(HOUSE_OFFER_KEY)
 
             val house = assertNotNull(component.marketPanel.value)
-            assertEquals(MarketStep.Confirmation(LevelAsset.HOUSE, 2), house.step)
+            assertEquals(MarketStep.Confirmation(LevelAsset.HOUSE, HOUSE_OFFER_KEY, "2200"), house.step)
             assertEquals(LevelAsset.HOUSE, house.selectedAsset)
-            assertEquals(2, house.targetLevel)
+            assertEquals(HOUSE_OFFER_KEY, house.targetKey)
         }
     }
 
     @Test
-    fun `only levels 1 to 11 are accepted`() {
+    fun `only keys of snapshot offers are accepted and unknown keys open no step`() {
         LevelAsset.entries.forEach { asset ->
-            listOf(1, 11).forEach { level ->
+            listOf(
+                asset to firstOfferKey(asset),
+                asset to lastOfferKey(asset),
+            ).forEach { (expectedAsset, key) ->
                 MarketFixture().use { fixture ->
                     val component = fixture.component
                     component.openMarketPanel()
 
-                    component.selectMarketLevel(asset, level)
+                    component.selectMarketOffer(key)
 
+                    val offer = fixture.snapshot.value.offer(expectedAsset, key)
                     assertEquals(
-                        MarketStep.Confirmation(asset, level),
+                        MarketStep.Confirmation(
+                            asset = expectedAsset,
+                            key = key,
+                            price = PartyMoneyFormat.formatGrobels(offer.price),
+                        ),
                         component.marketPanel.value?.step,
-                        "asset: $asset, level: $level",
+                        "asset: $expectedAsset, key: $key",
                     )
                 }
             }
 
-            listOf(0, 12, -1).forEach { level ->
+            listOf("", "car.unknown", "property.99", "unknown.key", "car.moskvich-2141 ").forEach { key ->
                 MarketFixture().use { fixture ->
                     val component = fixture.component
                     component.openMarketPanel()
                     val sections = component.marketPanel.value
 
-                    component.selectMarketLevel(asset, level)
+                    component.selectMarketOffer(key)
 
                     assertSame(
                         sections,
                         component.marketPanel.value,
-                        "asset: $asset, out-of-range level: $level must be ignored",
+                        "asset: $asset, unknown key: $key must be ignored",
                     )
                 }
             }
+        }
+    }
+
+    @Test
+    fun `unknown key absent from snapshot opens no step`() {
+        val session = allLevelsPricedSession().let { base ->
+            base.copy(
+                assetOffers = base.assetOffers.copy(
+                    cars = base.assetOffers.cars.filterNot { offer -> offer.key == CAR_OFFER_KEY },
+                ),
+            )
+        }
+        MarketFixture(session).use { fixture ->
+            val component = fixture.component
+            component.openMarketPanel()
+            val sections = component.marketPanel.value
+
+            component.selectMarketOffer(CAR_OFFER_KEY)
+
+            assertSame(
+                sections,
+                component.marketPanel.value,
+                "a key without a snapshot offer must be ignored",
+            )
+            assertEquals(MarketStep.Sections, component.marketPanel.value?.step)
         }
     }
 
@@ -147,10 +182,10 @@ class MarketPanelComponentTest {
         MarketFixture().use { fixture ->
             val component = fixture.component
             component.openMarketPanel()
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             val confirmation = component.marketPanel.value
 
-            component.selectMarketLevel(LevelAsset.HOUSE, 2)
+            component.selectMarketOffer(HOUSE_OFFER_KEY)
 
             assertSame(
                 confirmation,
@@ -160,9 +195,9 @@ class MarketPanelComponentTest {
 
             component.confirmMarketStep()
             val insurance = component.marketPanel.value
-            assertEquals(MarketStep.Insurance(LevelAsset.CAR, 3), insurance?.step)
+            assertEquals(MarketStep.Insurance(LevelAsset.CAR, CAR_OFFER_KEY, "300"), insurance?.step)
 
-            component.selectMarketLevel(LevelAsset.HOUSE, 2)
+            component.selectMarketOffer(HOUSE_OFFER_KEY)
 
             assertSame(
                 insurance,
@@ -173,7 +208,7 @@ class MarketPanelComponentTest {
     }
 
     @Test
-    fun `confirmation moves to the insurance step keeping the selected position`() {
+    fun `confirmation moves to the insurance step keeping the selected offer`() {
         MarketFixture().use { fixture ->
             val component = fixture.component
             component.openMarketPanel()
@@ -186,13 +221,17 @@ class MarketPanelComponentTest {
                 "Enter on sections without a step is a no-op",
             )
 
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             component.confirmMarketStep()
 
             val panel = assertNotNull(component.marketPanel.value)
-            assertEquals(MarketStep.Insurance(LevelAsset.CAR, 3), panel.step)
+            assertEquals(MarketStep.Insurance(LevelAsset.CAR, CAR_OFFER_KEY, "300"), panel.step)
             assertEquals(LevelAsset.CAR, panel.selectedAsset)
-            assertEquals(3, panel.targetLevel)
+            assertEquals(CAR_OFFER_KEY, panel.targetKey)
+            val facts = assertNotNull(panel.insurance)
+            assertEquals(CAR_OFFER_KEY, facts.targetKey)
+            assertEquals("Москвич-2141", facts.targetName)
+            assertEquals("300", facts.targetPrice)
             assertTrue(panel.hasOpenStep)
         }
     }
@@ -208,16 +247,19 @@ class MarketPanelComponentTest {
 
             assertSame(sections, component.marketPanel.value, "cancelling an unopened step is a no-op")
 
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             component.cancelMarketStep()
 
             val afterConfirmationCancel = assertNotNull(component.marketPanel.value)
             assertEquals(MarketStep.Sections, afterConfirmationCancel.step)
             assertFalse(afterConfirmationCancel.hasOpenStep)
 
-            component.selectMarketLevel(LevelAsset.HOUSE, 2)
+            component.selectMarketOffer(HOUSE_OFFER_KEY)
             component.confirmMarketStep()
-            assertEquals(MarketStep.Insurance(LevelAsset.HOUSE, 2), component.marketPanel.value?.step)
+            assertEquals(
+                MarketStep.Insurance(LevelAsset.HOUSE, HOUSE_OFFER_KEY, "2200"),
+                component.marketPanel.value?.step,
+            )
 
             component.cancelMarketStep()
 
@@ -232,9 +274,12 @@ class MarketPanelComponentTest {
         MarketFixture().use { fixture ->
             val component = fixture.component
             component.openMarketPanel()
-            component.selectMarketLevel(LevelAsset.CAR, 3)
+            component.selectMarketOffer(CAR_OFFER_KEY)
             component.confirmMarketStep()
-            assertEquals(MarketStep.Insurance(LevelAsset.CAR, 3), component.marketPanel.value?.step)
+            assertEquals(
+                MarketStep.Insurance(LevelAsset.CAR, CAR_OFFER_KEY, "300"),
+                component.marketPanel.value?.step,
+            )
 
             component.closeMarketPanel()
 
@@ -253,15 +298,23 @@ class MarketPanelComponentTest {
         val first = allLevelsPricedSession().let { session ->
             session.copy(
                 estate = session.estate.copy(
-                    carInsurance = session.estate.carInsurance.copy(insured = true),
-                    houseInsurance = session.estate.houseInsurance.copy(insured = false),
+                    car = session.estate.car.copy(
+                        insurance = session.estate.car.insurance.copy(insured = true),
+                    ),
+                    house = session.estate.house.copy(
+                        insurance = session.estate.house.insurance.copy(insured = false),
+                    ),
                 ),
             )
         }
         val second = first.copy(
             estate = first.estate.copy(
-                carInsurance = first.estate.carInsurance.copy(insured = false),
-                houseInsurance = first.estate.houseInsurance.copy(insured = true),
+                car = first.estate.car.copy(
+                    insurance = first.estate.car.insurance.copy(insured = false),
+                ),
+                house = first.estate.house.copy(
+                    insurance = first.estate.house.insurance.copy(insured = true),
+                ),
             ),
         )
         MarketFixture(first).use { fixture ->
@@ -296,8 +349,7 @@ class MarketPanelComponentTest {
 
     /**
      * Кейс владеет scope и потоком снимка; подписка компонента на публикации живёт в scope
-     * и снимается в [close]. Цены всех уровней положительны, чтобы проверять границы
-     * уровней независимо от правила нулевой цены ([MarketDisplayTest]).
+     * и снимается в [close].
      */
     private class MarketFixture(
         session: GameSession = allLevelsPricedSession(),
@@ -320,9 +372,30 @@ class MarketPanelComponentTest {
     }
 }
 
+private const val CAR_OFFER_KEY = "car.moskvich-2141"
+private const val HOUSE_OFFER_KEY = "property.02"
+
+private val ALL_CAR_KEYS = listOf(
+    "car.luaz-969",
+    "car.moskvich-412",
+    "car.moskvich-2141",
+    "car.vaz-2106",
+    "car.vaz-2109",
+    "car.gaz-24",
+    "car.gaz-3102",
+    "car.audi",
+    "car.mercedes",
+    "car.ford",
+    "car.rolls-royce",
+)
+
+private val ALL_HOUSE_KEYS = (1..11).map { number ->
+    "property." + number.toString().padStart(2, '0')
+}
+
 /**
- * Снимок с положительными ценами всех уровней: проверки границ уровней независимы от
- * правила нулевой цены ([MarketDisplayTest]).
+ * Снимок с предложениями всех позиций: проверки ключей и цен независимы от правила
+ * отсутствия нулевой цены ([MarketDisplayTest]).
  */
 private fun allLevelsPricedSession(): GameSession {
     val base = startNewGame(
@@ -332,14 +405,42 @@ private fun allLevelsPricedSession(): GameSession {
     )
     return base.copy(
         estate = base.estate.copy(
-            carLevel = 2,
-            carValue = BigDecimal("200.00"),
-            houseLevel = 3,
-            houseValue = BigDecimal("2300.00"),
+            car = base.estate.car.copy(
+                key = "car.moskvich-412",
+                value = BigDecimal("200.00"),
+            ),
+            house = base.estate.house.copy(
+                key = "property.03",
+                value = BigDecimal("2300.00"),
+            ),
         ),
-        prices = AssetPrices(
-            carByLevel = (1..11).map { level -> BigDecimal("${level}00.00") },
-            houseByLevel = (1..11).map { level -> BigDecimal("${level + 20}00.00") },
+        assetOffers = AssetOffers(
+            cars = ALL_CAR_KEYS.mapIndexed { index, key ->
+                val level = index + 1
+                AssetOffer(key = key, price = BigDecimal("${level}00.00"))
+            },
+            houses = ALL_HOUSE_KEYS.mapIndexed { index, key ->
+                val level = index + 1
+                AssetOffer(key = key, price = BigDecimal("${level + 20}00.00"))
+            },
         ),
     )
 }
+
+private fun firstOfferKey(asset: LevelAsset): String =
+    when (asset) {
+        LevelAsset.CAR -> ALL_CAR_KEYS.first()
+        LevelAsset.HOUSE -> ALL_HOUSE_KEYS.first()
+    }
+
+private fun lastOfferKey(asset: LevelAsset): String =
+    when (asset) {
+        LevelAsset.CAR -> ALL_CAR_KEYS.last()
+        LevelAsset.HOUSE -> ALL_HOUSE_KEYS.last()
+    }
+
+private fun GameSession.offer(asset: LevelAsset, key: String): AssetOffer =
+    when (asset) {
+        LevelAsset.CAR -> assetOffers.cars.first { offer -> offer.key == key }
+        LevelAsset.HOUSE -> assetOffers.houses.first { offer -> offer.key == key }
+    }

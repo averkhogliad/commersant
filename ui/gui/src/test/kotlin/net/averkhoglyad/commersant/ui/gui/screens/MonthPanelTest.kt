@@ -15,6 +15,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.session.BankState
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.MonthMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
@@ -49,6 +50,9 @@ class MonthPanelTest {
         Locale.setDefault(defaultLocale)
     }
 
+    private fun assetText(key: String, value: String): String =
+        AssetNames.displayName(key) + " / " + value
+
     /**
      * Снапшот после закрытия месяца: баланс уменьшен начислениями, вклады/кредиты
      * начислены, стоимости, ставки и цены изменены. Значения выбраны так, чтобы ни одно
@@ -71,10 +75,14 @@ class MonthPanelTest {
             notability = 6500.0,
         ),
         estate = TestSessions.startOfDay.estate.copy(
-            carLevel = 3,
-            carValue = BigDecimal("3100.00"),
-            houseLevel = 4,
-            houseValue = BigDecimal("9200.00"),
+            car = TestSessions.startOfDay.estate.car.copy(
+                key = "car.moskvich-2141",
+                value = BigDecimal("3100.00"),
+            ),
+            house = TestSessions.startOfDay.estate.house.copy(
+                key = "property.04",
+                value = BigDecimal("9200.00"),
+            ),
             oil = 180.0,
             land = 90.0,
         ),
@@ -199,8 +207,8 @@ class MonthPanelTest {
             "46000",                      // баланс после списания начислений
             "1236",                       // «Вам должны» — вклады с начислением
             "3090",                       // «Вы должны» — кредиты с начислением
-            "уровень 3, стоимость 3100",  // машина: уровень и стоимость из снапшота
-            "уровень 4, стоимость 9200",  // дом: уровень и стоимость из снапшота
+            assetText("car.moskvich-2141", "3100"), // машина: имя по ключу и стоимость из снапшота
+            assetText("property.04", "9200"),        // дом: имя по ключу и стоимость из снапшота
             "180",                        // нефть
             "90",                         // земля
             "310",                        // цена земли после пересчёта
@@ -219,8 +227,8 @@ class MonthPanelTest {
             "50000",
             "1200",
             "3000",
-            "уровень 2, стоимость 2500",
-            "уровень 3, стоимость 8000",
+            assetText("car.moskvich-412", "2500"),
+            assetText("property.03", "8000"),
             "200",                        // прежняя нефть
             "75",                         // прежняя земля
             "250",                        // прежняя цена земли
@@ -239,8 +247,8 @@ class MonthPanelTest {
             "46000.00",
             "1236.00",
             "3090.00",
-            "уровень 3, стоимость 3100.00",
-            "уровень 4, стоимость 9200.00",
+            assetText("car.moskvich-2141", "3100.00"),
+            assetText("property.04", "9200.00"),
             "310.00",                     // цена земли — целый вид
             "35.00",                      // мировая цена нефти — целый вид
         )
@@ -278,8 +286,8 @@ class MonthPanelTest {
             "46000",
             "1236",
             "3090",
-            "уровень 3, стоимость 3100",
-            "уровень 4, стоимость 9200",
+            assetText("car.moskvich-2141", "3100"),
+            assetText("property.04", "9200"),
             "180",
             "90",
             "310",

@@ -126,7 +126,7 @@ class EstatePanelComponentTest {
     }
 
     @Test
-    fun `accepted level sale updates the snapshot and enqueues the accepted message`() {
+    fun `accepted asset sale updates the snapshot and enqueues the accepted message named by sold key`() {
         withComponent { component, engine, messages ->
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.CAR)
@@ -135,18 +135,19 @@ class EstatePanelComponentTest {
 
             val after = engine.state.value
             assertEquals(BigDecimal("52500.00"), after.player.balance)
-            assertEquals(0, after.estate.carLevel)
-            assertEquals(BigDecimal("0.00"), after.estate.carValue)
+            assertNull(after.estate.car.key)
+            assertEquals(BigDecimal("0.00"), after.estate.car.value)
             assertEquals(
                 listOf(
                     EstateOperationMessages.accepted(
                         EstateTradeIntent.SellLevelAsset(LevelAsset.CAR),
                         after,
+                        soldKey = "car.moskvich-412",
                     ),
                 ),
                 messages,
             )
-            assertEquals("Продано: Машина, уровень 0", messages.single().line)
+            assertEquals("Продано: Москвич-412 ", messages.single().line)
             assertNull(messages.single().title)
 
             val panel = assertNotNull(component.estatePanel.value)
@@ -156,14 +157,14 @@ class EstatePanelComponentTest {
     }
 
     @Test
-    fun `repeated level sale is rejected as asset absent with the canonical title only`() {
+    fun `repeated asset sale is rejected as asset absent with the canonical title only`() {
         withComponent { component, engine, messages ->
             component.openEstatePanel()
             component.selectEstateAsset(EstateAsset.CAR)
             component.confirmEstateOperation()
             val afterFirst = engine.state.value
-            assertEquals(0, afterFirst.estate.carLevel)
-            assertEquals(BigDecimal("0.00"), afterFirst.estate.carValue)
+            assertNull(afterFirst.estate.car.key)
+            assertEquals(BigDecimal("0.00"), afterFirst.estate.car.value)
 
             component.selectEstateAsset(EstateAsset.CAR)
             component.confirmEstateOperation()

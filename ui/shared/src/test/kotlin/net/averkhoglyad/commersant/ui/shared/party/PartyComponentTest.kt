@@ -34,6 +34,7 @@ import net.averkhoglyad.commersant.core.domain.session.BankOperationRejectionRea
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import net.averkhoglyad.commersant.ui.shared.content.BankMessages
@@ -1522,9 +1523,9 @@ class PartyComponentTest {
 
             val after = component.state.value
             assertEquals(BigDecimal("52500.00"), after.player.balance)
-            assertEquals(0, after.estate.carLevel)
-            assertEquals(BigDecimal("0.00"), after.estate.carValue)
-            assertEquals("Продано: Машина, уровень 0", component.message.value?.line)
+            assertNull(after.estate.car.key)
+            assertEquals(BigDecimal("0.00"), after.estate.car.value)
+            assertEquals("Продано: Москвич-412 ", component.message.value?.line)
             assertNull(component.message.value?.title)
             val panel = assertNotNull(
                 component.estatePanel.value,
@@ -1547,9 +1548,9 @@ class PartyComponentTest {
 
             val after = component.state.value
             assertEquals(BigDecimal("58000.00"), after.player.balance)
-            assertEquals(0, after.estate.houseLevel)
-            assertEquals(BigDecimal("0.00"), after.estate.houseValue)
-            assertEquals("Продано: Дом, уровень 0", component.message.value?.line)
+            assertNull(after.estate.house.key)
+            assertEquals(BigDecimal("0.00"), after.estate.house.value)
+            assertEquals("Продано: 3-комнатный", component.message.value?.line)
             assertNull(component.message.value?.title)
             val panel = assertNotNull(component.estatePanel.value)
             assertNull(panel.asset, "the step closes after confirmation")
@@ -1680,8 +1681,8 @@ class PartyComponentTest {
             component.confirmEstateOperation()
 
             val beforeSecond = component.state.value
-            assertEquals(0, beforeSecond.estate.carLevel)
-            assertEquals(BigDecimal("0.00"), beforeSecond.estate.carValue)
+            assertNull(beforeSecond.estate.car.key)
+            assertEquals(BigDecimal("0.00"), beforeSecond.estate.car.value)
             component.confirmCurrentMessage()
             assertNull(component.message.value)
 
@@ -1808,7 +1809,7 @@ class PartyComponentTest {
             component.confirmEstateOperation()
 
             val operationMessage = assertNotNull(component.message.value)
-            assertEquals("Продано: Машина, уровень 0", operationMessage.line)
+            assertEquals("Продано: Москвич-412 ", operationMessage.line)
             assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
 
             harness.emitEvent(monthClosed(TaxKind.INCOME to "10.00"))
@@ -2007,14 +2008,18 @@ class PartyComponentTest {
         MonthClosed(
             closedMonth = YearMonth.of(1999, 1),
             estate = Estate(
-                carLevel = 1,
-                carValue = BigDecimal("1000.00"),
-                houseLevel = 1,
-                houseValue = BigDecimal("2000.00"),
+                car = OwnedAsset(
+                    key = "car.luaz-969",
+                    value = BigDecimal("1000.00"),
+                    insurance = AssetInsurance(insured = false, coveragePercent = 80),
+                ),
+                house = OwnedAsset(
+                    key = "property.01",
+                    value = BigDecimal("2000.00"),
+                    insurance = AssetInsurance(insured = false, coveragePercent = 70),
+                ),
                 oil = 150.0,
                 land = 50.0,
-                carInsurance = AssetInsurance(insured = false, coveragePercent = 80),
-                houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
             ),
             taxes = charges.map { (kind, amount) ->
                 TaxCharge(kind = kind, amount = BigDecimal(amount))

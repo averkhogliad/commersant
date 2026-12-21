@@ -38,14 +38,18 @@ object TestGameSessions {
             mafiaPercent = 0,
         ),
         estate = Estate(
-            carLevel = 3,
-            carValue = MoneyMath.of(20_000),
-            houseLevel = 3,
-            houseValue = MoneyMath.of(10_000),
+            car = OwnedAsset(
+                key = AssetKeyCatalog.carKey(3),
+                value = MoneyMath.of(20_000),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            ),
+            house = OwnedAsset(
+                key = AssetKeyCatalog.houseKey(3),
+                value = MoneyMath.of(10_000),
+                insurance = AssetInsurance(insured = false, coveragePercent = 75),
+            ),
             oil = 200.0,
             land = 75.0,
-            carInsurance = AssetInsurance(insured = false, coveragePercent = 75),
-            houseInsurance = AssetInsurance(insured = false, coveragePercent = 75),
         ),
         bank = BankState(
             depositsTotal = MoneyMath.of(0),
@@ -61,9 +65,13 @@ object TestGameSessions {
             landHistory = List(MonthlyStructures.MONTHS_COUNT) { MoneyMath.of(250 + it) },
             oilHistory = List(MonthlyStructures.MONTHS_COUNT) { MoneyMath.of(25 + it) },
         ),
-        prices = AssetPrices(
-            carByLevel = List(AssetPrices.LEVELS_COUNT) { MoneyMath.of((it + 1) * 5_000) },
-            houseByLevel = List(AssetPrices.LEVELS_COUNT) { MoneyMath.of((it + 1) * 2_500) },
+        assetOffers = AssetOffers(
+            cars = AssetKeyCatalog.carKeys.mapIndexed { index, key ->
+                AssetOffer(key = key, price = MoneyMath.of((index + 1) * 5_000))
+            },
+            houses = AssetKeyCatalog.houseKeys.mapIndexed { index, key ->
+                AssetOffer(key = key, price = MoneyMath.of((index + 1) * 2_500))
+            },
         ),
     )
 

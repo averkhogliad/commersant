@@ -18,6 +18,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.ExchangeMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.EstateAsset
@@ -105,8 +106,8 @@ class PartyScreenTest {
             "50000",                    // баланс
             "1200",                     // Вам должны (вклады)
             "3000",                     // Вы должны (займы)
-            "уровень 2, стоимость 2500", // машина
-            "уровень 3, стоимость 8000", // дом
+            AssetNames.displayName("car.moskvich-412") + " / 2500", // машина
+            AssetNames.displayName("property.03") + " / 8000", // дом
             "200",                      // нефть
             "75",                       // земля
             "7 %",                      // плата за дом
@@ -130,8 +131,8 @@ class PartyScreenTest {
             "50000.00",
             "1200.00",
             "3000.00",
-            "уровень 2, стоимость 2500.00",
-            "уровень 3, стоимость 8000.00",
+            AssetNames.displayName("car.moskvich-412") + " / 2500.00",
+            AssetNames.displayName("property.03") + " / 8000.00",
             "250.00",                   // цена земли — целый вид
             "30.00",                    // мировая цена нефти — целый вид
         )

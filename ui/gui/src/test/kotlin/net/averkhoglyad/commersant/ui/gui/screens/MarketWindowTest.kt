@@ -27,11 +27,12 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.MarketMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
 import net.averkhoglyad.commersant.ui.shared.party.EstatePanelState
-import net.averkhoglyad.commersant.ui.shared.party.MarketLevelState
+import net.averkhoglyad.commersant.ui.shared.party.MarketOfferState
 import net.averkhoglyad.commersant.ui.shared.party.MarketPanelState
 import net.averkhoglyad.commersant.ui.shared.party.MarketSectionState
 import net.averkhoglyad.commersant.ui.shared.party.MarketSectionsState
@@ -41,24 +42,28 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
  * Окно рынка GUI: модальный оверлей поверх доски экрана партии и монтаж на основной
  * экран (`game/gui-layout`, ADDED «Окно рынка на основном экране», сценарии «Кнопка
  * рынка видна», «Модал рынка поверх экрана», «Сообщение поверх окна»; `game/market-ui`,
- * требования «Тексты окна рынка», «Клавиши окна рынка», «Область применения: только GUI»,
- * сценарии «TUI не содержит окна», «Панель имущества без изменений»; `game/estate-trade-ui`,
- * сценарий «Покупка остаётся поверхностью рынка»; design `add-market-purchase-ui`
- * §«Состав и сборка окна»).
+ * требования «Выбор доступного предложения актива», «Шаг подтверждения покупки»,
+ * «Страховка в операции покупки», «Тексты окна рынка», «Клавиши окна рынка», «Область
+ * применения: только GUI»; `game/estate-trade-ui`, сценарий «Покупка остаётся
+ * поверхностью рынка»; design `refactor-level-asset-vo` §«Общий UI: рынок, имущество и
+ * сообщения по ключу»).
  *
  * Проверяются кнопка «Рынок» рядом с кнопками панелей и клавиша F2, модал поверх доски,
  * канонические тексты контент-слоя ([MarketMessages]) и готовое состояние окна
- * ([MarketPanelState]) без вычислений верстки, шаги подтверждения и страховки,
- * клавиатурная карта F2/Enter/«1»/Esc/Space, приоритет сообщения (оверлей выше и
- * перехватывает ввод, включая «1» и Enter на страховочном шаге), эксклюзивность
- * F1/F2/F3/F4/F9, неизменность F4-панели и отсутствие окна рынка в TUI. Локаль
- * фиксирована, как в остальных compose-тестах экрана партии.
+ * ([MarketPanelState]) без вычислений верстки, доступные предложения снимка с
+ * наименованиями из контент-слоя, ценами и меткой сломанной модели, выбор по строковому
+ * ключу, отсутствие числовых подписей/полей/тегов и прочерка, шаги подтверждения и
+ * страховки, клавиатурная карта F2/Enter/«1»/Esc/Space, приоритет сообщения (оверлей
+ * выше и перехватывает ввод, включая «1» и Enter на страховочном шаге),
+ * эксклюзивность F1/F2/F3/F4/F9, неизменность F4-панели и отсутствие окна рынка в
+ * TUI. Локаль фиксирована, как в остальных compose-тестах экрана партии.
  */
 class MarketWindowTest {
 
@@ -77,60 +82,100 @@ class MarketWindowTest {
 
     private val message = PartyMessage(title = "Счет за дом", line = "Вы должны 200")
 
-    private fun levelPrice(level: Int, zero: Set<Int>): String =
-        if (level in zero) MarketPanelState.UNAVAILABLE_PRICE else (level * 100).toString()
+    private val carKeys = listOf(
+        "car.luaz-969",
+        "car.moskvich-412",
+        "car.moskvich-2141",
+        "car.vaz-2106",
+        "car.vaz-2109",
+        "car.gaz-24",
+        "car.gaz-3102",
+        "car.audi",
+        "car.mercedes",
+        "car.ford",
+        "car.rolls-royce",
+    )
+
+    private val houseKeys = listOf(
+        "property.01",
+        "property.02",
+        "property.03",
+        "property.04",
+        "property.05",
+        "property.06",
+        "property.07",
+        "property.08",
+        "property.09",
+        "property.10",
+        "property.11",
+    )
+
+    private fun offers(
+        keys: List<String>,
+        broken: Set<String> = emptySet(),
+        omitted: Set<String> = emptySet(),
+    ): List<MarketOfferState> =
+        keys.mapIndexed { index, key -> key to index + 1 }
+            .filterNot { (key, _) -> key in omitted }
+            .map { (key, level) ->
+                MarketOfferState(
+                    key = key,
+                    name = AssetNames.displayName(key),
+                    price = (level * 100).toString(),
+                    brokenModel = key in broken,
+                )
+            }
+
+    private fun carOffers(
+        broken: Set<String> = emptySet(),
+        omitted: Set<String> = emptySet(),
+    ): List<MarketOfferState> = offers(carKeys, broken, omitted)
+
+    private fun houseOffers(omitted: Set<String> = emptySet()): List<MarketOfferState> =
+        offers(houseKeys, omitted = omitted)
 
     private fun section(
         asset: LevelAsset,
-        currentLevel: Int,
+        currentKey: String?,
         currentValue: String,
-        zero: Set<Int> = emptySet(),
-        broken: Set<Int> = emptySet(),
+        offers: List<MarketOfferState>,
         insured: Boolean = false,
     ): MarketSectionState =
         MarketSectionState(
             asset = asset,
-            currentLevel = currentLevel,
+            currentKey = currentKey,
+            currentName = currentKey?.let { key -> AssetNames.displayName(key) },
             currentValue = currentValue,
-            levels = (1..11).map { level ->
-                val price = levelPrice(level, zero)
-                MarketLevelState(
-                    level = level,
-                    price = price,
-                    selectable = price != MarketPanelState.UNAVAILABLE_PRICE,
-                    brokenModel = level in broken,
-                )
-            },
+            offers = offers,
             insured = insured,
         )
 
     private fun marketPanel(
         step: MarketStep = MarketStep.Sections,
-        carLevel: Int = 2,
+        carKey: String? = "car.moskvich-412",
         carValue: String = "2500",
-        carZero: Set<Int> = emptySet(),
-        carBroken: Set<Int> = emptySet(),
+        carBroken: Set<String> = emptySet(),
+        carOmitted: Set<String> = emptySet(),
         carInsured: Boolean = false,
-        houseLevel: Int = 3,
+        houseKey: String? = "property.03",
         houseValue: String = "8000",
-        houseZero: Set<Int> = emptySet(),
+        houseOmitted: Set<String> = emptySet(),
         houseInsured: Boolean = false,
     ): MarketPanelState =
         MarketPanelState(
             sections = MarketSectionsState(
                 car = section(
                     asset = LevelAsset.CAR,
-                    currentLevel = carLevel,
+                    currentKey = carKey,
                     currentValue = carValue,
-                    zero = carZero,
-                    broken = carBroken,
+                    offers = carOffers(broken = carBroken, omitted = carOmitted),
                     insured = carInsured,
                 ),
                 house = section(
                     asset = LevelAsset.HOUSE,
-                    currentLevel = houseLevel,
+                    currentKey = houseKey,
                     currentValue = houseValue,
-                    zero = houseZero,
+                    offers = houseOffers(omitted = houseOmitted),
                     insured = houseInsured,
                 ),
             ),
@@ -227,22 +272,26 @@ class MarketWindowTest {
     // AC: хром рисует канонические тексты и готовое состояние окна из снимка.
 
     @Test
-    fun `window renders canonical title hint menu and snapshot sections with levels`() =
+    fun `window renders canonical title hint menu and snapshot offers with names prices and broken marker`() =
         runDesktopComposeUiTest {
-            val selections = mutableStateOf(emptyList<Pair<LevelAsset, Int>>())
+            val selections = mutableStateOf(emptyList<String>())
+            val brokenKey = "car.moskvich-2141"
+            val omittedCarKey = "car.gaz-24"
+            val omittedHouseKey = "property.07"
             setContent {
                 PartyScreen(
                     session = TestSessions.startOfDay,
                     paused = false,
                     onTogglePause = {},
                     marketPanel = marketPanel(
-                        carZero = setOf(5),
-                        carBroken = setOf(3),
+                        carBroken = setOf(brokenKey),
+                        carOmitted = setOf(omittedCarKey),
                         carInsured = true,
+                        houseOmitted = setOf(omittedHouseKey),
                         houseInsured = false,
                     ),
-                    onSelectMarketLevel = { asset, level ->
-                        selections.value = selections.value + (asset to level)
+                    onSelectMarketOffer = { key ->
+                        selections.value = selections.value + key
                     },
                 )
             }
@@ -254,12 +303,14 @@ class MarketWindowTest {
             onNodeWithTag(MARKET_SECTIONS_TAG).assertExists()
             onNodeWithTag(marketSectionTag(LevelAsset.CAR)).assertExists()
             onNodeWithTag(marketSectionTag(LevelAsset.HOUSE)).assertExists()
-            onNodeWithTag(marketSectionCurrentLevelTag(LevelAsset.CAR))
-                .assertTextEquals("2")
+            onNodeWithTag(marketSectionCurrentNameTag(LevelAsset.CAR))
+                .assertTextEquals(AssetNames.displayName("car.moskvich-412"))
+            onNodeWithTag(marketSectionCurrentNameTag(LevelAsset.CAR))
+                .assertTextEquals("Москвич-412 ")
             onNodeWithTag(marketSectionCurrentValueTag(LevelAsset.CAR))
                 .assertTextEquals("2500")
-            onNodeWithTag(marketSectionCurrentLevelTag(LevelAsset.HOUSE))
-                .assertTextEquals("3")
+            onNodeWithTag(marketSectionCurrentNameTag(LevelAsset.HOUSE))
+                .assertTextEquals("3-комнатный")
             onNodeWithTag(marketSectionCurrentValueTag(LevelAsset.HOUSE))
                 .assertTextEquals("8000")
             onNodeWithTag(marketSectionInsuranceTag(LevelAsset.CAR))
@@ -272,34 +323,51 @@ class MarketWindowTest {
                 .assertTextEquals("Не застрахован")
             onAllNodesWithText(MarketMessages.INSURANCE_FACT_LABEL).assertCountEquals(2)
 
-            // Раздел авто: уровни 1..11, числовые подписи и цены из состояния.
-            (1..11).forEach { level ->
-                onNodeWithTag(marketLevelRowTag(LevelAsset.CAR, level)).assertExists()
-                onNodeWithTag(marketLevelLabelTag(LevelAsset.CAR, level), useUnmergedTree = true)
-                    .assertTextEquals(level.toString())
-                onNodeWithTag(marketLevelPriceTag(LevelAsset.CAR, level), useUnmergedTree = true)
-                    .assertTextEquals(levelPrice(level, setOf(5)))
+            // Раздел авто: только доступные предложения снимка — наименование, цена, метка.
+            carOffers(broken = setOf(brokenKey), omitted = setOf(omittedCarKey)).forEach { offer ->
+                onNodeWithTag(marketOfferRowTag(LevelAsset.CAR, offer.key))
+                    .assertExists()
+                    .assertIsEnabled()
+                onNodeWithTag(marketOfferNameTag(LevelAsset.CAR, offer.key), useUnmergedTree = true)
+                    .assertTextEquals(offer.name)
+                onNodeWithTag(marketOfferPriceTag(LevelAsset.CAR, offer.key), useUnmergedTree = true)
+                    .assertTextEquals(offer.price)
             }
-            // Нулевая цена — прочерк, строка приглушена и шаг не открывает.
-            val zeroRow = onNodeWithTag(marketLevelRowTag(LevelAsset.CAR, 5))
-            zeroRow.assertIsNotEnabled()
-            onNodeWithTag(marketLevelPriceTag(LevelAsset.CAR, 5), useUnmergedTree = true)
-                .assertTextEquals(MarketPanelState.UNAVAILABLE_PRICE)
-            zeroRow.performTouchInput { click() }
+            houseOffers(omitted = setOf(omittedHouseKey)).forEach { offer ->
+                onNodeWithTag(marketOfferRowTag(LevelAsset.HOUSE, offer.key))
+                    .assertExists()
+                    .assertIsEnabled()
+                onNodeWithTag(marketOfferNameTag(LevelAsset.HOUSE, offer.key), useUnmergedTree = true)
+                    .assertTextEquals(offer.name)
+                onNodeWithTag(marketOfferPriceTag(LevelAsset.HOUSE, offer.key), useUnmergedTree = true)
+                    .assertTextEquals(offer.price)
+            }
             // Сломанная модель помечена канонической строкой и остаётся выбираемой.
-            onNodeWithTag(marketLevelBrokenTag(LevelAsset.CAR, 3), useUnmergedTree = true)
+            onNodeWithTag(marketOfferBrokenTag(LevelAsset.CAR, brokenKey), useUnmergedTree = true)
                 .assertTextEquals(MarketMessages.BROKEN_CAR)
-            onAllNodesWithTag(marketLevelBrokenTag(LevelAsset.CAR, 4), useUnmergedTree = true)
-                .assertCountEquals(0)
-            onNodeWithTag(marketLevelRowTag(LevelAsset.CAR, 3)).assertIsEnabled().performClick()
-            onNodeWithTag(marketLevelRowTag(LevelAsset.CAR, 2)).assertIsEnabled().performClick()
-            onNodeWithTag(marketLevelRowTag(LevelAsset.HOUSE, 4)).assertIsEnabled().performClick()
+            onAllNodesWithTag(
+                marketOfferBrokenTag(LevelAsset.CAR, "car.vaz-2106"),
+                useUnmergedTree = true,
+            ).assertCountEquals(0)
+            onAllNodesWithTag(
+                marketOfferBrokenTag(LevelAsset.HOUSE, "property.03"),
+                useUnmergedTree = true,
+            ).assertCountEquals(0)
+            // Недоступные позиции отсутствуют; прочерка нет.
+            onAllNodesWithTag(marketOfferRowTag(LevelAsset.CAR, omittedCarKey)).assertCountEquals(0)
+            onAllNodesWithTag(marketOfferRowTag(LevelAsset.HOUSE, omittedHouseKey)).assertCountEquals(0)
+            onAllNodesWithText("—").assertCountEquals(0)
+
+            // Клик по строке передаёт строковый ключ предложения.
+            onNodeWithTag(marketOfferRowTag(LevelAsset.CAR, brokenKey)).performClick()
+            onNodeWithTag(marketOfferRowTag(LevelAsset.CAR, "car.vaz-2106")).performClick()
+            onNodeWithTag(marketOfferRowTag(LevelAsset.HOUSE, "property.04")).performClick()
 
             assertEquals(
                 listOf(
-                    LevelAsset.CAR to 3,
-                    LevelAsset.CAR to 2,
-                    LevelAsset.HOUSE to 4,
+                    brokenKey,
+                    "car.vaz-2106",
+                    "property.04",
                 ),
                 selections.value,
             )
@@ -309,53 +377,131 @@ class MarketWindowTest {
     fun `state update refreshes market sections without extra intents`() =
         runDesktopComposeUiTest {
             val panel = mutableStateOf(marketPanel())
-            val selections = mutableStateOf(emptyList<Pair<LevelAsset, Int>>())
+            val selections = mutableStateOf(emptyList<String>())
             setContent {
                 PartyScreen(
                     session = TestSessions.startOfDay,
                     paused = false,
                     onTogglePause = {},
                     marketPanel = panel.value,
-                    onSelectMarketLevel = { asset, level ->
-                        selections.value = selections.value + (asset to level)
+                    onSelectMarketOffer = { key ->
+                        selections.value = selections.value + key
                     },
                 )
             }
 
-            onNodeWithTag(marketSectionCurrentLevelTag(LevelAsset.CAR))
-                .assertTextEquals("2")
+            onNodeWithTag(marketSectionCurrentNameTag(LevelAsset.CAR))
+                .assertTextEquals("Москвич-412 ")
             onNodeWithTag(marketSectionCurrentValueTag(LevelAsset.CAR))
                 .assertTextEquals("2500")
             onNodeWithTag(marketSectionInsuranceTag(LevelAsset.CAR))
                 .assertTextEquals(MarketMessages.INSURANCE_UNINSURED)
             onNodeWithTag(marketSectionInsuranceTag(LevelAsset.HOUSE))
                 .assertTextEquals(MarketMessages.INSURANCE_UNINSURED)
-            onNodeWithTag(marketLevelPriceTag(LevelAsset.CAR, 3), useUnmergedTree = true)
+            onNodeWithTag(marketOfferPriceTag(LevelAsset.CAR, "car.moskvich-2141"), useUnmergedTree = true)
                 .assertTextEquals("300")
 
             runOnIdle {
                 panel.value = marketPanel(
-                    carLevel = 4,
+                    carKey = "car.vaz-2106",
                     carValue = "4321",
-                    carZero = setOf(3),
+                    carOmitted = setOf("car.moskvich-2141"),
                     carInsured = true,
                     houseInsured = true,
                 )
             }
 
-            onNodeWithTag(marketSectionCurrentLevelTag(LevelAsset.CAR))
-                .assertTextEquals("4")
+            onNodeWithTag(marketSectionCurrentNameTag(LevelAsset.CAR))
+                .assertTextEquals("ВАЗ-2106    ")
             onNodeWithTag(marketSectionCurrentValueTag(LevelAsset.CAR))
                 .assertTextEquals("4321")
             onNodeWithTag(marketSectionInsuranceTag(LevelAsset.CAR))
                 .assertTextEquals(MarketMessages.INSURANCE_INSURED)
             onNodeWithTag(marketSectionInsuranceTag(LevelAsset.HOUSE))
                 .assertTextEquals(MarketMessages.INSURANCE_INSURED)
-            onNodeWithTag(marketLevelPriceTag(LevelAsset.CAR, 3), useUnmergedTree = true)
-                .assertTextEquals(MarketPanelState.UNAVAILABLE_PRICE)
-            onNodeWithTag(marketLevelRowTag(LevelAsset.CAR, 3)).assertIsNotEnabled()
+            // Позиция отсутствует в обновлённом снимке — строки и прочерка нет.
+            onAllNodesWithTag(marketOfferRowTag(LevelAsset.CAR, "car.moskvich-2141")).assertCountEquals(0)
+            onAllNodesWithTag(
+                marketOfferPriceTag(LevelAsset.CAR, "car.moskvich-2141"),
+                useUnmergedTree = true,
+            ).assertCountEquals(0)
             assertEquals(emptyList(), selections.value)
             onNodeWithTag(MARKET_PANEL_OVERLAY_TAG).assertExists()
+        }
+
+    @Test
+    fun `absent current asset shows no name and zero value in section and confirmation`() =
+        runDesktopComposeUiTest {
+            val panel = mutableStateOf(
+                marketPanel(carKey = null, carValue = "0", houseKey = null, houseValue = "0"),
+            )
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    marketPanel = panel.value,
+                )
+            }
+
+            onNodeWithTag(MARKET_PANEL_OVERLAY_TAG).assertExists()
+            onAllNodesWithTag(marketSectionCurrentNameTag(LevelAsset.CAR)).assertCountEquals(0)
+            onAllNodesWithTag(marketSectionCurrentNameTag(LevelAsset.HOUSE)).assertCountEquals(0)
+            onNodeWithTag(marketSectionCurrentValueTag(LevelAsset.CAR)).assertTextEquals("0")
+            onNodeWithTag(marketSectionCurrentValueTag(LevelAsset.HOUSE)).assertTextEquals("0")
+
+            runOnIdle {
+                panel.value = marketPanel(
+                    carKey = null,
+                    carValue = "0",
+                    step = MarketStep.Confirmation(LevelAsset.CAR, "car.moskvich-2141", "300"),
+                )
+            }
+
+            onNodeWithTag(MARKET_CONFIRMATION_STEP_TAG).assertExists()
+            onNodeWithTag(MARKET_CONFIRMATION_TARGET_NAME_TAG).assertTextEquals("Москвич-2141")
+            onNodeWithTag(MARKET_CONFIRMATION_TARGET_PRICE_TAG).assertTextEquals("300")
+            onNodeWithTag(MARKET_CONFIRMATION_TARGET_KEY_TAG).assertTextEquals("car.moskvich-2141")
+            onAllNodesWithTag(MARKET_CONFIRMATION_CURRENT_NAME_TAG).assertCountEquals(0)
+            onNodeWithTag(MARKET_CONFIRMATION_CURRENT_VALUE_TAG).assertTextEquals("0")
+        }
+
+    @Test
+    fun `market window renders no numeric level labels tags or dash`() =
+        runDesktopComposeUiTest {
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = false,
+                    onTogglePause = {},
+                    marketPanel = marketPanel(carBroken = setOf("car.moskvich-2141")),
+                )
+            }
+
+            onNodeWithTag(MARKET_PANEL_OVERLAY_TAG).assertExists()
+            listOf(
+                "Уровень:",
+                "Целевой уровень:",
+                "Текущий уровень:",
+                "Цена уровня:",
+            ).forEach { label -> onAllNodesWithText(label).assertCountEquals(0) }
+            onAllNodesWithText("—").assertCountEquals(0)
+            (1..11).forEach { level ->
+                onAllNodesWithTag("market-car-level-$level").assertCountEquals(0)
+                onAllNodesWithTag("market-car-level-$level-label").assertCountEquals(0)
+                onAllNodesWithTag("market-car-level-$level-price").assertCountEquals(0)
+                onAllNodesWithTag("market-car-level-$level-broken").assertCountEquals(0)
+                onAllNodesWithTag("market-house-level-$level").assertCountEquals(0)
+                onAllNodesWithTag("market-house-level-$level-label").assertCountEquals(0)
+                onAllNodesWithTag("market-house-level-$level-price").assertCountEquals(0)
+            }
+            listOf(
+                "market-car-current-level",
+                "market-house-current-level",
+                "market-confirmation-target-level",
+                "market-confirmation-current-level",
+                "market-insurance-target-level",
+            ).forEach { tag -> onAllNodesWithTag(tag).assertCountEquals(0) }
         }
 
     // AC: шаг подтверждения и страховочный шаг.
@@ -370,7 +516,9 @@ class MarketWindowTest {
                     session = TestSessions.startOfDay,
                     paused = false,
                     onTogglePause = {},
-                    marketPanel = marketPanel(step = MarketStep.Confirmation(LevelAsset.CAR, 3)),
+                    marketPanel = marketPanel(
+                        step = MarketStep.Confirmation(LevelAsset.CAR, "car.moskvich-2141", "300"),
+                    ),
                     onConfirmMarketStep = { confirms.value += 1 },
                     onCancelMarketStep = { cancels.value += 1 },
                 )
@@ -380,20 +528,24 @@ class MarketWindowTest {
             onAllNodesWithTag(MARKET_INSURANCE_STEP_TAG).assertCountEquals(0)
             onNodeWithTag(MARKET_CONFIRMATION_ASSET_TAG)
                 .assertTextEquals(StatusPanel.CAR)
-            onNodeWithTag(MARKET_CONFIRMATION_TARGET_LEVEL_TAG)
-                .assertTextEquals("3")
+            onNodeWithTag(MARKET_CONFIRMATION_TARGET_NAME_TAG)
+                .assertTextEquals("Москвич-2141")
             onNodeWithTag(MARKET_CONFIRMATION_TARGET_PRICE_TAG)
                 .assertTextEquals("300")
-            onNodeWithTag(MARKET_CONFIRMATION_CURRENT_LEVEL_TAG)
-                .assertTextEquals("2")
+            onNodeWithTag(MARKET_CONFIRMATION_TARGET_KEY_TAG)
+                .assertTextEquals("car.moskvich-2141")
+            onNodeWithTag(MARKET_CONFIRMATION_CURRENT_NAME_TAG)
+                .assertTextEquals("Москвич-412 ")
             onNodeWithTag(MARKET_CONFIRMATION_CURRENT_VALUE_TAG)
                 .assertTextEquals("2500")
+            onAllNodesWithTag("market-confirmation-target-level").assertCountEquals(0)
+            onAllNodesWithTag("market-confirmation-current-level").assertCountEquals(0)
             // Строк будущего баланса, итога, зачёта и премии нет.
             listOf("Итого", "Премия", "Зачёт", "Баланс").forEach { forbidden ->
                 onAllNodesWithText(forbidden).assertCountEquals(0)
             }
-            // Выбор уровня при открытом шаге недоступен.
-            onNodeWithTag(marketLevelRowTag(LevelAsset.CAR, 4)).assertIsNotEnabled()
+            // Выбор предложения при открытом шаге недоступен.
+            onNodeWithTag(marketOfferRowTag(LevelAsset.CAR, "car.vaz-2106")).assertIsNotEnabled()
 
             onNodeWithTag(MARKET_CANCEL_BUTTON_TAG).performClick()
             assertEquals(1, cancels.value)
@@ -407,7 +559,9 @@ class MarketWindowTest {
     @Test
     fun `insurance step shows canonical title and question without amount for both assets`() =
         runDesktopComposeUiTest {
-            val panel = mutableStateOf(marketPanel(step = MarketStep.Insurance(LevelAsset.CAR, 3)))
+            val panel = mutableStateOf(
+                marketPanel(step = MarketStep.Insurance(LevelAsset.CAR, "car.moskvich-2141", "300")),
+            )
             setContent {
                 PartyScreen(
                     session = TestSessions.startOfDay,
@@ -430,7 +584,10 @@ class MarketWindowTest {
             onNodeWithTag(MARKET_INSURANCE_QUESTION_TAG)
                 .assertTextEquals("Вы не хотели бы застраховать машину [1- да]")
             onNodeWithTag(MARKET_INSURANCE_ASSET_TAG).assertTextEquals(StatusPanel.CAR)
-            onNodeWithTag(MARKET_INSURANCE_TARGET_LEVEL_TAG).assertTextEquals("3")
+            onNodeWithTag(MARKET_INSURANCE_TARGET_NAME_TAG).assertTextEquals("Москвич-2141")
+            onNodeWithTag(MARKET_INSURANCE_TARGET_PRICE_TAG).assertTextEquals("300")
+            onNodeWithTag(MARKET_INSURANCE_TARGET_KEY_TAG).assertTextEquals("car.moskvich-2141")
+            onAllNodesWithTag("market-insurance-target-level").assertCountEquals(0)
             onAllNodesWithText("Вы не хотели бы застраховать дом", substring = true)
                 .assertCountEquals(0)
             onAllNodesWithTag(MARKET_INSURANCE_YES_BUTTON_TAG).assertCountEquals(1)
@@ -438,7 +595,9 @@ class MarketWindowTest {
             onAllNodesWithTag(MARKET_CANCEL_BUTTON_TAG).assertCountEquals(1)
 
             runOnIdle {
-                panel.value = marketPanel(step = MarketStep.Insurance(LevelAsset.HOUSE, 2))
+                panel.value = marketPanel(
+                    step = MarketStep.Insurance(LevelAsset.HOUSE, "property.02", "200"),
+                )
             }
 
             onNodeWithTag(MARKET_INSURANCE_TITLE_TAG)
@@ -450,7 +609,9 @@ class MarketWindowTest {
             onNodeWithTag(MARKET_INSURANCE_QUESTION_TAG)
                 .assertTextEquals("Вы не хотели бы застраховать дом [1- да]")
             onNodeWithTag(MARKET_INSURANCE_ASSET_TAG).assertTextEquals(StatusPanel.HOUSE)
-            onNodeWithTag(MARKET_INSURANCE_TARGET_LEVEL_TAG).assertTextEquals("2")
+            onNodeWithTag(MARKET_INSURANCE_TARGET_NAME_TAG).assertTextEquals("2-комнатный")
+            onNodeWithTag(MARKET_INSURANCE_TARGET_PRICE_TAG).assertTextEquals("200")
+            onNodeWithTag(MARKET_INSURANCE_TARGET_KEY_TAG).assertTextEquals("property.02")
             onAllNodesWithText("Вы не хотели бы застраховать машину", substring = true)
                 .assertCountEquals(0)
         }
@@ -465,7 +626,9 @@ class MarketWindowTest {
                     session = TestSessions.startOfDay,
                     paused = false,
                     onTogglePause = {},
-                    marketPanel = marketPanel(step = MarketStep.Insurance(LevelAsset.CAR, 3)),
+                    marketPanel = marketPanel(
+                        step = MarketStep.Insurance(LevelAsset.CAR, "car.moskvich-2141", "300"),
+                    ),
                     onAnswerMarketInsurance = { insured -> answers.value = answers.value + insured },
                     onCancelMarketStep = { cancels.value += 1 },
                 )
@@ -499,12 +662,20 @@ class MarketWindowTest {
 
         assertEquals(0, confirms.value, "Enter without an open step must not confirm")
 
-        runOnIdle { panel.value = marketPanel(step = MarketStep.Confirmation(LevelAsset.CAR, 3)) }
+        runOnIdle {
+            panel.value = marketPanel(
+                step = MarketStep.Confirmation(LevelAsset.CAR, "car.moskvich-2141", "300"),
+            )
+        }
         onRoot().performKeyInput { pressKey(Key.Enter) }
 
         assertEquals(1, confirms.value)
 
-        runOnIdle { panel.value = marketPanel(step = MarketStep.Insurance(LevelAsset.CAR, 3)) }
+        runOnIdle {
+            panel.value = marketPanel(
+                step = MarketStep.Insurance(LevelAsset.CAR, "car.moskvich-2141", "300"),
+            )
+        }
         onRoot().performKeyInput { pressKey(Key.Enter) }
 
         assertEquals(2, confirms.value, "Enter on the insurance step goes through the confirm intent")
@@ -512,7 +683,9 @@ class MarketWindowTest {
 
     @Test
     fun `one answers yes only on the insurance step`() = runDesktopComposeUiTest {
-        val panel = mutableStateOf(marketPanel(step = MarketStep.Confirmation(LevelAsset.CAR, 3)))
+        val panel = mutableStateOf(
+            marketPanel(step = MarketStep.Confirmation(LevelAsset.CAR, "car.moskvich-2141", "300")),
+        )
         val answers = mutableStateOf(emptyList<Boolean>())
         setContent {
             PartyScreen(
@@ -528,7 +701,11 @@ class MarketWindowTest {
 
         assertEquals(emptyList(), answers.value, "1 must not answer on the confirmation step")
 
-        runOnIdle { panel.value = marketPanel(step = MarketStep.Insurance(LevelAsset.HOUSE, 2)) }
+        runOnIdle {
+            panel.value = marketPanel(
+                step = MarketStep.Insurance(LevelAsset.HOUSE, "property.02", "200"),
+            )
+        }
         onRoot().performKeyInput { pressKey(Key.One) }
 
         assertEquals(listOf(true), answers.value)
@@ -538,7 +715,7 @@ class MarketWindowTest {
     fun `escape cancels an open step first and closes the window on sections`() =
         runDesktopComposeUiTest {
             val panel = mutableStateOf<MarketPanelState?>(
-                marketPanel(step = MarketStep.Insurance(LevelAsset.CAR, 3)),
+                marketPanel(step = MarketStep.Insurance(LevelAsset.CAR, "car.moskvich-2141", "300")),
             )
             val cancels = mutableStateOf(0)
             val closes = mutableStateOf(0)
@@ -575,24 +752,26 @@ class MarketWindowTest {
         }
 
     @Test
-    fun `level rows are disabled while a market step is open`() = runDesktopComposeUiTest {
-        val selections = mutableStateOf(emptyList<Pair<LevelAsset, Int>>())
+    fun `offer rows are disabled while a market step is open`() = runDesktopComposeUiTest {
+        val selections = mutableStateOf(emptyList<String>())
         setContent {
             PartyScreen(
                 session = TestSessions.startOfDay,
                 paused = false,
                 onTogglePause = {},
-                marketPanel = marketPanel(step = MarketStep.Confirmation(LevelAsset.CAR, 3)),
-                onSelectMarketLevel = { asset, level ->
-                    selections.value = selections.value + (asset to level)
+                marketPanel = marketPanel(
+                    step = MarketStep.Confirmation(LevelAsset.CAR, "car.moskvich-2141", "300"),
+                ),
+                onSelectMarketOffer = { key ->
+                    selections.value = selections.value + key
                 },
             )
         }
 
-        onNodeWithTag(marketLevelRowTag(LevelAsset.CAR, 4)).assertIsNotEnabled()
-        onNodeWithTag(marketLevelRowTag(LevelAsset.HOUSE, 2)).assertIsNotEnabled()
-        onNodeWithTag(marketLevelRowTag(LevelAsset.CAR, 4)).performTouchInput { click() }
-        onNodeWithTag(marketLevelRowTag(LevelAsset.HOUSE, 2)).performTouchInput { click() }
+        onNodeWithTag(marketOfferRowTag(LevelAsset.CAR, "car.vaz-2106")).assertIsNotEnabled()
+        onNodeWithTag(marketOfferRowTag(LevelAsset.HOUSE, "property.02")).assertIsNotEnabled()
+        onNodeWithTag(marketOfferRowTag(LevelAsset.CAR, "car.vaz-2106")).performTouchInput { click() }
+        onNodeWithTag(marketOfferRowTag(LevelAsset.HOUSE, "property.02")).performTouchInput { click() }
 
         assertEquals(emptyList(), selections.value)
     }
@@ -742,7 +921,9 @@ class MarketWindowTest {
                     onOpenExchangePanel = { exchangeOpens.value += 1 },
                     onOpenEstatePanel = { estateOpens.value += 1 },
                     onOpenSecretaryPanel = { secretaryOpens.value += 1 },
-                    marketPanel = marketPanel(step = MarketStep.Insurance(LevelAsset.CAR, 3)),
+                    marketPanel = marketPanel(
+                        step = MarketStep.Insurance(LevelAsset.CAR, "car.moskvich-2141", "300"),
+                    ),
                     onConfirmMarketStep = { marketConfirms.value += 1 },
                     onAnswerMarketInsurance = { insured -> marketAnswers.value = marketAnswers.value + insured },
                     onCancelMarketStep = { marketCancels.value += 1 },
@@ -818,6 +999,7 @@ class MarketWindowTest {
             "MarketOperationMessages",
             "marketPanel",
             "openMarketPanel",
+            "selectMarketOffer",
             "selectMarketLevel",
             "confirmMarketStep",
             "answerMarketInsurance",
@@ -897,6 +1079,69 @@ class MarketWindowTest {
 
         assertEquals(emptyList(), violations, "F4-панель не содержит покупки, рынка и страховки")
     }
+
+    @Test
+    fun `gui production sources contain no numeric level labels tags or legacy estate fields`() {
+        val root = repositoryRoot()
+        val sources = listOf(
+            "ui/gui/src/main/kotlin/net/averkhoglyad/commersant/ui/gui/screens/MarketWindow.kt",
+            "ui/gui/src/main/kotlin/net/averkhoglyad/commersant/ui/gui/screens/EstatePanel.kt",
+            "ui/gui/src/main/kotlin/net/averkhoglyad/commersant/ui/gui/screens/PartyScreen.kt",
+            "ui/gui/src/main/kotlin/net/averkhoglyad/commersant/ui/gui/screens/RootView.kt",
+        )
+        val code = sources.map { relative ->
+            val path = root.resolve(relative)
+            assertTrue(Files.isRegularFile(path), "исходник GUI на месте: $relative")
+            stripComments(Files.readString(path))
+        }.joinToString("\n")
+        val forbidden = listOf(
+            "MarketLevelState",
+            "selectMarketLevel",
+            "onSelectMarketLevel",
+            "marketSectionCurrentLevelTag",
+            "marketLevelRowTag",
+            "marketLevelLabelTag",
+            "marketLevelPriceTag",
+            "marketLevelBrokenTag",
+            "MARKET_SECTION_LEVEL_LABEL",
+            "MARKET_TARGET_LEVEL_LABEL",
+            "MARKET_CURRENT_LEVEL_LABEL",
+            "MARKET_CONFIRMATION_TARGET_LEVEL_TAG",
+            "MARKET_CONFIRMATION_CURRENT_LEVEL_TAG",
+            "MARKET_INSURANCE_TARGET_LEVEL_TAG",
+            "UNAVAILABLE_PRICE",
+            "targetLevel",
+            "currentLevel",
+            "targetLevelLabel",
+            "currentLevelLabel",
+            "carLevel",
+            "houseLevel",
+            "carValue",
+            "houseValue",
+            "-level-",
+        )
+        forbidden.forEach { token ->
+            assertFalse(
+                code.contains(token),
+                "GUI production code must not contain legacy level token: $token",
+            )
+        }
+        listOf(
+            "Уровень:",
+            "Целевой уровень:",
+            "Текущий уровень:",
+            "Цена уровня:",
+        ).forEach { label ->
+            assertFalse(
+                code.contains(label),
+                "GUI production code must not contain numeric level label: $label",
+            )
+        }
+        assertFalse(
+            code.contains("уровень", ignoreCase = true),
+            "GUI production code must not name a numeric level",
+        )
+    }
 }
 
 /**
@@ -923,3 +1168,9 @@ private fun mainSources(root: Path, relative: String): List<Path> {
             .toList()
     }
 }
+
+/** Производственный исходник без комментариев: проверяются строки и идентификаторы кода. */
+private fun stripComments(source: String): String =
+    source
+        .replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "")
+        .replace(Regex("""//.*"""), "")

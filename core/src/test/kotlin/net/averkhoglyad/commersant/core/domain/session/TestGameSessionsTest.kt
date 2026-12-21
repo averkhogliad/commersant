@@ -17,8 +17,10 @@ class TestGameSessionsTest {
         assertEquals(World.BROKEN_CAR_MODELS_COUNT, session.world.brokenCarModels.size)
         assertEquals(MonthlyStructures.MONTHS_COUNT, session.monthly.landHistory.size)
         assertEquals(MonthlyStructures.MONTHS_COUNT, session.monthly.oilHistory.size)
-        assertEquals(AssetPrices.LEVELS_COUNT, session.prices.carByLevel.size)
-        assertEquals(AssetPrices.LEVELS_COUNT, session.prices.houseByLevel.size)
+        assertEquals(AssetKeyCatalog.LEVELS_COUNT, session.assetOffers.cars.size)
+        assertEquals(AssetKeyCatalog.LEVELS_COUNT, session.assetOffers.houses.size)
+        assertEquals(AssetKeyCatalog.carKeys, session.assetOffers.cars.map { it.key })
+        assertEquals(AssetKeyCatalog.houseKeys, session.assetOffers.houses.map { it.key })
     }
 
     @Test

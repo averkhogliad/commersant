@@ -1062,14 +1062,14 @@ class MonthCloseTest {
     }
 
     @Test
-    fun `heating replaces snapshot value only and keeps oil stock and asset tables`() {
+    fun `heating replaces snapshot value only and keeps oil stock and asset offers`() {
         val original = session(oilPrice = "30.00")
 
         val result = close(original, monthRandom(closedMonth = 5, heating = 0.5))
 
         assertEquals(BigDecimal("11.25"), result.session.world.heatingOilCost)
         assertEquals(original.estate.oil, result.session.estate.oil)
-        assertEquals(original.prices, result.session.prices)
+        assertEquals(original.assetOffers, result.session.assetOffers)
     }
 
     // Фаза A: пересчёт долей налогов по календарю

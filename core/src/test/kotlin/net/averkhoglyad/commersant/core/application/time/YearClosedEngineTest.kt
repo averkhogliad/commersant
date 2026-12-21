@@ -22,9 +22,11 @@ import net.averkhoglyad.commersant.core.domain.event.TaxCharge
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
+import net.averkhoglyad.commersant.core.domain.session.AssetKeyCatalog
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
 import net.averkhoglyad.commersant.core.domain.session.World
@@ -224,14 +226,18 @@ private fun expectedAfterDecemberClose(
 private fun expectedDecemberMonthClosed(): MonthClosed = MonthClosed(
     closedMonth = YearMonth.of(1999, 12),
     estate = Estate(
-        carLevel = 3,
-        carValue = BigDecimal("20000.00"),
-        houseLevel = 3,
-        houseValue = BigDecimal("10000.00"),
+        car = OwnedAsset(
+            key = AssetKeyCatalog.carKey(3),
+            value = BigDecimal("20000.00"),
+            insurance = AssetInsurance(insured = false, coveragePercent = 75),
+        ),
+        house = OwnedAsset(
+            key = AssetKeyCatalog.houseKey(3),
+            value = BigDecimal("10000.00"),
+            insurance = AssetInsurance(insured = false, coveragePercent = 75),
+        ),
         oil = 200.0,
         land = 75.0,
-        carInsurance = AssetInsurance(insured = false, coveragePercent = 75),
-        houseInsurance = AssetInsurance(insured = false, coveragePercent = 75),
     ),
     taxes = listOf(
         TaxCharge(kind = TaxKind.INCOME, amount = BigDecimal("100.00")),

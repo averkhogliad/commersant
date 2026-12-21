@@ -10,7 +10,6 @@ import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.session.GameSession
-import net.averkhoglyad.commersant.core.domain.session.LevelAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
 
@@ -146,11 +145,11 @@ class PartyComponent(
      * имеет приоритет над окном. Открытие и закрытие окна не меняют снимок партии;
      * шаг-машина разделов, подтверждения и страховки ведётся [MarketPanelComponent].
      * Ответ страховочного шага вызывает движок ровно один раз
-     * (`engine.trade(BuyLevelAsset(asset, targetLevel, insurance))`), результат встаёт
-     * в единую очередь сообщений через [appendToQueue], закрывает шаги и оставляет окно
-     * открытым; отказ не меняет снимок (`game/market-ui` «Страховка в операции покупки»,
-     * «Сообщение результата покупки»; design `add-market-purchase-ui` §«Состав и сборка
-     * окна», §«Шаг-машина покупки и страховки»).
+     * (`engine.trade(BuyLevelAsset(key, insurance))`), результат встаёт в единую очередь
+     * сообщений через [appendToQueue], закрывает шаги и оставляет окно открытым; отказ не
+     * меняет снимок (`game/market-ui` «Страховка в операции покупки», «Сообщение
+     * результата покупки»; design `refactor-level-asset-vo` §«Общий UI: рынок, имущество и
+     * сообщения по ключу»).
      */
     val marketPanel: StateFlow<MarketPanelState?> = marketPanelComponent.marketPanel
 
@@ -506,12 +505,13 @@ class PartyComponent(
     }
 
     /**
-     * Трансляция выбора целевого уровня на разделах: открывает шаг подтверждения.
-     * При открытом шаге или вне окна — no-op (клавиши выбора действуют только при
-     * отсутствии открытого шага); снимок не меняется.
+     * Трансляция выбора предложения по ключу [key] на разделах: открывает шаг
+     * подтверждения с активом, ключом и ценой выбранного предложения. При открытом шаге,
+     * вне окна или для ключа, отсутствующего в предложениях снимка, — no-op (клавиши
+     * выбора действуют только при отсутствии открытого шага); снимок не меняется.
      */
-    fun selectMarketLevel(asset: LevelAsset, targetLevel: Int) {
-        marketPanelComponent.selectMarketLevel(asset, targetLevel)
+    fun selectMarketOffer(key: String) {
+        marketPanelComponent.selectMarketOffer(key)
     }
 
     /**
@@ -519,7 +519,7 @@ class PartyComponent(
      * переходит в страховочный шаг без вызова движка. На страховочном шаге подтверждение —
      * отказ от страховки: движку передаётся одна операция покупки без страховки, результат
      * встаёт в единую очередь, шаги закрываются, окно остаётся открытым. На разделах без
-     * выбранного уровня — no-op, сделка не вызывается.
+     * выбранного предложения — no-op, сделка не вызывается.
      */
     fun confirmMarketStep() {
         marketPanelComponent.confirmMarketStep()
@@ -528,9 +528,9 @@ class PartyComponent(
     /**
      * Трансляция ответа страховочного шага: `true` — «1 — да», `false` — отказ от
      * страховки. Действует только при открытом страховочном шаге; иначе — no-op. Ровно
-     * один вызов движка `BuyLevelAsset(asset, targetLevel, insured)`, сообщение результата
-     * в единой очереди, шаги закрываются, окно остаётся открытым; при отказе движка снимок
-     * не меняется.
+     * один вызов движка `BuyLevelAsset(key, insured)`, сообщение результата в единой
+     * очереди, шаги закрываются, окно остаётся открытым; при отказе движка снимок не
+     * меняется.
      */
     fun answerMarketInsurance(insured: Boolean) {
         marketPanelComponent.answerMarketInsurance(insured)

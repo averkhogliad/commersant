@@ -19,15 +19,18 @@ import java.util.Locale
 import kotlinx.coroutines.flow.StateFlow
 import net.averkhoglyad.commersant.core.application.estate.EstateTrade
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
-import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.AssetOffer
+import net.averkhoglyad.commersant.core.domain.session.AssetOffers
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.PartyComponent
 import org.junit.jupiter.api.AfterEach
@@ -36,8 +39,8 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * Источник имущества на панели партии: уровни и стоимости авто и дома, запасы нефти
- * и земли рендерятся из [Estate] полного снапшота [GameSession], а не из [Player]
+ * Источник имущества на панели партии: наименования и стоимости авто и дома, запасы
+ * нефти и земли рендерятся из [Estate] полного снапшота [GameSession], а не из [Player]
  * и не из отдельного потока `GameEngine.estate`.
  *
  * Пять сценариев: стартовые значения из `Estate`, значения после сделки, источник —
@@ -63,17 +66,17 @@ class EstatePanelTest {
     }
 
     /**
-     * Таблицы цен тестового снимка: покупка авто на уровень 7 даёт стоимость
-     * `6543.00` (`carByLevel[6]`); продажа дома целиком переводит дом в уровень 0 со
-     * стоимостью `0.00`, поэтому таблица дома в сделках не участвует.
+     * Предложения тестового снимка: покупка авто с ключом `car.gaz-3102` даёт
+     * стоимость `6543.00`; продажа дома целиком очищает его ключ и переводит
+     * стоимость в `0.00`, поэтому предложение дома в сделках не участвует.
      */
-    private val tradePrices = AssetPrices(
-        carByLevel = List(11) { index ->
-            if (index == 6) BigDecimal("6543.00") else BigDecimal("0.00")
-        },
-        houseByLevel = List(11) { index ->
-            if (index == 5) BigDecimal("7654.00") else BigDecimal("0.00")
-        },
+    private val tradeOffers = AssetOffers(
+        cars = listOf(
+            AssetOffer(key = "car.gaz-3102", price = BigDecimal("6543.00")),
+        ),
+        houses = listOf(
+            AssetOffer(key = "property.07", price = BigDecimal("8765.00")),
+        ),
     )
 
     /**
@@ -82,16 +85,20 @@ class EstatePanelTest {
      */
     private val start = TestSessions.startOfDay.copy(
         estate = Estate(
-            carLevel = 6,
-            carValue = BigDecimal("4321.00"),
-            houseLevel = 7,
-            houseValue = BigDecimal("8765.00"),
+            car = OwnedAsset(
+                key = "car.gaz-24",
+                value = BigDecimal("4321.00"),
+                insurance = AssetInsurance(insured = false, coveragePercent = 60),
+            ),
+            house = OwnedAsset(
+                key = "property.07",
+                value = BigDecimal("8765.00"),
+                insurance = AssetInsurance(insured = false, coveragePercent = 70),
+            ),
             oil = 321.0,
             land = 42.0,
-            carInsurance = AssetInsurance(insured = false, coveragePercent = 60),
-            houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
         ),
-        prices = tradePrices,
+        assetOffers = tradeOffers,
     )
 
     /** Снимок после трёх принятых сделок: покупка авто, продажа дома, продажа земли. */
@@ -100,8 +107,7 @@ class EstatePanelTest {
             applyAccepted(
                 start,
                 EstateTradeIntent.BuyLevelAsset(
-                    LevelAsset.CAR,
-                    targetLevel = 7,
+                    key = "car.gaz-3102",
                     insurance = false,
                 ),
             ),
@@ -110,18 +116,26 @@ class EstatePanelTest {
         EstateTradeIntent.SellStockAsset(StockAsset.LAND, 10.0),
     )
 
+    /** Наименование по ключу и стоимость в формате строки панели. */
+    private fun assetText(key: String, value: String): String =
+        AssetNames.displayName(key) + " / " + value
+
     @Test
     fun `start estate values are rendered from the snapshot`() = runDesktopComposeUiTest {
         setContent { PartyScreen(start, paused = false, onTogglePause = {}) }
 
         // Значения имущества — ровно поля Estate стартового снапшота, по одному узлу
         val assetValues = listOf(
-            "уровень 6, стоимость 4321",
-            "уровень 7, стоимость 8765",
+            assetText("car.gaz-24", "4321"),
+            assetText("property.07", "8765"),
             "321",
             "42",
         )
         assetValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }
+
+        // Наименования — канонические строки контент-слоя по ключам актива внутри строки
+        onAllNodesWithText(AssetNames.displayName("car.gaz-24"), substring = true).assertCountEquals(1)
+        onAllNodesWithText(AssetNames.displayName("property.07"), substring = true).assertCountEquals(1)
 
         // Подписи существующие, каждая — один текстовый узел
         val assetLabels = listOf(StatusPanel.CAR, StatusPanel.HOUSE, StatusPanel.OIL, StatusPanel.LAND)
@@ -129,12 +143,17 @@ class EstatePanelTest {
 
         // Прежние значения фикстуры на панели не появляются
         val staleValues = listOf(
-            "уровень 2, стоимость 2500",
-            "уровень 3, стоимость 8000",
+            assetText("car.moskvich-412", "2500"),
+            assetText("property.03", "8000"),
             "200",
             "75",
         )
         staleValues.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+
+        // Числовых подписей уровней на панели нет
+        listOf("уровень", "Уровень", "стоимость").forEach { token ->
+            onAllNodesWithText(token, substring = true).assertCountEquals(0)
+        }
     }
 
     @Test
@@ -143,20 +162,20 @@ class EstatePanelTest {
             // Ожидаемые значения сверяются с полями Estate, полученного сделками,
             // а не пересчитываются тестом по таблицам цен
             val estate = afterTrade.estate
-            assertEquals(7, estate.carLevel)
-            assertEquals(BigDecimal("6543.00"), estate.carValue)
-            assertEquals(0, estate.houseLevel)
-            assertEquals(BigDecimal("0.00"), estate.houseValue)
+            assertEquals("car.gaz-3102", estate.car.key)
+            assertEquals(BigDecimal("6543.00"), estate.car.value)
+            assertEquals(null, estate.house.key)
+            assertEquals(BigDecimal("0.00"), estate.house.value)
             assertEquals(321.0, estate.oil)
             assertEquals(32.0, estate.land)
 
             setContent { PartyScreen(afterTrade, paused = false, onTogglePause = {}) }
 
             // Панель показывает новые значения имущества, по одному узлу;
-            // проданный дом отображается существующей строкой «уровень 0, стоимость 0»
+            // проданный дом отображается существующей строкой без имени и стоимостью 0
             val updatedValues = listOf(
-                "уровень 7, стоимость 6543",
-                "уровень 0, стоимость 0",
+                assetText("car.gaz-3102", "6543"),
+                "0",
                 "321",
                 "32",
             )
@@ -164,12 +183,17 @@ class EstatePanelTest {
 
             // Прежних значений стартового Estate на панели нет
             val staleValues = listOf(
-                "уровень 6, стоимость 4321",
-                "уровень 7, стоимость 8765",
-                "уровень 6, стоимость 7654",
+                assetText("car.gaz-24", "4321"),
+                assetText("property.07", "8765"),
                 "42",
             )
             staleValues.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+
+            // Наименование проданного дома не показывается; имя нового авто — из контента
+            onAllNodesWithText(AssetNames.displayName("property.07"), substring = true)
+                .assertCountEquals(0)
+            onAllNodesWithText(AssetNames.displayName("car.gaz-3102"), substring = true)
+                .assertCountEquals(1)
         }
 
     @Test
@@ -178,8 +202,8 @@ class EstatePanelTest {
         setContent { PartyScreen(session.value, paused = false, onTogglePause = {}) }
 
         val assetValues = listOf(
-            "уровень 6, стоимость 4321",
-            "уровень 7, стоимость 8765",
+            assetText("car.gaz-24", "4321"),
+            assetText("property.07", "8765"),
             "321",
             "42",
         )
@@ -198,17 +222,9 @@ class EstatePanelTest {
         // Строки имущества остаются прежними и не задваиваются
         assetValues.forEach { onAllNodesWithText(it).assertCountEquals(1) }
 
-        // Паспорт игрока не содержит полей имущества
-        val estateFieldNames = setOf(
-            "carLevel",
-            "carValue",
-            "houseLevel",
-            "houseValue",
-            "oil",
-            "land",
-            "carInsurance",
-            "houseInsurance",
-        )
+        // Паспорт игрока не содержит полей имущества; состав Estate — ключи, стоимости и запасы
+        val estateFieldNames = Estate::class.java.declaredFields.map { it.name }.toSet()
+        assertEquals(setOf("car", "house", "oil", "land"), estateFieldNames)
         val playerFieldNames = Player::class.java.declaredFields.map { it.name }.toSet()
         assertEquals(
             emptySet(),

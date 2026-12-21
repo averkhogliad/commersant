@@ -35,7 +35,7 @@ import net.averkhoglyad.commersant.ui.shared.content.MarketMessages
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.MarketConfirmationState
 import net.averkhoglyad.commersant.ui.shared.party.MarketInsuranceState
-import net.averkhoglyad.commersant.ui.shared.party.MarketLevelState
+import net.averkhoglyad.commersant.ui.shared.party.MarketOfferState
 import net.averkhoglyad.commersant.ui.shared.party.MarketPanelState
 import net.averkhoglyad.commersant.ui.shared.party.MarketSectionState
 
@@ -63,14 +63,17 @@ internal const val MARKET_CONFIRMATION_STEP_TAG: String = "market-confirmation-s
 /** Тег значения актива в шаге подтверждения. */
 internal const val MARKET_CONFIRMATION_ASSET_TAG: String = "market-confirmation-asset"
 
-/** Тег значения целевого уровня в шаге подтверждения. */
-internal const val MARKET_CONFIRMATION_TARGET_LEVEL_TAG: String = "market-confirmation-target-level"
+/** Тег наименования выбранного предложения в шаге подтверждения. */
+internal const val MARKET_CONFIRMATION_TARGET_NAME_TAG: String = "market-confirmation-target-name"
 
-/** Тег значения цены целевого уровня в шаге подтверждения. */
+/** Тег цены выбранного предложения в шаге подтверждения. */
 internal const val MARKET_CONFIRMATION_TARGET_PRICE_TAG: String = "market-confirmation-target-price"
 
-/** Тег значения текущего уровня актива в шаге подтверждения. */
-internal const val MARKET_CONFIRMATION_CURRENT_LEVEL_TAG: String = "market-confirmation-current-level"
+/** Тег ключа выбранного предложения в шаге подтверждения. */
+internal const val MARKET_CONFIRMATION_TARGET_KEY_TAG: String = "market-confirmation-target-key"
+
+/** Тег наименования текущего актива игрока в шаге подтверждения. */
+internal const val MARKET_CONFIRMATION_CURRENT_NAME_TAG: String = "market-confirmation-current-name"
 
 /** Тег значения текущей стоимости актива в шаге подтверждения. */
 internal const val MARKET_CONFIRMATION_CURRENT_VALUE_TAG: String = "market-confirmation-current-value"
@@ -93,8 +96,14 @@ internal const val MARKET_INSURANCE_QUESTION_TAG: String = "market-insurance-que
 /** Тег значения актива в страховочном шаге. */
 internal const val MARKET_INSURANCE_ASSET_TAG: String = "market-insurance-asset"
 
-/** Тег значения целевого уровня в страховочном шаге. */
-internal const val MARKET_INSURANCE_TARGET_LEVEL_TAG: String = "market-insurance-target-level"
+/** Тег наименования выбранного предложения в страховочном шаге. */
+internal const val MARKET_INSURANCE_TARGET_NAME_TAG: String = "market-insurance-target-name"
+
+/** Тег цены выбранного предложения в страховочном шаге. */
+internal const val MARKET_INSURANCE_TARGET_PRICE_TAG: String = "market-insurance-target-price"
+
+/** Тег ключа выбранного предложения в страховочном шаге. */
+internal const val MARKET_INSURANCE_TARGET_KEY_TAG: String = "market-insurance-target-key"
 
 /** Тег кнопки согласия на страхование. */
 internal const val MARKET_INSURANCE_YES_BUTTON_TAG: String = "market-insurance-yes-button"
@@ -123,8 +132,8 @@ private const val MARKET_NO_LABEL: String = "Нет"
 /** Хром адаптера: подпись кнопки закрытия окна. */
 private const val MARKET_CLOSE_LABEL: String = "Закрыть"
 
-/** Хром адаптера: подпись текущего уровня актива в разделе. */
-private const val MARKET_SECTION_LEVEL_LABEL: String = "Уровень:"
+/** Хром адаптера: подпись текущего наименования актива в разделе. */
+private const val MARKET_SECTION_NAME_LABEL: String = "Текущий актив:"
 
 /** Хром адаптера: подпись текущей стоимости актива в разделе. */
 private const val MARKET_SECTION_VALUE_LABEL: String = "Стоимость:"
@@ -132,14 +141,17 @@ private const val MARKET_SECTION_VALUE_LABEL: String = "Стоимость:"
 /** Хром адаптера: подпись актива в шагах покупки. */
 private const val MARKET_ASSET_LABEL: String = "Актив:"
 
-/** Хром адаптера: подпись целевого уровня в шагах покупки. */
-private const val MARKET_TARGET_LEVEL_LABEL: String = "Целевой уровень:"
+/** Хром адаптера: подпись наименования выбранного предложения в шагах покупки. */
+private const val MARKET_TARGET_NAME_LABEL: String = "Наименование:"
 
-/** Хром адаптера: подпись цены целевого уровня в шаге подтверждения. */
-private const val MARKET_TARGET_PRICE_LABEL: String = "Цена уровня:"
+/** Хром адаптера: подпись цены выбранного предложения в шагах покупки. */
+private const val MARKET_TARGET_PRICE_LABEL: String = "Цена:"
 
-/** Хром адаптера: подпись текущего уровня актива в шаге подтверждения. */
-private const val MARKET_CURRENT_LEVEL_LABEL: String = "Текущий уровень:"
+/** Хром адаптера: подпись ключа выбранного предложения в шагах покупки. */
+private const val MARKET_TARGET_KEY_LABEL: String = "Ключ:"
+
+/** Хром адаптера: подпись текущего наименования актива в шаге подтверждения. */
+private const val MARKET_CURRENT_NAME_LABEL: String = "Текущий актив:"
 
 /** Хром адаптера: подпись текущей стоимости актива в шаге подтверждения. */
 private const val MARKET_CURRENT_VALUE_LABEL: String = "Текущая стоимость:"
@@ -151,9 +163,9 @@ private const val MARKET_FOOTER_HINT: String = "Enter — подтвердить
 internal fun marketSectionTag(asset: LevelAsset): String =
     "market-${marketAssetCode(asset)}-section"
 
-/** Тег текущего уровня актива в разделе. */
-internal fun marketSectionCurrentLevelTag(asset: LevelAsset): String =
-    "market-${marketAssetCode(asset)}-current-level"
+/** Тег текущего наименования актива в разделе. */
+internal fun marketSectionCurrentNameTag(asset: LevelAsset): String =
+    "market-${marketAssetCode(asset)}-current-name"
 
 /** Тег текущей стоимости актива в разделе. */
 internal fun marketSectionCurrentValueTag(asset: LevelAsset): String =
@@ -163,21 +175,21 @@ internal fun marketSectionCurrentValueTag(asset: LevelAsset): String =
 internal fun marketSectionInsuranceTag(asset: LevelAsset): String =
     "market-${marketAssetCode(asset)}-insurance"
 
-/** Тег строки уровня раздела. */
-internal fun marketLevelRowTag(asset: LevelAsset, level: Int): String =
-    "market-${marketAssetCode(asset)}-level-$level"
+/** Тег строки предложения раздела; адрес строки — строковый ключ предложения. */
+internal fun marketOfferRowTag(asset: LevelAsset, key: String): String =
+    "market-${marketAssetCode(asset)}-offer-$key"
 
-/** Тег числовой подписи уровня. */
-internal fun marketLevelLabelTag(asset: LevelAsset, level: Int): String =
-    "market-${marketAssetCode(asset)}-level-$level-label"
+/** Тег наименования предложения раздела. */
+internal fun marketOfferNameTag(asset: LevelAsset, key: String): String =
+    "market-${marketAssetCode(asset)}-offer-$key-name"
 
-/** Тег цены строки уровня. */
-internal fun marketLevelPriceTag(asset: LevelAsset, level: Int): String =
-    "market-${marketAssetCode(asset)}-level-$level-price"
+/** Тег цены предложения раздела. */
+internal fun marketOfferPriceTag(asset: LevelAsset, key: String): String =
+    "market-${marketAssetCode(asset)}-offer-$key-price"
 
-/** Тег канонической метки сломанной модели в строке уровня. */
-internal fun marketLevelBrokenTag(asset: LevelAsset, level: Int): String =
-    "market-${marketAssetCode(asset)}-level-$level-broken"
+/** Тег канонической метки сломанной модели в строке предложения. */
+internal fun marketOfferBrokenTag(asset: LevelAsset, key: String): String =
+    "market-${marketAssetCode(asset)}-offer-$key-broken"
 
 /** Код актива в тегах: стабильная строка без игровых текстов. */
 private fun marketAssetCode(asset: LevelAsset): String =
@@ -195,10 +207,10 @@ private fun marketAssetLabel(asset: LevelAsset): String =
 
 /**
  * Модальное окно рынка (F2) поверх доски экрана партии — только хром адаптера
- * (`game/market-ui`, требования «Тексты окна рынка», «Клавиши окна рынка»,
- * «Область применения: только GUI»; `game/gui-layout`, требование «Окно рынка на
- * основном экране»; design `add-market-purchase-ui` §«Состав и сборка окна»,
- * §«Шаг-машина покупки и страховки», §«Детерминированный показ на доме и в шагах»).
+ * (`game/market-ui`, требования «Выбор доступного предложения актива», «Тексты окна
+ * рынка», «Клавиши окна рынка», «Область применения: только GUI»; `game/gui-layout`,
+ * требование «Окно рынка на основном экране»; design `refactor-level-asset-vo`
+ * §«Общий UI: рынок, имущество и сообщения по ключу»).
  *
  * Окно собрано на общей рамке модального окна: шапка с меткой клавиши `F2` и «×»,
  * прокручиваемое тело, футер с подсказкой клавиш и кнопкой «Закрыть». Строки и шаги
@@ -207,32 +219,37 @@ private fun marketAssetLabel(asset: LevelAsset): String =
  *
  * Все игровые тексты приходят готовыми: заголовок и подсказка — канонические строки
  * контент-слоя общего UI-модуля ([MarketMessages.TITLE], [MarketMessages.HINT]), меню
- * разделов — готовое поле состояния ([MarketPanelState.menu]), метка сломанной модели —
- * строка строки уровня ([MarketLevelState.brokenLabel]), подпись и значение признака
- * страховки текущего актива — поля [MarketSectionState] (строки контент-слоя), заголовок,
- * вопрос без суммы и завершение страховочного шага — поля [MarketInsuranceState]. Подписи
- * разделов и активов — канонические подписи панели показателей ([StatusPanel.CAR],
- * [StatusPanel.HOUSE]); подписи кнопок и прочих фактов — хром UI-адаптера. Вёрстка только
- * размещает готовые значения состояния: цены, уровни, стоимости, признак страховки, факты
- * подтверждения и страховой вопрос не вычисляются и не пересчитываются; суммы премии и
- * процента покрытия в окне нет.
+ * разделов — готовое поле состояния ([MarketPanelState.menu]), наименования
+ * предложений и текущего актива, ключи, цены и метка сломанной модели — поля
+ * [MarketSectionState] и [MarketOfferState], подпись и значение признака страховки
+ * текущего актива — поля [MarketSectionState] (строки контент-слоя), заголовок,
+ * вопрос без суммы и завершение страховочного шага — поля [MarketInsuranceState].
+ * Подписи разделов и активов — канонические подписи панели показателей
+ * ([StatusPanel.CAR], [StatusPanel.HOUSE]); подписи кнопок и прочих фактов — хром
+ * UI-адаптера. Вёрстка только размещает готовые значения состояния: наименования,
+ * цены, ключи, стоимости, признак страховки, факты подтверждения и страховой вопрос не
+ * вычисляются и не пересчитываются; суммы премии и процента покрытия в окне нет.
  *
- * Разделы автомобилей и домов показываются одновременно; строка уровня с нулевой
- * ценой приглушена и не открывает шаг ([MarketLevelState.selectable] = false), строка
- * сломанной модели помечена канонической строкой и остаётся выбираемой. Выбор строки
- * передаётся наружу ([onSelectLevel]) и действует только при отсутствии открытого шага
- * (`!MarketPanelState.hasOpenStep`); при открытом шаге строки разделов отключены. Шаг
- * подтверждения показывает факты снимка отдельными строками (актив, целевой уровень,
- * цена уровня, текущий уровень и текущая стоимость) без итогов, зачёта и премии.
- * Страховочный шаг показывает вопрос без суммы и кнопки «Да»/«Нет»; «Отмена» закрывает
- * только шаг, «Закрыть» доступна в любом состоянии и закрывает окно.
+ * Разделы автомобилей и домов показываются одновременно. В разделе показаны только
+ * доступные предложения снимка; строка предложения показывает наименование, цену и,
+ * для сломанной модели авто, каноническую метку и остаётся выбираемой. Нажатие строки
+ * передаёт наружу строковый ключ предложения ([onSelectOffer]) и действует только при
+ * отсутствии открытого шага (`!MarketPanelState.hasOpenStep`); при открытом шаге строки
+ * разделов отключены. Текущий актив раздела показывает наименование и стоимость из
+ * снимка; при отсутствии актива имени нет, стоимость равна 0. Шаг подтверждения
+ * показывает факты снимка отдельными строками (актив, наименование, цена и ключ
+ * выбранного предложения, текущее наименование и стоимость) без итогов, зачёта и
+ * премии. Страховочный шаг показывает вопрос без суммы, актив, наименование, цену и
+ * ключ выбранного предложения и кнопки «Да»/«Нет»; «Отмена» закрывает только шаг,
+ * «Закрыть» доступна в любом состоянии и закрывает окно.
  *
  * Окно рисуется до оверлея сообщений, поэтому сообщение всегда остаётся выше и
  * перехватывает ввод (порядок задаёт экран партии). Фокус окно не забирает: после его
  * закрытия корень экрана остаётся владельцем клавиатуры (эффект экрана партии).
  *
  * @param panel готовое состояние окна рынка из компонента партии
- * @param onSelectLevel выбор целевого уровня раздела (открытие шага подтверждения)
+ * @param onSelectOffer выбор предложения раздела по строковому ключу (открытие шага
+ * подтверждения)
  * @param onConfirmStep подтверждение текущего шага (шаг подтверждения → страховка; на
  * страховочном шаге — отказ от страховки)
  * @param onAnswerInsurance ответ страховочного шага: `true` — «да», `false` — отказ
@@ -242,7 +259,7 @@ private fun marketAssetLabel(asset: LevelAsset): String =
 @Composable
 internal fun MarketWindow(
     panel: MarketPanelState,
-    onSelectLevel: (LevelAsset, Int) -> Unit,
+    onSelectOffer: (String) -> Unit,
     onConfirmStep: () -> Unit,
     onAnswerInsurance: (Boolean) -> Unit,
     onCancelStep: () -> Unit,
@@ -278,7 +295,7 @@ internal fun MarketWindow(
         )
         MarketSections(
             panel = panel,
-            onSelectLevel = onSelectLevel,
+            onSelectOffer = onSelectOffer,
             modifier = Modifier.padding(top = 12.dp),
         )
         val confirmation = panel.confirmation
@@ -304,7 +321,7 @@ internal fun MarketWindow(
 @Composable
 private fun MarketSections(
     panel: MarketPanelState,
-    onSelectLevel: (LevelAsset, Int) -> Unit,
+    onSelectOffer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val selectionEnabled = !panel.hasOpenStep
@@ -317,28 +334,29 @@ private fun MarketSections(
         MarketSection(
             section = panel.sections.car,
             selectionEnabled = selectionEnabled,
-            onSelectLevel = onSelectLevel,
+            onSelectOffer = onSelectOffer,
             modifier = Modifier.weight(1f),
         )
         Spacer(modifier = Modifier.width(16.dp))
         MarketSection(
             section = panel.sections.house,
             selectionEnabled = selectionEnabled,
-            onSelectLevel = onSelectLevel,
+            onSelectOffer = onSelectOffer,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
 /**
- * Раздел актива: подпись актива из контент-слоя, текущие уровень, стоимость и признак
- * страховки из снимка отдельными значениями и строки уровней 1..11 из состояния.
+ * Раздел актива: подпись актива из контент-слоя, текущие наименование, стоимость и
+ * признак страховки из снимка отдельными значениями и доступные предложения снимка с
+ * наименованием, ценой и меткой сломанной модели.
  */
 @Composable
 private fun MarketSection(
     section: MarketSectionState,
     selectionEnabled: Boolean,
-    onSelectLevel: (LevelAsset, Int) -> Unit,
+    onSelectOffer: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = commersantPalette()
@@ -348,11 +366,14 @@ private fun MarketSection(
             style = MaterialTheme.typography.titleMedium,
             color = p.accent,
         )
-        MarketInfoRow(
-            label = MARKET_SECTION_LEVEL_LABEL,
-            value = section.currentLevel.toString(),
-            valueTag = marketSectionCurrentLevelTag(section.asset),
-        )
+        val currentName = section.currentName
+        if (currentName != null) {
+            MarketInfoRow(
+                label = MARKET_SECTION_NAME_LABEL,
+                value = currentName,
+                valueTag = marketSectionCurrentNameTag(section.asset),
+            )
+        }
         MarketInfoRow(
             label = MARKET_SECTION_VALUE_LABEL,
             value = section.currentValue,
@@ -364,43 +385,39 @@ private fun MarketSection(
             valueTag = marketSectionInsuranceTag(section.asset),
         )
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = p.border)
-        section.levels.forEach { level ->
-            MarketLevelRow(
+        section.offers.forEach { offer ->
+            MarketOfferRow(
                 asset = section.asset,
-                level = level,
+                offer = offer,
                 selectionEnabled = selectionEnabled,
-                onSelectLevel = onSelectLevel,
+                onSelectOffer = onSelectOffer,
             )
         }
     }
 }
 
 /**
- * Строка уровня раздела: числовая подпись, готовая цена или прочерк и каноническая
- * метка сломанной модели. Нулевая цена ([MarketLevelState.selectable] = false) и
- * открытый шаг отключают выбор строки; при наведении на доступную строку фон
- * подсвечивается. Приглушённая строка визуально отличается от доступной.
+ * Строка доступного предложения раздела: наименование из контент-слоя, цена и
+ * каноническая метка сломанной модели. Все предложения снимка выбираемы; открытый шаг
+ * отключает выбор строки. При наведении на доступную строку фон подсвечивается;
+ * приглушённая строка визуально отличается от доступной.
  */
 @Composable
-private fun MarketLevelRow(
+private fun MarketOfferRow(
     asset: LevelAsset,
-    level: MarketLevelState,
+    offer: MarketOfferState,
     selectionEnabled: Boolean,
-    onSelectLevel: (LevelAsset, Int) -> Unit,
+    onSelectOffer: (String) -> Unit,
 ) {
     val p = commersantPalette()
-    val enabled = level.selectable && selectionEnabled
+    val enabled = selectionEnabled
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val contentColor = when {
-        !enabled -> p.fgMuted.copy(alpha = 0.5f)
-        hovered -> p.fg
-        else -> p.fg
-    }
+    val contentColor = if (!enabled) p.fgMuted.copy(alpha = 0.5f) else p.fg
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag(marketLevelRowTag(asset, level.level))
+            .testTag(marketOfferRowTag(asset, offer.key))
             .background(
                 color = if (enabled && hovered) p.bg3 else Color.Transparent,
                 shape = MaterialTheme.shapes.extraSmall,
@@ -409,35 +426,37 @@ private fun MarketLevelRow(
                 interactionSource = source,
                 indication = null,
                 enabled = enabled,
-                onClick = { onSelectLevel(asset, level.level) },
+                onClick = { onSelectOffer(offer.key) },
             )
             .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = level.label,
+            text = offer.name,
             style = MaterialTheme.typography.bodyMedium,
             color = contentColor,
             modifier = Modifier
-                .width(28.dp)
-                .testTag(marketLevelLabelTag(asset, level.level)),
+                .weight(1f)
+                .testTag(marketOfferNameTag(asset, offer.key)),
         )
         Text(
-            text = level.price,
+            text = offer.price,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = contentColor,
             modifier = Modifier
-                .weight(1f)
-                .testTag(marketLevelPriceTag(asset, level.level)),
+                .padding(start = 8.dp)
+                .testTag(marketOfferPriceTag(asset, offer.key)),
         )
-        val brokenLabel = level.brokenLabel
+        val brokenLabel = offer.brokenLabel
         if (brokenLabel != null) {
             Text(
                 text = brokenLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = p.red,
-                modifier = Modifier.testTag(marketLevelBrokenTag(asset, level.level)),
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .testTag(marketOfferBrokenTag(asset, offer.key)),
             )
         }
     }
@@ -464,9 +483,9 @@ private fun MarketConfirmationStep(
             valueTag = MARKET_CONFIRMATION_ASSET_TAG,
         )
         MarketFactRow(
-            label = MARKET_TARGET_LEVEL_LABEL,
-            value = confirmation.targetLevelLabel,
-            valueTag = MARKET_CONFIRMATION_TARGET_LEVEL_TAG,
+            label = MARKET_TARGET_NAME_LABEL,
+            value = confirmation.targetName,
+            valueTag = MARKET_CONFIRMATION_TARGET_NAME_TAG,
         )
         MarketFactRow(
             label = MARKET_TARGET_PRICE_LABEL,
@@ -474,10 +493,18 @@ private fun MarketConfirmationStep(
             valueTag = MARKET_CONFIRMATION_TARGET_PRICE_TAG,
         )
         MarketFactRow(
-            label = MARKET_CURRENT_LEVEL_LABEL,
-            value = confirmation.currentLevel.toString(),
-            valueTag = MARKET_CONFIRMATION_CURRENT_LEVEL_TAG,
+            label = MARKET_TARGET_KEY_LABEL,
+            value = confirmation.targetKey,
+            valueTag = MARKET_CONFIRMATION_TARGET_KEY_TAG,
         )
+        val currentName = confirmation.currentName
+        if (currentName != null) {
+            MarketFactRow(
+                label = MARKET_CURRENT_NAME_LABEL,
+                value = currentName,
+                valueTag = MARKET_CONFIRMATION_CURRENT_NAME_TAG,
+            )
+        }
         MarketFactRow(
             label = MARKET_CURRENT_VALUE_LABEL,
             value = confirmation.currentValue,
@@ -525,9 +552,19 @@ private fun MarketInsuranceStep(
             valueTag = MARKET_INSURANCE_ASSET_TAG,
         )
         MarketFactRow(
-            label = MARKET_TARGET_LEVEL_LABEL,
-            value = insurance.targetLevelLabel,
-            valueTag = MARKET_INSURANCE_TARGET_LEVEL_TAG,
+            label = MARKET_TARGET_NAME_LABEL,
+            value = insurance.targetName,
+            valueTag = MARKET_INSURANCE_TARGET_NAME_TAG,
+        )
+        MarketFactRow(
+            label = MARKET_TARGET_PRICE_LABEL,
+            value = insurance.targetPrice,
+            valueTag = MARKET_INSURANCE_TARGET_PRICE_TAG,
+        )
+        MarketFactRow(
+            label = MARKET_TARGET_KEY_LABEL,
+            value = insurance.targetKey,
+            valueTag = MARKET_INSURANCE_TARGET_KEY_TAG,
         )
         Text(
             text = insurance.prompt,

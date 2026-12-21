@@ -32,8 +32,8 @@ internal object SecretaryPanelContent {
         SecretarySummaryState(
             name = session.player.name,
             balance = PartyMoneyFormat.formatGrobels(session.player.balance),
-            houseValue = PartyMoneyFormat.formatGrobels(session.estate.houseValue),
-            carValue = PartyMoneyFormat.formatGrobels(session.estate.carValue),
+            houseValue = PartyMoneyFormat.formatGrobels(session.estate.house.value),
+            carValue = PartyMoneyFormat.formatGrobels(session.estate.car.value),
             oil = wholeNumber(session.estate.oil),
             land = wholeNumber(session.estate.land),
             date = session.date,

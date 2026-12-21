@@ -207,7 +207,10 @@ class SecretaryPanelComponentTest {
             fixture.snapshot.value = first.copy(
                 date = LocalDate.of(2000, 2, 1),
                 player = first.player.copy(balance = BigDecimal("12345.00")),
-                estate = first.estate.copy(carValue = BigDecimal("7000.00"), oil = 321.49),
+                estate = first.estate.copy(
+                    car = first.estate.car.copy(value = BigDecimal("7000.00")),
+                    oil = 321.49,
+                ),
             )
 
             val summary = assertNotNull(fixture.component.secretaryPanel.value).summary
@@ -472,8 +475,8 @@ class SecretaryPanelComponentTest {
                 birthday = birthday,
             ),
             estate = base.estate.copy(
-                carValue = BigDecimal(carValue),
-                houseValue = BigDecimal(houseValue),
+                car = base.estate.car.copy(value = BigDecimal(carValue)),
+                house = base.estate.house.copy(value = BigDecimal(houseValue)),
                 oil = oil,
                 land = land,
             ),

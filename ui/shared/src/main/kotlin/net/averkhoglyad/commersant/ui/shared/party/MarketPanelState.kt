@@ -1,63 +1,69 @@
 package net.averkhoglyad.commersant.ui.shared.party
 
-import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.MarketMessages
 
 /**
  * Шаг окна рынка (F2) в шаг-машине «разделы → подтверждение → страховка → результат»
- * (`game/market-ui`, design `add-market-purchase-ui` §«Шаг-машина покупки и страховки»).
+ * (`game/market-ui`, design `refactor-level-asset-vo` §«Общий UI: рынок, имущество и
+ * сообщения по ключу»).
  *
- * Разделы ([Sections]) показывают автомобили и дома; выбор целевого уровня открывает
- * подтверждение ([Confirmation]); подтверждение открывает страховочный шаг ([Insurance]).
- * Ответ страховочного шага собирает признак страховки, вызывает движок ровно один раз и
- * уходит результатом в единую очередь сообщений, закрывая шаги возвратом к разделам.
- * Закрытие окна или отмена шага очищают шаг. Состояния взаимоисключающие: `when` по этому
- * типу исчерпывающий.
+ * Разделы ([Sections]) показывают доступные предложения автомобилей и домов; выбор
+ * предложения по строковому ключу открывает подтверждение ([Confirmation]); подтверждение
+ * открывает страховочный шаг ([Insurance]). Шаги несут актив, ключ и цену выбранного
+ * предложения. Ответ страховочного шага собирает признак страховки, вызывает движок ровно
+ * один раз и уходит результатом в единую очередь сообщений, закрывая шаги возвратом к
+ * разделам. Закрытие окна или отмена шага очищают шаг. Состояния взаимоисключающие: `when`
+ * по этому типу исчерпывающий.
  */
 sealed interface MarketStep {
 
     /** Разделы окна: шаг не открыт. */
     data object Sections : MarketStep
 
-    /** Шаг подтверждения выбранного целевого уровня [targetLevel] актива [asset]. */
-    data class Confirmation(val asset: LevelAsset, val targetLevel: Int) : MarketStep
+    /** Шаг подтверждения выбранного предложения [key] актива [asset] по цене [price]. */
+    data class Confirmation(
+        val asset: LevelAsset,
+        val key: String,
+        val price: String,
+    ) : MarketStep
 
     /**
-     * Страховочный шаг покупки: актив [asset] и целевой уровень [targetLevel]. Ответ
-     * «1 — да» или отказ собирает признак страховки и сразу передаёт движку одну операцию
-     * покупки; отдельного сохранённого ответа в шаге нет.
+     * Страховочный шаг покупки: актив [asset], ключ [key] и цена [price] выбранного
+     * предложения. Ответ «1 — да» или отказ собирает признак страховки и сразу передаёт
+     * движку одну операцию покупки; отдельного сохранённого ответа в шаге нет.
      */
-    data class Insurance(val asset: LevelAsset, val targetLevel: Int) : MarketStep
+    data class Insurance(
+        val asset: LevelAsset,
+        val key: String,
+        val price: String,
+    ) : MarketStep
 }
 
 /**
- * Готовая строка уровня раздела окна рынка (`game/market-ui`, требования «Выбор товара и
- * целевого уровня», «Детерминированный показ»).
+ * Готовая строка предложения раздела окна рынка (`game/market-ui`, требования «Выбор
+ * доступного предложения актива», «Детерминированный показ»).
  *
- * [price] — цена уровня из таблицы `AssetPrices` снимка целыми гроблями общим форматтером
- * UI-слоя ([PartyMoneyFormat]); у уровня с нулевой ценой вместо цены прочерк
- * [MarketPanelState.UNAVAILABLE_PRICE], строка приглушается версткой и шаг не открывает
- * ([selectable] = false). [brokenModel] — флаг сломанной модели авто из мира снимка: метка
- * [brokenLabel] — каноническая строка «Эта машина сломана!», уровень остаётся выбираемым
- * (отказ `BROKEN_CAR_MODEL` выносит движок). Значение [price] — форматированный факт
- * снимка, арифметики зачёта, премии и баланса в состоянии нет.
+ * [key] — стабильный строковый ключ предложения снимка, [name] — каноническое
+ * наименование из контент-слоя ([AssetNames.displayName]), [price] — цена предложения
+ * целыми гроблями общим форматтером UI-слоя ([PartyMoneyFormat]). [brokenModel] —
+ * признак сломанной модели автомобиля из предложения снимка: метка [brokenLabel] —
+ * каноническая строка «Эта машина сломана!», предложение остаётся выбираемым (отказ
+ * `BROKEN_CAR_MODEL` выносит движок). Значение [price] — форматированный факт снимка,
+ * арифметики зачёта, премии и баланса в состоянии нет.
  *
- * @property level номер уровня 1..11
- * @property price цена уровня целыми гроблями либо прочерк при нулевой цене
- * @property selectable признак «строка открывает шаг»: цена уровня положительна
- * @property brokenModel флаг сломанной модели авто из `World.brokenCarModels`
+ * @property key строковый ключ предложения
+ * @property name каноническое наименование актива из контент-слоя
+ * @property price цена предложения целыми гроблями
+ * @property brokenModel признак сломанной модели автомобиля из предложения снимка
  */
-data class MarketLevelState(
-    val level: Int,
+data class MarketOfferState(
+    val key: String,
+    val name: String,
     val price: String,
-    val selectable: Boolean,
     val brokenModel: Boolean = false,
 ) {
-
-    /** Числовая подпись уровня; фрагмент «-комн. -» не восстанавливается. */
-    val label: String
-        get() = level.toString()
 
     /** Каноническая метка сломанной модели; `null` — модель исправна или это дом. */
     val brokenLabel: String?
@@ -65,27 +71,32 @@ data class MarketLevelState(
 }
 
 /**
- * Раздел окна рынка (`game/market-ui`, требования «Выбор товара и целевого уровня»,
- * «Детерминированный показ»): актив, его текущий уровень и стоимость из снимка и строки
- * уровней 1..11 с ценами из таблицы снимка.
+ * Раздел окна рынка (`game/market-ui`, требования «Выбор доступного предложения актива»,
+ * «Детерминированный показ»): актив, текущие ключ, наименование и стоимость из снимка и
+ * доступные предложения снимка.
  *
- * [currentLevel], [currentValue] и [insured] — факты `Estate` снимка для
- * информационной строки раздела; признак страховки читается из `carInsurance.insured`
- * (автомобили) и `houseInsurance.insured` (дома) и показывается строкой контент-слоя
- * ([insuranceLabel], [insuranceStatus]) без суммы премии и процента покрытия. Зачёт,
- * премия и итоги не вычисляются; строк состояния страховки адаптер не придумывает.
+ * [currentKey], [currentName] и [currentValue] — факты `Estate` снимка для
+ * информационной строки раздела: при отсутствии ключа [currentName] равен `null`, а
+ * [currentValue] показывает стоимость `0`; при наличии ключа наименование берётся из
+ * контент-слоя ([AssetNames.displayName]), стоимость форматируется. Признак страховки
+ * читается из `car.insurance.insured` (автомобили) и `house.insurance.insured` (дома) и
+ * показывается строкой контент-слоя ([insuranceLabel], [insuranceStatus]) без суммы
+ * премии и процента покрытия. Зачёт, премия и итоги не вычисляются; строки состояния
+ * страховки адаптер не придумывает.
  *
  * @property asset актив раздела
- * @property currentLevel текущий уровень актива игрока из снимка
- * @property currentValue текущая стоимость актива игрока целыми гроблями
- * @property levels готовые строки уровней 1..11 в порядке возрастания
+ * @property currentKey текущий строковый ключ актива игрока; `null` — актива нет
+ * @property currentName наименование текущего актива из контент-слоя; `null` — актива нет
+ * @property currentValue текущая стоимость актива игрока целыми гроблями; `0` при отсутствии
+ * @property offers доступные предложения снимка в порядке снимка
  * @property insured признак оформленной страховки текущего актива из снимка
  */
 data class MarketSectionState(
     val asset: LevelAsset,
-    val currentLevel: Int,
+    val currentKey: String?,
+    val currentName: String?,
     val currentValue: String,
-    val levels: List<MarketLevelState>,
+    val offers: List<MarketOfferState>,
     val insured: Boolean = false,
 ) {
 
@@ -120,28 +131,28 @@ data class MarketSectionsState(
  * Факты шага подтверждения покупки из снимка (`game/market-ui`, требования «Шаг
  * подтверждения покупки», «Детерминированный показ»).
  *
- * Актив и целевой уровень — выбранная позиция; цена целевого уровня и текущая стоимость
- * актива игрока — отдельные значения снимка. Будущий баланс, сумма зачёта, премия и
- * достаточность средств не вычисляются и в состоянии отсутствуют.
+ * Актив, ключ, наименование и цена выбранного предложения — отдельные значения снимка;
+ * текущие ключ, наименование и стоимость актива игрока — отдельная строка фактов.
+ * Будущий баланс, сумма зачёта, премия и достаточность средств не вычисляются и в
+ * состоянии отсутствуют.
  *
  * @property asset актив покупки
- * @property targetLevel целевой уровень 1..11
- * @property targetPrice цена целевого уровня целыми гроблями либо прочерк при нулевой цене
- * @property currentLevel текущий уровень актива игрока из снимка
+ * @property targetKey ключ выбранного предложения
+ * @property targetName наименование выбранного предложения из контент-слоя
+ * @property targetPrice цена выбранного предложения целыми гроблями
+ * @property currentKey текущий ключ актива игрока из снимка; `null` — актива нет
+ * @property currentName текущее наименование актива игрока; `null` — актива нет
  * @property currentValue текущая стоимость актива игрока целыми гроблями
  */
 data class MarketConfirmationState(
     val asset: LevelAsset,
-    val targetLevel: Int,
+    val targetKey: String,
+    val targetName: String,
     val targetPrice: String,
-    val currentLevel: Int,
+    val currentKey: String?,
+    val currentName: String?,
     val currentValue: String,
-) {
-
-    /** Числовая подпись целевого уровня. */
-    val targetLevelLabel: String
-        get() = targetLevel.toString()
-}
+)
 
 /**
  * Факты страховочного шага покупки (`game/market-ui`, требования «Страховка в операции
@@ -154,11 +165,15 @@ data class MarketConfirmationState(
  * отсутствуют.
  *
  * @property asset актив покупки
- * @property targetLevel целевой уровень 1..11
+ * @property targetKey ключ выбранного предложения
+ * @property targetName наименование выбранного предложения из контент-слоя
+ * @property targetPrice цена выбранного предложения целыми гроблями
  */
 data class MarketInsuranceState(
     val asset: LevelAsset,
-    val targetLevel: Int,
+    val targetKey: String,
+    val targetName: String,
+    val targetPrice: String,
 ) {
 
     /** Заголовок страхового раздела: каноническая строка «Страховое агенство». */
@@ -179,31 +194,28 @@ data class MarketInsuranceState(
     /** Полная строка вопроса с каноническим завершением ответа « [1- да]». */
     val prompt: String
         get() = question + answerSuffix
-
-    /** Числовая подпись целевого уровня. */
-    val targetLevelLabel: String
-        get() = targetLevel.toString()
 }
 
 /**
  * Состояние открытого окна рынка (F2) — модальной сцены экрана партии
- * (`game/market-ui`, design `add-market-purchase-ui` §«Состав и сборка окна»,
- * §«Шаг-машина покупки и страховки», §«Детерминированный показ на доме и в шагах»).
+ * (`game/market-ui`, design `refactor-level-asset-vo` §«Общий UI: рынок, имущество и
+ * сообщения по ключу»).
  *
  * Непустое значение в [PartyComponent.marketPanel] означает открытое окно. [sections] —
- * готовая проекция снимка: разделы автомобилей и домов с уровнями 1..11, ценами из
- * `prices`, пометками сломанных моделей из `world.brokenCarModels`, текущими
- * уровнями/стоимостями имущества и признаком страховки из `estate.carInsurance.insured` /
- * `estate.houseInsurance.insured`. [step] — единственное кодирование шага: разделы,
- * подтверждение выбранного уровня или страховка; факты подтверждения доступны отдельно
- * через [confirmation], пока открыт этот шаг, а канонические тексты страховочного шага —
- * через [insurance].
+ * готовая проекция снимка: разделы автомобилей и домов с доступными предложениями из
+ * `assetOffers`, наименованиями из контент-слоя, ценами, метками сломанных моделей,
+ * текущими ключами/наименованиями/стоимостями имущества и признаком страховки из
+ * `estate.car.insurance.insured` / `estate.house.insurance.insured`. [step] —
+ * единственное кодирование шага: разделы, подтверждение выбранного предложения или
+ * страховка; факты подтверждения доступны отдельно через [confirmation], пока открыт
+ * этот шаг, а канонические тексты страховочного шага — через [insurance].
  *
- * Состояние хранит только факты снимка и выбранную позицию: окно не вычисляет зачёт,
- * премию, достаточность средств и итоговый баланс, не запрашивает справочные суммы у
- * ядра и не меняет снимок до вызова движка. Полномочие проверять доступность уровня,
- * сломанную модель и средства остаётся движку; признак страховки собирается ответом на
- * страховочном шаге и передаётся в единственную операцию покупки.
+ * Состояние хранит только факты снимка и выбранное предложение: окно не вычисляет
+ * зачёт, премию, достаточность средств и итоговый баланс, не запрашивает справочные
+ * суммы у ядра и не меняет снимок до вызова движка. Полномочие проверять доступность
+ * предложения, сломанную модель и средства остаётся движку; признак страховки
+ * собирается ответом на страховочном шаге и передаётся в единственную операцию
+ * покупки.
  *
  * @property sections готовая проекция разделов из снимка
  * @property step текущий шаг окна; по умолчанию разделы
@@ -225,32 +237,35 @@ data class MarketPanelState(
             is MarketStep.Insurance -> current.asset
         }
 
-    /** Целевой уровень открытого шага; `null` — открыты разделы. */
-    val targetLevel: Int?
+    /** Ключ выбранного предложения открытого шага; `null` — открыты разделы. */
+    val targetKey: String?
         get() = when (val current = step) {
             MarketStep.Sections -> null
-            is MarketStep.Confirmation -> current.targetLevel
-            is MarketStep.Insurance -> current.targetLevel
+            is MarketStep.Confirmation -> current.key
+            is MarketStep.Insurance -> current.key
         }
 
-    /** Открыт ли шаг поверх разделов: выбор уровня доступен только без открытого шага. */
+    /** Открыт ли шаг поверх разделов: выбор предложения доступен только без открытого шага. */
     val hasOpenStep: Boolean
         get() = step != MarketStep.Sections
 
     /**
      * Факты шага подтверждения из снимка; `null` — шаг подтверждения не открыт.
-     * Цена целевого уровня и текущая стоимость актива — отдельные строки фактов.
+     * Наименование и цена выбранного предложения и текущие ключ/наименование/стоимость
+     * актива — отдельные строки фактов.
      */
     val confirmation: MarketConfirmationState?
         get() {
             val current = step as? MarketStep.Confirmation ?: return null
             val section = sections.section(current.asset)
-            val level = section.levels.firstOrNull { it.level == current.targetLevel } ?: return null
+            val offer = section.offers.firstOrNull { it.key == current.key }
             return MarketConfirmationState(
                 asset = current.asset,
-                targetLevel = current.targetLevel,
-                targetPrice = level.price,
-                currentLevel = section.currentLevel,
+                targetKey = current.key,
+                targetName = offer?.name ?: AssetNames.displayName(current.key),
+                targetPrice = offer?.price ?: current.price,
+                currentKey = section.currentKey,
+                currentName = section.currentName,
                 currentValue = section.currentValue,
             )
         }
@@ -262,21 +277,13 @@ data class MarketPanelState(
     val insurance: MarketInsuranceState?
         get() {
             val current = step as? MarketStep.Insurance ?: return null
+            val section = sections.section(current.asset)
+            val offer = section.offers.firstOrNull { it.key == current.key }
             return MarketInsuranceState(
                 asset = current.asset,
-                targetLevel = current.targetLevel,
+                targetKey = current.key,
+                targetName = offer?.name ?: AssetNames.displayName(current.key),
+                targetPrice = offer?.price ?: current.price,
             )
         }
-
-    companion object {
-
-        /**
-         * Диапазон уровней разделов: 1..11 по таблицам цен снимка. Уровень с нулевой
-         * ценой показывает прочерк и шаг не открывает ([MarketLevelState.selectable]).
-         */
-        val LEVELS: IntRange = 1..AssetPrices.LEVELS_COUNT
-
-        /** Прочерк вместо цены уровня с нулевой ценой таблицы снимка. */
-        const val UNAVAILABLE_PRICE: String = "—"
-    }
 }

@@ -20,8 +20,10 @@ import net.averkhoglyad.commersant.core.application.time.GameEngine
 import net.averkhoglyad.commersant.core.application.time.GameTicker
 import net.averkhoglyad.commersant.core.domain.event.GameEvent
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
-import net.averkhoglyad.commersant.core.domain.session.AssetPrices
+import net.averkhoglyad.commersant.core.domain.session.AssetOffer
+import net.averkhoglyad.commersant.core.domain.session.AssetOffers
 import net.averkhoglyad.commersant.core.domain.session.Estate
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
 import net.averkhoglyad.commersant.ui.shared.content.PlayerNameDefaults
 import java.math.BigDecimal
@@ -228,28 +230,32 @@ internal class PartyTestHarness(
 }
 
 /**
- * Фикстура операций с имуществом: баланс и таблицы цен из task.md T2, чтобы цены
- * целевых уровней и рыночные цены были известны и не зависели от розыгрышей старта.
- * Размер таблиц цен — литерал `11` (ёмкость таблиц оригинала), а не продакшн-константа:
- * фикстура не наследует размер таблиц из продакшн-кода.
+ * Фикстура операций с имуществом: баланс, имущество с ключами и предложения снимка,
+ * чтобы цены целевых предложений и рыночные цены были известны и не зависели от
+ * розыгрышей старта. Авто игрока — `car.moskvich-412` стоимостью 2500, дом —
+ * `property.03` стоимостью 8000; предложения — `car.moskvich-2141` за 3300 и
+ * `property.02` за 6100; остальных позиций в снимке нет.
  */
 internal fun createEstateEngine(
     scope: CoroutineScope,
     balance: String = "50000.00",
 ): GameEngine {
     val base = startNewGame(PlayerNameDefaults.DEFAULT, StartGameConfig(), SeededRandomSource(seed = 42))
-    val zero = BigDecimal("0.00")
     val session = base.copy(
         player = base.player.copy(balance = BigDecimal(balance)),
         estate = Estate(
-            carLevel = 2,
-            carValue = BigDecimal("2500.00"),
-            houseLevel = 3,
-            houseValue = BigDecimal("8000.00"),
+            car = OwnedAsset(
+                key = "car.moskvich-412",
+                value = BigDecimal("2500.00"),
+                insurance = AssetInsurance(insured = false, coveragePercent = 80),
+            ),
+            house = OwnedAsset(
+                key = "property.03",
+                value = BigDecimal("8000.00"),
+                insurance = AssetInsurance(insured = false, coveragePercent = 70),
+            ),
             oil = 200.0,
             land = 75.0,
-            carInsurance = AssetInsurance(insured = false, coveragePercent = 80),
-            houseInsurance = AssetInsurance(insured = false, coveragePercent = 70),
         ),
         // Рыночные цены задаются ревизией ряда: фикстура не зависит от разыгранных
         // на старте значений и валидна при любом результате `startNewGame`.
@@ -257,13 +263,9 @@ internal fun createEstateEngine(
             landPrice = BigDecimal("250.00"),
             oilPrice = BigDecimal("30.00"),
         ),
-        prices = AssetPrices(
-            carByLevel = List(11) { index ->
-                if (index == 2) BigDecimal("3300.00") else zero
-            },
-            houseByLevel = List(11) { index ->
-                if (index == 1) BigDecimal("6100.00") else zero
-            },
+        assetOffers = AssetOffers(
+            cars = listOf(AssetOffer(key = "car.moskvich-2141", price = BigDecimal("3300.00"))),
+            houses = listOf(AssetOffer(key = "property.02", price = BigDecimal("6100.00"))),
         ),
     )
     return GameEngine(

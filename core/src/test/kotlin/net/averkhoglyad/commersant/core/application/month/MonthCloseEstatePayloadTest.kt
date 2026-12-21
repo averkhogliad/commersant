@@ -3,15 +3,19 @@ package net.averkhoglyad.commersant.core.application.month
 import net.averkhoglyad.commersant.core.application.estate.EstateTrade
 import net.averkhoglyad.commersant.core.domain.event.BankUpdate
 import net.averkhoglyad.commersant.core.domain.event.MoneyDelta
+import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.PriceAsset
 import net.averkhoglyad.commersant.core.domain.event.PriceUpdate
 import net.averkhoglyad.commersant.core.domain.event.TaxKind
+import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
+import net.averkhoglyad.commersant.core.domain.session.AssetKeyCatalog
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeIntent
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
@@ -19,6 +23,8 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private val MAY_31 = LocalDate.of(1999, 5, 31)
 private val JUNE_1 = LocalDate.of(1999, 6, 1)
@@ -127,28 +133,61 @@ private fun closeMay(session: GameSession, random: RandomSource): MonthCloseResu
         random = random,
     )
 
+private fun ownedAsset(
+    key: String?,
+    value: String,
+    insurance: AssetInsurance,
+): OwnedAsset = OwnedAsset(key = key, value = BigDecimal(value), insurance = insurance)
+
+private fun ownedEstate(
+    carKey: String?,
+    carValue: String,
+    carInsurance: AssetInsurance,
+    houseKey: String?,
+    houseValue: String,
+    houseInsurance: AssetInsurance,
+    oil: Double = 200.0,
+    land: Double = 75.0,
+): Estate = Estate(
+    car = ownedAsset(key = carKey, value = carValue, insurance = carInsurance),
+    house = ownedAsset(key = houseKey, value = houseValue, insurance = houseInsurance),
+    oil = oil,
+    land = land,
+)
+
+private val ABSENT_CAR: OwnedAsset = ownedAsset(
+    key = null,
+    value = "0.00",
+    insurance = AssetInsurance(insured = false, coveragePercent = 50),
+)
+
+private val ABSENT_HOUSE: OwnedAsset = ownedAsset(
+    key = null,
+    value = "0.00",
+    insurance = AssetInsurance(insured = false, coveragePercent = 104),
+)
+
 /**
- * Раздел состояния имущества в payload `MonthClosed` (change `add-estate-state`, delta
- * `game/month`, требование «Раздел состояния имущества в payload»).
+ * Раздел состояния имущества в payload `MonthClosed` (дельта `game/month`:
+ * «Структурированный payload без текстов», «Раздел состояния имущества в payload»).
  *
- * Доказывается: раздел равен имуществу входного снимка и снимка результата, передаётся
- * полностью (включая граничные нулевые значения) и не расходует розыгрышей месяца.
- * Прежние разделы payload проверяются в `MonthCloseTest`, порядок «снапшот, затем
- * событие» — в `GameEngineTest`.
+ * Доказывается: раздел равен имуществу входного снимка и снимка результата, передаёт
+ * ключи (или отсутствие), стоимости и страховку без наименований и не расходует
+ * розыгрышей месяца.
  */
 class MonthCloseEstatePayloadTest {
 
     @Test
     fun `month closed estate equals session and result snapshot estate`() {
-        val estate = Estate(
-            carLevel = 7,
-            carValue = BigDecimal("99999.00"),
-            houseLevel = 2,
-            houseValue = BigDecimal("12345.67"),
+        val estate = ownedEstate(
+            carKey = AssetKeyCatalog.carKey(7),
+            carValue = "99999.00",
+            carInsurance = AssetInsurance(insured = true, coveragePercent = 85),
+            houseKey = AssetKeyCatalog.houseKey(2),
+            houseValue = "12345.67",
+            houseInsurance = AssetInsurance(insured = false, coveragePercent = 60),
             oil = 299.0,
             land = 50.0,
-            carInsurance = AssetInsurance(insured = true, coveragePercent = 85),
-            houseInsurance = AssetInsurance(insured = false, coveragePercent = 60),
         )
         val random = EstateRecordingRandomSource()
 
@@ -156,10 +195,10 @@ class MonthCloseEstatePayloadTest {
 
         assertEquals(estate, result.event.estate)
         assertEquals(result.session.estate, result.event.estate)
-        assertEquals(7, result.event.estate.carLevel)
-        assertEquals(BigDecimal("99999.00"), result.event.estate.carValue)
-        assertEquals(2, result.event.estate.houseLevel)
-        assertEquals(BigDecimal("12345.67"), result.event.estate.houseValue)
+        assertEquals(AssetKeyCatalog.carKey(7), result.event.estate.car.key)
+        assertEquals(BigDecimal("99999.00"), result.event.estate.car.value)
+        assertEquals(AssetKeyCatalog.houseKey(2), result.event.estate.house.key)
+        assertEquals(BigDecimal("12345.67"), result.event.estate.house.value)
         assertEquals(299.0, result.event.estate.oil)
         assertEquals(50.0, result.event.estate.land)
         assertEquals(
@@ -170,26 +209,24 @@ class MonthCloseEstatePayloadTest {
     }
 
     @Test
-    fun `boundary estate is passed fully into the payload`() {
+    fun `boundary estate with absent assets and insurance bounds is passed fully into payload`() {
         val boundary = Estate(
-            carLevel = 1,
-            carValue = BigDecimal("0.00"),
-            houseLevel = 1,
-            houseValue = BigDecimal("0.00"),
+            car = ABSENT_CAR,
+            house = ABSENT_HOUSE,
             oil = 0.0,
             land = 0.0,
-            carInsurance = AssetInsurance(insured = false, coveragePercent = 50),
-            houseInsurance = AssetInsurance(insured = false, coveragePercent = 104),
         )
         val random = EstateRecordingRandomSource()
 
         val result = closeMay(maySessionWithEstate(boundary), random)
 
         assertEquals(boundary, result.event.estate)
-        assertEquals(1, result.event.estate.carLevel)
-        assertEquals(BigDecimal("0.00"), result.event.estate.carValue)
-        assertEquals(1, result.event.estate.houseLevel)
-        assertEquals(BigDecimal("0.00"), result.event.estate.houseValue)
+        assertNull(result.event.estate.car.key)
+        assertEquals(BigDecimal("0.00"), result.event.estate.car.value)
+        assertEquals(MoneyMath.MONEY_SCALE, result.event.estate.car.value.scale())
+        assertNull(result.event.estate.house.key)
+        assertEquals(BigDecimal("0.00"), result.event.estate.house.value)
+        assertEquals(MoneyMath.MONEY_SCALE, result.event.estate.house.value.scale())
         assertEquals(0.0, result.event.estate.oil)
         assertEquals(0.0, result.event.estate.land)
         assertEquals(boundary, result.session.estate)
@@ -203,30 +240,21 @@ class MonthCloseEstatePayloadTest {
 
         closeMay(
             maySessionWithEstate(
-                Estate(
-                    carLevel = 1,
-                    carValue = BigDecimal("0.00"),
-                    houseLevel = 1,
-                    houseValue = BigDecimal("0.00"),
-                    oil = 0.0,
-                    land = 0.0,
-                    carInsurance = AssetInsurance(insured = false, coveragePercent = 50),
-                    houseInsurance = AssetInsurance(insured = false, coveragePercent = 104),
-                ),
+                Estate(car = ABSENT_CAR, house = ABSENT_HOUSE, oil = 0.0, land = 0.0),
             ),
             first,
         )
         closeMay(
             maySessionWithEstate(
-                Estate(
-                    carLevel = 7,
-                    carValue = BigDecimal("99999.00"),
-                    houseLevel = 2,
-                    houseValue = BigDecimal("12345.67"),
+                ownedEstate(
+                    carKey = AssetKeyCatalog.carKey(7),
+                    carValue = "99999.00",
+                    carInsurance = AssetInsurance(insured = true, coveragePercent = 85),
+                    houseKey = AssetKeyCatalog.houseKey(2),
+                    houseValue = "12345.67",
+                    houseInsurance = AssetInsurance(insured = false, coveragePercent = 60),
                     oil = 299.0,
                     land = 50.0,
-                    carInsurance = AssetInsurance(insured = true, coveragePercent = 85),
-                    houseInsurance = AssetInsurance(insured = false, coveragePercent = 60),
                 ),
             ),
             second,
@@ -239,16 +267,16 @@ class MonthCloseEstatePayloadTest {
     }
 
     @Test
-    fun `level zero asset and insurance fields are passed into the payload`() {
-        val estate = Estate(
-            carLevel = 0,
-            carValue = BigDecimal("0.00"),
-            houseLevel = 11,
-            houseValue = BigDecimal("99999.00"),
+    fun `absent car key and insurance fields are passed into the payload`() {
+        val estate = ownedEstate(
+            carKey = null,
+            carValue = "0.00",
+            carInsurance = AssetInsurance(insured = true, coveragePercent = 104),
+            houseKey = AssetKeyCatalog.houseKey(11),
+            houseValue = "99999.00",
+            houseInsurance = AssetInsurance(insured = true, coveragePercent = 80),
             oil = 150.0,
             land = 99.0,
-            carInsurance = AssetInsurance(insured = true, coveragePercent = 104),
-            houseInsurance = AssetInsurance(insured = true, coveragePercent = 80),
         )
         val random = EstateRecordingRandomSource()
 
@@ -256,12 +284,12 @@ class MonthCloseEstatePayloadTest {
 
         assertEquals(estate, result.event.estate)
         assertEquals(result.session.estate, result.event.estate)
-        assertEquals(0, result.event.estate.carLevel)
-        assertEquals(BigDecimal("0.00"), result.event.estate.carValue)
-        assertEquals(AssetInsurance(insured = true, coveragePercent = 104), result.event.estate.carInsurance)
-        assertEquals(11, result.event.estate.houseLevel)
-        assertEquals(BigDecimal("99999.00"), result.event.estate.houseValue)
-        assertEquals(AssetInsurance(insured = true, coveragePercent = 80), result.event.estate.houseInsurance)
+        assertNull(result.event.estate.car.key)
+        assertEquals(BigDecimal("0.00"), result.event.estate.car.value)
+        assertEquals(AssetInsurance(insured = true, coveragePercent = 104), result.event.estate.car.insurance)
+        assertEquals(AssetKeyCatalog.houseKey(11), result.event.estate.house.key)
+        assertEquals(BigDecimal("99999.00"), result.event.estate.house.value)
+        assertEquals(AssetInsurance(insured = true, coveragePercent = 80), result.event.estate.house.insurance)
         assertEquals(150.0, result.event.estate.oil)
         assertEquals(99.0, result.event.estate.land)
         assertEquals(MAY_NINE_DRAW_ORDER, random.calls)
@@ -269,24 +297,51 @@ class MonthCloseEstatePayloadTest {
     }
 
     @Test
+    fun `month closed estate payload carries catalog keys without display names or texts`() {
+        val estate = ownedEstate(
+            carKey = AssetKeyCatalog.carKey(2),
+            carValue = "17419.00",
+            carInsurance = AssetInsurance(insured = true, coveragePercent = 85),
+            houseKey = AssetKeyCatalog.houseKey(4),
+            houseValue = "1325539.00",
+            houseInsurance = AssetInsurance(insured = false, coveragePercent = 60),
+        )
+        val result = closeMay(maySessionWithEstate(estate), EstateRecordingRandomSource())
+
+        assertEquals(AssetKeyCatalog.carKey(2), result.event.estate.car.key)
+        assertEquals(AssetKeyCatalog.houseKey(4), result.event.estate.house.key)
+        assertEquals(
+            listOf("key"),
+            OwnedAsset::class.java.declaredFields
+                .filter { field -> field.type == String::class.java }
+                .map { field -> field.name },
+        )
+        assertTrue(
+            Estate::class.java.declaredFields.none { field -> field.type == String::class.java },
+            "Estate must not carry text fields",
+        )
+        assertTrue(
+            MonthClosed::class.java.declaredFields.none { field -> field.type == String::class.java },
+            "MonthClosed must not carry text fields",
+        )
+    }
+
+    @Test
     fun `trades in the month reach the payload without changing month draws or formulas`() {
         val original = maySessionWithEstate(
-            Estate(
-                carLevel = 3,
-                carValue = BigDecimal("20000.00"),
-                houseLevel = 3,
-                houseValue = BigDecimal("10000.00"),
-                oil = 200.0,
-                land = 75.0,
+            ownedEstate(
+                carKey = AssetKeyCatalog.carKey(3),
+                carValue = "20000.00",
                 carInsurance = AssetInsurance(insured = false, coveragePercent = 75),
+                houseKey = AssetKeyCatalog.houseKey(3),
+                houseValue = "10000.00",
                 houseInsurance = AssetInsurance(insured = false, coveragePercent = 75),
             ),
         )
         val buyRandom = SingleRollRandomSource(roll = 0.5)
         val bought = EstateTrade.apply(
             EstateTradeIntent.BuyLevelAsset(
-                asset = LevelAsset.HOUSE,
-                targetLevel = 5,
+                key = AssetKeyCatalog.houseKey(5),
                 insurance = true,
             ),
             original,
@@ -312,12 +367,12 @@ class MonthCloseEstatePayloadTest {
         // Сделки месяца отражены в payload: покупка дома со страховкой и продажа авто целиком.
         assertEquals(traded.estate, result.event.estate)
         assertEquals(result.session.estate, result.event.estate)
-        assertEquals(0, result.event.estate.carLevel)
-        assertEquals(BigDecimal("0.00"), result.event.estate.carValue)
-        assertEquals(AssetInsurance(insured = false, coveragePercent = 75), result.event.estate.carInsurance)
-        assertEquals(5, result.event.estate.houseLevel)
-        assertEquals(BigDecimal("12500.00"), result.event.estate.houseValue)
-        assertEquals(AssetInsurance(insured = true, coveragePercent = 92), result.event.estate.houseInsurance)
+        assertNull(result.event.estate.car.key)
+        assertEquals(BigDecimal("0.00"), result.event.estate.car.value)
+        assertEquals(AssetInsurance(insured = false, coveragePercent = 75), result.event.estate.car.insurance)
+        assertEquals(AssetKeyCatalog.houseKey(5), result.event.estate.house.key)
+        assertEquals(BigDecimal("12500.00"), result.event.estate.house.value)
+        assertEquals(AssetInsurance(insured = true, coveragePercent = 92), result.event.estate.house.insurance)
 
         // Закрытие месяца не добавляет розыгрышей из-за имущества: журнал прежний.
         assertEquals(MAY_NINE_DRAW_ORDER, tradedRandom.calls)
@@ -338,14 +393,12 @@ class MonthCloseEstatePayloadTest {
     @Test
     fun `fixed seed month close without trades keeps charges prices bank sums and draw order`() {
         val base = maySessionWithEstate(
-            Estate(
-                carLevel = 3,
-                carValue = BigDecimal("20000.00"),
-                houseLevel = 3,
-                houseValue = BigDecimal("10000.00"),
-                oil = 200.0,
-                land = 75.0,
+            ownedEstate(
+                carKey = AssetKeyCatalog.carKey(3),
+                carValue = "20000.00",
                 carInsurance = AssetInsurance(insured = false, coveragePercent = 75),
+                houseKey = AssetKeyCatalog.houseKey(3),
+                houseValue = "10000.00",
                 houseInsurance = AssetInsurance(insured = false, coveragePercent = 75),
             ),
         )

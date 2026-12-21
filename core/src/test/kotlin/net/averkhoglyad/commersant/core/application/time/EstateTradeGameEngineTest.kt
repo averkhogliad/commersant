@@ -20,6 +20,7 @@ import net.averkhoglyad.commersant.core.domain.event.MonthClosed
 import net.averkhoglyad.commersant.core.domain.event.YearClosed
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
+import net.averkhoglyad.commersant.core.domain.session.AssetKeyCatalog
 import net.averkhoglyad.commersant.core.domain.session.BankOperation
 import net.averkhoglyad.commersant.core.domain.session.BankOperationResult
 import net.averkhoglyad.commersant.core.domain.session.Estate
@@ -28,6 +29,7 @@ import net.averkhoglyad.commersant.core.domain.session.EstateTradeRejectionReaso
 import net.averkhoglyad.commersant.core.domain.session.EstateTradeResult
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.LevelAsset
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.StockAsset
 import net.averkhoglyad.commersant.core.domain.session.TestGameSessions
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
@@ -78,19 +80,35 @@ private class TradeCountingRandomSource(seed: Long) : RandomSource {
     }
 }
 
-private fun Estate.levelOf(asset: LevelAsset): Int = when (asset) {
-    LevelAsset.CAR -> carLevel
-    LevelAsset.HOUSE -> houseLevel
+private fun Estate.ownedOf(asset: LevelAsset): OwnedAsset = when (asset) {
+    LevelAsset.CAR -> car
+    LevelAsset.HOUSE -> house
 }
 
-private fun Estate.valueOf(asset: LevelAsset): BigDecimal = when (asset) {
-    LevelAsset.CAR -> carValue
-    LevelAsset.HOUSE -> houseValue
+private fun Estate.levelOf(asset: LevelAsset): Int = when (val key = ownedOf(asset).key) {
+    null -> 0
+    else -> when (asset) {
+        LevelAsset.CAR -> AssetKeyCatalog.carLevel(key)
+        LevelAsset.HOUSE -> AssetKeyCatalog.houseLevel(key)
+    }
 }
 
-private fun Estate.insuranceOf(asset: LevelAsset): AssetInsurance = when (asset) {
-    LevelAsset.CAR -> carInsurance
-    LevelAsset.HOUSE -> houseInsurance
+private fun Estate.valueOf(asset: LevelAsset): BigDecimal = ownedOf(asset).value
+
+private fun Estate.insuranceOf(asset: LevelAsset): AssetInsurance = ownedOf(asset).insurance
+
+private fun assetKey(asset: LevelAsset, level: Int): String = when (asset) {
+    LevelAsset.CAR -> AssetKeyCatalog.carKey(level)
+    LevelAsset.HOUSE -> AssetKeyCatalog.houseKey(level)
+}
+
+private fun GameSession.offerPrice(asset: LevelAsset, level: Int): BigDecimal {
+    val key = assetKey(asset, level)
+    val offers = when (asset) {
+        LevelAsset.CAR -> assetOffers.cars
+        LevelAsset.HOUSE -> assetOffers.houses
+    }
+    return offers.single { offer -> offer.key == key }.price
 }
 
 private val APRIL_30 = LocalDate.of(1999, 4, 30)
@@ -165,7 +183,10 @@ class EstateTradeGameEngineTest {
         val session = TestGameSessions.assembled(date = MAY_1)
         val engine = tradeEngine(backgroundScope, session)
         val before = engine.state.value
-        val intent = EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 4, insurance = false)
+        val intent = EstateTradeIntent.BuyLevelAsset(
+            key = AssetKeyCatalog.carKey(4),
+            insurance = false,
+        )
 
         val result = engine.trade(intent)
 
@@ -173,8 +194,8 @@ class EstateTradeGameEngineTest {
         assertEquals(EstateTradeResult.Accepted, result)
         assertEquals(expected, engine.state.value)
         assertEquals(expected.estate, engine.estate.value)
-        assertEquals(4, expected.estate.carLevel)
-        assertEquals(session.prices.carValue(4), expected.estate.carValue)
+        assertEquals(AssetKeyCatalog.carKey(4), expected.estate.car.key)
+        assertEquals(session.offerPrice(LevelAsset.CAR, 4), expected.estate.car.value)
         assertEquals(MoneyMath.of(100_000), expected.player.balance)
         assertEquals(session, before)
     }
@@ -196,7 +217,10 @@ class EstateTradeGameEngineTest {
         runCurrent()
 
         val before = engine.state.value
-        val intent = EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 4, insurance = true)
+        val intent = EstateTradeIntent.BuyLevelAsset(
+            key = AssetKeyCatalog.houseKey(4),
+            insurance = true,
+        )
         val result = engine.trade(intent)
         runCurrent()
 
@@ -206,12 +230,12 @@ class EstateTradeGameEngineTest {
         assertEquals(expected.estate, engine.estate.value)
         assertEquals(listOf(before, expected), states)
         assertEquals(listOf(before.estate, expected.estate), estates)
-        assertEquals(4, expected.estate.houseLevel)
-        assertEquals(before.prices.houseValue(4), expected.estate.houseValue)
-        assertTrue(expected.estate.houseInsurance.insured)
-        assertTrue(expected.estate.houseInsurance.coveragePercent in 80..104)
+        assertEquals(AssetKeyCatalog.houseKey(4), expected.estate.house.key)
+        assertEquals(before.offerPrice(LevelAsset.HOUSE, 4), expected.estate.house.value)
+        assertTrue(expected.estate.house.insurance.insured)
+        assertTrue(expected.estate.house.insurance.coveragePercent in 80..104)
         assertTrue(expected.player.balance < before.player.balance)
-        assertEquals(1, estates.count { estate -> estate.houseInsurance.insured })
+        assertEquals(1, estates.count { estate -> estate.house.insurance.insured })
         assertEquals(session, before)
     }
 
@@ -221,7 +245,10 @@ class EstateTradeGameEngineTest {
         val first = tradeEngine(backgroundScope, session, SeededRandomSource(seed = 42))
         val second = tradeEngine(backgroundScope, session.copy(), SeededRandomSource(seed = 42))
         assertEquals(session, second.state.value)
-        val intent = EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 4, insurance = true)
+        val intent = EstateTradeIntent.BuyLevelAsset(
+            key = AssetKeyCatalog.houseKey(4),
+            insurance = true,
+        )
 
         assertEquals(EstateTradeResult.Accepted, first.trade(intent))
         assertEquals(EstateTradeResult.Accepted, second.trade(intent))
@@ -233,8 +260,8 @@ class EstateTradeGameEngineTest {
         assertEquals(first.estate.value, second.estate.value)
         assertEquals(first.state.value.estate, first.estate.value)
         assertEquals(second.state.value.estate, second.estate.value)
-        assertTrue(first.state.value.estate.houseInsurance.insured)
-        assertTrue(first.state.value.estate.houseInsurance.coveragePercent in 80..104)
+        assertTrue(first.state.value.estate.house.insurance.insured)
+        assertTrue(first.state.value.estate.house.insurance.coveragePercent in 80..104)
     }
 
     // R8: отказ не меняет наблюдаемое состояние и не даёт новых публикаций
@@ -280,7 +307,7 @@ class EstateTradeGameEngineTest {
 
             val beforeBuy = engine.state.value
             val buyResult = engine.trade(
-                EstateTradeIntent.BuyLevelAsset(asset, targetLevel = 4, insurance = true),
+                EstateTradeIntent.BuyLevelAsset(key = assetKey(asset, 4), insurance = true),
             )
             val afterBuy = engine.state.value
             assertEquals(EstateTradeResult.Accepted, buyResult, "asset $asset")
@@ -302,8 +329,8 @@ class EstateTradeGameEngineTest {
                 afterSell.player.balance,
                 "asset $asset",
             )
-            assertEquals(beforeSell.estate.carInsurance, afterSell.estate.carInsurance, "asset $asset")
-            assertEquals(beforeSell.estate.houseInsurance, afterSell.estate.houseInsurance, "asset $asset")
+            assertEquals(beforeSell.estate.car.insurance, afterSell.estate.car.insurance, "asset $asset")
+            assertEquals(beforeSell.estate.house.insurance, afterSell.estate.house.insurance, "asset $asset")
 
             val rejectionResult = engine.trade(EstateTradeIntent.SellLevelAsset(asset))
             runCurrent()
@@ -353,17 +380,22 @@ class EstateTradeGameEngineTest {
         val base = TestGameSessions.assembled(date = MAY_1)
         val session = base.copy(
             player = base.player.copy(balance = MoneyMath.of(1_000)),
-            estate = base.estate.copy(carLevel = 0, carValue = MoneyMath.of(0)),
+            estate = base.estate.copy(car = base.estate.car.copy(key = null, value = MoneyMath.of(0))),
+            assetOffers = base.assetOffers.copy(
+                houses = base.assetOffers.houses.filterNot { offer ->
+                    offer.key == AssetKeyCatalog.houseKey(2)
+                },
+            ),
         )
         val random = TradeCountingRandomSource(seed = 42)
         val engine = tradeEngine(backgroundScope, session, random)
 
         val rejectedIntents = listOf(
-            EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 0, insurance = true) to
+            EstateTradeIntent.BuyLevelAsset(key = "car.unknown", insurance = true) to
                 EstateTradeRejectionReason.LEVEL_UNAVAILABLE,
-            EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 12, insurance = false) to
+            EstateTradeIntent.BuyLevelAsset(key = AssetKeyCatalog.houseKey(2), insurance = false) to
                 EstateTradeRejectionReason.LEVEL_UNAVAILABLE,
-            EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 4, insurance = true) to
+            EstateTradeIntent.BuyLevelAsset(key = AssetKeyCatalog.carKey(4), insurance = true) to
                 EstateTradeRejectionReason.INSUFFICIENT_FUNDS,
             EstateTradeIntent.SellLevelAsset(LevelAsset.CAR) to
                 EstateTradeRejectionReason.ASSET_ABSENT,
@@ -385,20 +417,28 @@ class EstateTradeGameEngineTest {
             world = brokenBase.world.copy(
                 brokenCarModels = brokenBase.world.brokenCarModels.toMutableList().also { it[4] = true },
             ),
+            assetOffers = brokenBase.assetOffers.copy(
+                cars = brokenBase.assetOffers.cars.map { offer ->
+                    if (offer.key == AssetKeyCatalog.carKey(4)) offer.copy(brokenModel = true) else offer
+                },
+            ),
         )
         val brokenRandom = TradeCountingRandomSource(seed = 7)
         val brokenEngine = tradeEngine(backgroundScope, brokenSession, brokenRandom)
         assertEquals(
             EstateTradeResult.Rejected(EstateTradeRejectionReason.BROKEN_CAR_MODEL),
             brokenEngine.trade(
-                EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 4, insurance = true),
+                EstateTradeIntent.BuyLevelAsset(key = AssetKeyCatalog.carKey(4), insurance = true),
             ),
         )
         assertEquals(0, brokenRandom.doubleCalls)
         assertEquals(brokenSession, brokenEngine.state.value)
         assertEquals(brokenSession.estate, brokenEngine.estate.value)
 
-        val successfulBuy = EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 1, insurance = true)
+        val successfulBuy = EstateTradeIntent.BuyLevelAsset(
+            key = AssetKeyCatalog.houseKey(1),
+            insurance = true,
+        )
         assertEquals(EstateTradeResult.Accepted, engine.trade(successfulBuy))
         assertEquals(1, random.doubleCalls)
         assertEquals(0, random.intCalls)
@@ -413,7 +453,12 @@ class EstateTradeGameEngineTest {
     fun `trade publishes no engine events for accepted and rejected intents`() = runTest {
         val session = TestGameSessions.assembled(date = MAY_1)
         val topLevel = session.copy(
-            estate = session.estate.copy(carLevel = 7, carValue = session.prices.carValue(7)),
+            estate = session.estate.copy(
+                car = session.estate.car.copy(
+                    key = AssetKeyCatalog.carKey(7),
+                    value = session.offerPrice(LevelAsset.CAR, 7),
+                ),
+            ),
         )
         val engine = tradeEngine(backgroundScope, topLevel)
         val events = collectTradeEvents(engine)
@@ -424,7 +469,9 @@ class EstateTradeGameEngineTest {
         )
         assertEquals(
             EstateTradeResult.Accepted,
-            engine.trade(EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 4, insurance = true)),
+            engine.trade(
+                EstateTradeIntent.BuyLevelAsset(key = AssetKeyCatalog.houseKey(4), insurance = true),
+            ),
         )
         assertEquals(
             EstateTradeResult.Accepted,
@@ -432,7 +479,9 @@ class EstateTradeGameEngineTest {
         )
         assertEquals(
             EstateTradeResult.Rejected(EstateTradeRejectionReason.LEVEL_UNAVAILABLE),
-            engine.trade(EstateTradeIntent.BuyLevelAsset(LevelAsset.CAR, targetLevel = 0, insurance = false)),
+            engine.trade(
+                EstateTradeIntent.BuyLevelAsset(key = "car.unknown", insurance = false),
+            ),
         )
         runCurrent()
 
@@ -496,7 +545,9 @@ class EstateTradeGameEngineTest {
 
         assertEquals(
             EstateTradeResult.Accepted,
-            first.trade(EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 4, insurance = false)),
+            first.trade(
+                EstateTradeIntent.BuyLevelAsset(key = AssetKeyCatalog.houseKey(4), insurance = false),
+            ),
         )
         assertEquals(
             EstateTradeResult.Rejected(EstateTradeRejectionReason.INSUFFICIENT_FUNDS),
@@ -542,7 +593,10 @@ class EstateTradeGameEngineTest {
         }
         runCurrent()
 
-        val buyIntent = EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 4, insurance = true)
+        val buyIntent = EstateTradeIntent.BuyLevelAsset(
+            key = AssetKeyCatalog.houseKey(4),
+            insurance = true,
+        )
         val sellIntent = EstateTradeIntent.SellLevelAsset(LevelAsset.CAR)
         assertEquals(EstateTradeResult.Accepted, engine.trade(buyIntent))
         assertEquals(EstateTradeResult.Accepted, engine.trade(sellIntent))
@@ -562,11 +616,11 @@ class EstateTradeGameEngineTest {
         assertEquals(event.estate, engine.estate.value)
         assertEquals(event.estate, statesAtEvents.single().estate)
         assertEquals(event.estate, estatesAtEvents.single())
-        assertEquals(4, event.estate.houseLevel)
-        assertEquals(afterSell.estate.houseValue, event.estate.houseValue)
-        assertTrue(event.estate.houseInsurance.insured)
-        assertEquals(0, event.estate.carLevel)
-        assertEquals(MoneyMath.of(0), event.estate.carValue)
+        assertEquals(AssetKeyCatalog.houseKey(4), event.estate.house.key)
+        assertEquals(afterSell.estate.house.value, event.estate.house.value)
+        assertTrue(event.estate.house.insurance.insured)
+        assertEquals(null, event.estate.car.key)
+        assertEquals(MoneyMath.of(0), event.estate.car.value)
     }
 
     // R9: единый монитор bank + trade + advance оставляет баланс и имущество согласованными
@@ -636,7 +690,9 @@ class EstateTradeGameEngineTest {
 
         assertEquals(
             EstateTradeResult.Accepted,
-            engine.trade(EstateTradeIntent.BuyLevelAsset(LevelAsset.HOUSE, targetLevel = 4, insurance = false)),
+            engine.trade(
+                EstateTradeIntent.BuyLevelAsset(key = AssetKeyCatalog.houseKey(4), insurance = false),
+            ),
         )
         assertEquals(engine.state.value.estate, engine.estate.value)
 
@@ -645,7 +701,7 @@ class EstateTradeGameEngineTest {
         runCurrent()
 
         assertEquals(listOf(engine.state.value.estate), received)
-        assertEquals(4, received.single().houseLevel)
+        assertEquals(AssetKeyCatalog.houseKey(4), received.single().house.key)
     }
 
     // R9: конкурентные advance и trade не оставляют частично применённых состояний
@@ -793,16 +849,19 @@ class EstateTradeGameEngineTest {
     @Test
     fun `concurrent advance and insured level trades never expose partially applied state`() {
         val base = TestGameSessions.assembled(date = MAY_1)
-        val prices = base.prices
         val initialEstate = base.estate.copy(
-            carLevel = 3,
-            carValue = prices.carValue(3),
-            houseLevel = 3,
-            houseValue = prices.houseValue(3),
+            car = base.estate.car.copy(
+                key = AssetKeyCatalog.carKey(3),
+                value = base.offerPrice(LevelAsset.CAR, 3),
+            ),
+            house = base.estate.house.copy(
+                key = AssetKeyCatalog.houseKey(3),
+                value = base.offerPrice(LevelAsset.HOUSE, 3),
+            ),
         )
         val session = base.copy(estate = initialEstate)
-        val housePrice = prices.houseValue(1)
-        val initialCapital = MoneyMath.normalize(session.player.balance + initialEstate.houseValue)
+        val housePrice = base.offerPrice(LevelAsset.HOUSE, 1)
+        val initialCapital = MoneyMath.normalize(session.player.balance + initialEstate.house.value)
         val buyAttempts = 50
         val sellAttempts = 50
         val buyThreads = 2
@@ -831,42 +890,48 @@ class EstateTradeGameEngineTest {
 
         fun assertLevelTradeInvariant(snapshot: GameSession) {
             val estate = snapshot.estate
-            if (estate.carLevel == 0) {
-                assertEquals(0, estate.carValue.compareTo(BigDecimal.ZERO), "absent car must have zero value")
+            val carKey = estate.car.key
+            if (carKey == null) {
+                assertEquals(0, estate.car.value.compareTo(BigDecimal.ZERO), "absent car must have zero value")
             } else {
                 assertEquals(
                     0,
-                    estate.carValue.compareTo(prices.carValue(estate.carLevel)),
-                    "car value must match its level price",
+                    estate.car.value.compareTo(
+                        session.offerPrice(LevelAsset.CAR, AssetKeyCatalog.carLevel(carKey)),
+                    ),
+                    "car value must match its key price",
                 )
             }
-            if (estate.houseLevel == 0) {
-                assertEquals(0, estate.houseValue.compareTo(BigDecimal.ZERO), "absent house must have zero value")
+            val houseKey = estate.house.key
+            if (houseKey == null) {
+                assertEquals(0, estate.house.value.compareTo(BigDecimal.ZERO), "absent house must have zero value")
             } else {
                 assertEquals(
                     0,
-                    estate.houseValue.compareTo(prices.houseValue(estate.houseLevel)),
-                    "house value must match its level price",
+                    estate.house.value.compareTo(
+                        session.offerPrice(LevelAsset.HOUSE, AssetKeyCatalog.houseLevel(houseKey)),
+                    ),
+                    "house value must match its key price",
                 )
             }
-            if (estate.houseLevel == 1) {
+            if (houseKey == AssetKeyCatalog.houseKey(1)) {
                 assertTrue(
-                    estate.houseInsurance.insured,
+                    estate.house.insurance.insured,
                     "insured purchase must publish the insurance flag in the same snapshot",
                 )
                 assertTrue(
-                    estate.houseInsurance.coveragePercent in 80..104,
+                    estate.house.insurance.coveragePercent in 80..104,
                     "insured coverage percent must be in 80..104",
                 )
-            } else if (estate.houseInsurance.insured) {
+            } else if (estate.house.insurance.insured) {
                 assertTrue(
-                    estate.houseInsurance.coveragePercent in 80..104,
+                    estate.house.insurance.coveragePercent in 80..104,
                     "insured coverage percent must be in 80..104",
                 )
             } else {
-                assertEquals(75, estate.houseInsurance.coveragePercent, "uninsured coverage stays initial")
+                assertEquals(75, estate.house.insurance.coveragePercent, "uninsured coverage stays initial")
             }
-            val capital = MoneyMath.normalize(snapshot.player.balance + estate.houseValue)
+            val capital = MoneyMath.normalize(snapshot.player.balance + estate.house.value)
             assertTrue(
                 capitalByBuyCount.any { expected -> capital.compareTo(expected) == 0 },
                 "capital $capital matches no whole number of applied insured purchases",
@@ -925,8 +990,7 @@ class EstateTradeGameEngineTest {
                                 repeat(buysPerThread) {
                                     val result = engine.trade(
                                         EstateTradeIntent.BuyLevelAsset(
-                                            LevelAsset.HOUSE,
-                                            targetLevel = 1,
+                                            key = AssetKeyCatalog.houseKey(1),
                                             insurance = true,
                                         ),
                                     )
@@ -988,7 +1052,7 @@ class EstateTradeGameEngineTest {
             assertTrue(acceptedSells.get() > 0, "no house sale was accepted")
             assertEquals(final.estate, engine.estate.value)
             assertLevelTradeInvariant(final)
-            val finalCapital = MoneyMath.normalize(final.player.balance + final.estate.houseValue)
+            val finalCapital = MoneyMath.normalize(final.player.balance + final.estate.house.value)
             assertEquals(
                 0,
                 finalCapital.compareTo(capitalByBuyCount[acceptedBuys.get()]),

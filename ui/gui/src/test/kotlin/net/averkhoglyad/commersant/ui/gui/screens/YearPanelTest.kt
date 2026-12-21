@@ -12,6 +12,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.Locale
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
 import net.averkhoglyad.commersant.ui.shared.party.PartyMessage
@@ -53,6 +54,9 @@ class YearPanelTest {
         Locale.setDefault(defaultLocale)
     }
 
+    private fun assetText(key: String, value: String): String =
+        AssetNames.displayName(key) + " / " + value
+
     /**
      * Снапшот «после декабря»: дата 1.1.2001, баланс и обязательства пересчитаны,
      * активы, ставки, цены и заметность — новые значения. Значения выбраны так, чтобы не
@@ -76,10 +80,14 @@ class YearPanelTest {
             notability = 7200.0,
         ),
         estate = TestSessions.startOfDay.estate.copy(
-            carLevel = 4,
-            carValue = BigDecimal("3700.00"),
-            houseLevel = 5,
-            houseValue = BigDecimal("11000.00"),
+            car = TestSessions.startOfDay.estate.car.copy(
+                key = "car.vaz-2106",
+                value = BigDecimal("3700.00"),
+            ),
+            house = TestSessions.startOfDay.estate.house.copy(
+                key = "property.05",
+                value = BigDecimal("11000.00"),
+            ),
             oil = 210.0,
             land = 90.0,
         ),
@@ -94,8 +102,8 @@ class YearPanelTest {
         "61000",                      // баланс
         "1750",                       // «Вам должны» — вклады
         "4200",                       // «Вы должны» — кредиты
-        "уровень 4, стоимость 3700",  // машина
-        "уровень 5, стоимость 11000", // дом
+        assetText("car.vaz-2106", "3700"), // машина
+        assetText("property.05", "11000"), // дом
         "210",                        // нефть
         "90",                         // земля
         "280",                        // цена земли после декабря
@@ -121,8 +129,8 @@ class YearPanelTest {
             "50000",
             "1200",
             "3000",
-            "уровень 2, стоимость 2500",
-            "уровень 3, стоимость 8000",
+            assetText("car.moskvich-412", "2500"),
+            assetText("property.03", "8000"),
             "200",
             "250",                        // прежняя цена земли
             "30",                         // прежняя мировая цена нефти
@@ -141,8 +149,8 @@ class YearPanelTest {
             "61000.00",
             "1750.00",
             "4200.00",
-            "уровень 4, стоимость 3700.00",
-            "уровень 5, стоимость 11000.00",
+            assetText("car.vaz-2106", "3700.00"),
+            assetText("property.05", "11000.00"),
             "280.00",                     // цена земли — целый вид
             "33.00",                      // мировая цена нефти — целый вид
         )

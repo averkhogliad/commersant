@@ -2,11 +2,15 @@ package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.domain.money.MoneyMath
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
+import net.averkhoglyad.commersant.core.domain.session.AssetKeyCatalog
+import net.averkhoglyad.commersant.core.domain.session.AssetOffer
+import net.averkhoglyad.commersant.core.domain.session.AssetOffers
 import net.averkhoglyad.commersant.core.domain.session.AssetPrices
 import net.averkhoglyad.commersant.core.domain.session.BankState
 import net.averkhoglyad.commersant.core.domain.session.Estate
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.domain.session.MonthlyStructures
+import net.averkhoglyad.commersant.core.domain.session.OwnedAsset
 import net.averkhoglyad.commersant.core.domain.session.Player
 import net.averkhoglyad.commersant.core.domain.session.PlayerName
 import net.averkhoglyad.commersant.core.domain.session.World
@@ -44,10 +48,16 @@ data class StartGameConfig(
  * первую запись ряда и инвариант «последняя запись = текущая цена» с первой публикации
  * (`openspec/changes/add-price-history/specs/game/world/spec.md`, сценарий «Старт партии»).
  *
- * Страховочные поля имущества заполняются процентами мира (`carPayoutRoll` для авто,
- * `insurancePercent` для дома) с флагом `false` и не расходуют розыгрыши: раздача авто
- * и дома остаётся `Random(7) + 1`, число и порядок обращений к источнику случайности
- * не меняются (`openspec/changes/add-estate-market/specs/game/estate/spec.md`).
+ * Имущество заполняется по разыгранным уровням авто и дома (`Random(7) + 1`): ключ
+ * берётся из [AssetKeyCatalog], стоимость — из сгенерированной таблицы цен, страховка —
+ * из параметров мира (`carPayoutRoll` для авто, `insurancePercent` для дома) с флагом
+ * `false`. Число и порядок обращений к источнику случайности не меняются
+ * (`openspec/changes/refactor-level-asset-vo/specs/game/estate/spec.md`).
+ *
+ * Снимок отдаёт предложения [GameSession.assetOffers], построенные из сгенерированных
+ * таблиц цен: только уровни с положительной ценой, ключи из [AssetKeyCatalog], признак
+ * сломанной модели авто — из [World.brokenCarModels], у домов всегда `false`. Построение
+ * предложений не обращается к источнику случайности.
  *
  * Источник: `docs/original/2 §10`; `reverse/STATE_7.48.md` §10; критерии AC-S3..S9.
  */
@@ -95,6 +105,11 @@ fun startNewGame(
         houseLevel = houseLevel,
         random = random,
     )
+    val assetOffers = buildAssetOffers(prices = prices, brokenCarModels = brokenCarModels)
+    val carKey = AssetKeyCatalog.carKey(carLevel)
+    val houseKey = AssetKeyCatalog.houseKey(houseLevel)
+    val carPrice = assetOffers.cars.single { offer -> offer.key == carKey }.price
+    val housePrice = assetOffers.houses.single { offer -> offer.key == houseKey }.price
 
     val birthdayMonth = random.nextInt(fromInclusive = 1, untilExclusive = 13)
     val birthdayDay = random.nextInt(
@@ -125,18 +140,22 @@ fun startNewGame(
             mafiaPercent = 0,
         ),
         estate = Estate(
-            carLevel = carLevel,
-            carValue = prices.carValue(carLevel),
-            houseLevel = houseLevel,
-            houseValue = prices.houseValue(houseLevel),
+            car = OwnedAsset(
+                key = carKey,
+                value = carPrice,
+                insurance = AssetInsurance(insured = false, coveragePercent = carPayoutRoll),
+            ),
+            house = OwnedAsset(
+                key = houseKey,
+                value = housePrice,
+                insurance = AssetInsurance(insured = false, coveragePercent = insurancePercent),
+            ),
             oil = oil,
             land = land,
-            carInsurance = AssetInsurance(insured = false, coveragePercent = carPayoutRoll),
-            houseInsurance = AssetInsurance(insured = false, coveragePercent = insurancePercent),
         ),
         bank = bank,
         monthly = monthly,
-        prices = prices,
+        assetOffers = assetOffers,
     )
 }
 
@@ -273,6 +292,49 @@ private fun generateAssetPrices(
     }
 
     return AssetPrices(carByLevel = carByLevel, houseByLevel = houseByLevel)
+}
+
+/**
+ * Предложения активов из сгенерированных таблиц цен.
+ *
+ * Уровни перебираются в возрастании `1..11`: в предложения попадают только позиции
+ * с ценой строго больше нуля, ключ берётся из [AssetKeyCatalog], признак сломанной
+ * модели авто — из `brokenCarModels[level]` (индекс `0` не используется), у домов
+ * `brokenModel` всегда `false`. Построение не обращается к источнику случайности.
+ */
+internal fun buildAssetOffers(
+    prices: AssetPrices,
+    brokenCarModels: List<Boolean>,
+): AssetOffers {
+    val cars = buildList {
+        for (level in 1..AssetKeyCatalog.LEVELS_COUNT) {
+            val price = prices.carValue(level)
+            if (price.compareTo(BigDecimal.ZERO) > 0) {
+                add(
+                    AssetOffer(
+                        key = AssetKeyCatalog.carKey(level),
+                        price = price,
+                        brokenModel = brokenCarModels[level],
+                    ),
+                )
+            }
+        }
+    }
+    val houses = buildList {
+        for (level in 1..AssetKeyCatalog.LEVELS_COUNT) {
+            val price = prices.houseValue(level)
+            if (price.compareTo(BigDecimal.ZERO) > 0) {
+                add(
+                    AssetOffer(
+                        key = AssetKeyCatalog.houseKey(level),
+                        price = price,
+                        brokenModel = false,
+                    ),
+                )
+            }
+        }
+    }
+    return AssetOffers(cars = cars, houses = houses)
 }
 
 /**

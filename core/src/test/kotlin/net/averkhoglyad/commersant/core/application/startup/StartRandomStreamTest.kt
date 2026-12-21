@@ -2,6 +2,7 @@ package net.averkhoglyad.commersant.core.application.startup
 
 import net.averkhoglyad.commersant.core.application.month.MonthClose
 import net.averkhoglyad.commersant.core.domain.session.AssetInsurance
+import net.averkhoglyad.commersant.core.domain.session.AssetKeyCatalog
 import net.averkhoglyad.commersant.core.domain.session.GameSession
 import net.averkhoglyad.commersant.core.ports.random.RandomSource
 import net.averkhoglyad.commersant.core.ports.random.SeededRandomSource
@@ -85,18 +86,18 @@ class StartRandomStreamTest {
         assertEquals(0, random.remainingMonthDraws)
 
         // Стартовое имущество без дополнительных розыгрышей доходит до payload закрытия:
-        // уровни 1..7, проценты мира и флаги false сохранены, payload равен снимку.
+        // ключи из розыгрышей 1..7, проценты мира и флаги false сохранены, payload равен снимку.
         assertEquals(started.estate, closeResult.event.estate)
         assertEquals(closeResult.session.estate, closeResult.event.estate)
-        assertTrue(closeResult.event.estate.carLevel in 1..7)
-        assertTrue(closeResult.event.estate.houseLevel in 1..7)
+        assertTrue(closeResult.event.estate.car.key in AssetKeyCatalog.carKeys.take(7))
+        assertTrue(closeResult.event.estate.house.key in AssetKeyCatalog.houseKeys.take(7))
         assertEquals(
             AssetInsurance(insured = false, coveragePercent = started.world.carPayoutRoll),
-            closeResult.event.estate.carInsurance,
+            closeResult.event.estate.car.insurance,
         )
         assertEquals(
             AssetInsurance(insured = false, coveragePercent = started.world.insurancePercent),
-            closeResult.event.estate.houseInsurance,
+            closeResult.event.estate.house.insurance,
         )
     }
 

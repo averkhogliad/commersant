@@ -15,6 +15,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.Locale
 import net.averkhoglyad.commersant.core.domain.session.GameSession
+import net.averkhoglyad.commersant.ui.shared.content.AssetNames
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -134,8 +135,8 @@ class BankPayoutPanelTest {
 
     /** Неизменные строки панели вне банковских сумм: имущество, цены и заметность. */
     private val stableValues = listOf(
-        "уровень 2, стоимость 2500",
-        "уровень 3, стоимость 8000",
+        AssetNames.displayName("car.moskvich-412") + " / 2500",
+        AssetNames.displayName("property.03") + " / 8000",
         "200",
         "75",
         "250",

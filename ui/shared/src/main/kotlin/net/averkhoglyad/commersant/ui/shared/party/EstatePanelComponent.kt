@@ -84,22 +84,41 @@ class EstatePanelComponent(
      * Intent подтверждения операции с имуществом. Пока интент не построен
      * ([EstatePanelState.toIntent] равен `null`: шаг закрыт или количество запасного
      * актива не разобрано), движок не вызывается, снапшот и очередь не меняются. Иначе
+     * перед вызовом движка запоминается ключ продаваемого актива из текущего снимка,
      * движку передаётся интент продажи, сообщение результата строится из снапшота после
      * сделки и встаёт в единую очередь, шаг закрывается (актив и количество очищаются),
      * а панель остаётся открытой (design `polish-estate-bank-panels` §1, §3;
-     * `add-estate-trade-ui` §4).
+     * `refactor-level-asset-vo` §«Общий UI: рынок, имущество и сообщения по ключу»).
      */
     fun confirmEstateOperation() {
         val panel = mutablePanel.value ?: return
         val intent = panel.toIntent() ?: return
 
+        val soldKey = soldAssetKey(panel)
         val result = engine.trade(intent)
         val message = when (result) {
-            is EstateTradeResult.Accepted -> EstateOperationMessages.accepted(intent, engine.state.value)
-            is EstateTradeResult.Rejected -> EstateOperationMessages.rejected(intent, result.reason)
+            is EstateTradeResult.Accepted ->
+                EstateOperationMessages.accepted(intent, engine.state.value, soldKey)
+            is EstateTradeResult.Rejected ->
+                EstateOperationMessages.rejected(intent, result.reason)
         }
 
         mutablePanel.value = panel.copy(asset = null, amount = "")
         enqueue(listOf(message))
     }
+
+    /**
+     * Ключ продаваемого актива из снимка до сделки; `null` — шаг не открыт или выбран
+     * запасной актив. Ключ запоминается до `trade`, потому что успешная продажа очищает
+     * ключ в новом снимке.
+     */
+    private fun soldAssetKey(panel: EstatePanelState): String? =
+        when (panel.asset) {
+            EstateAsset.CAR -> engine.state.value.estate.car.key
+            EstateAsset.HOUSE -> engine.state.value.estate.house.key
+            EstateAsset.OIL,
+            EstateAsset.LAND,
+            null,
+            -> null
+        }
 }
