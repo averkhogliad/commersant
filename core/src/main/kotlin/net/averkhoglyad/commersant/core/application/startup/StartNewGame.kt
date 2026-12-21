@@ -245,9 +245,9 @@ private fun zeroBankState(): BankState {
  * Для `i < 8` коэффициент `K = 1.0` (без розыгрыша), для `i >= 8` — `1.0 + RandomReal`.
  * `R1..R4` — независимые `RandomReal`, по одному набору на уровень.
  * Денежные формулы считаются в `BigDecimal`; trunc-поведение эталона сохраняется:
- * результат отбрасывается до целого и нормализуется к scale 2. Вырожденная цена дома
- * после trunc поднимается до [MoneyMath.MIN_PRICE], чтобы текущая цена дома на старте
- * была положительной и совпадала с предложением снимка.
+ * результат отбрасывается до целого и нормализуется к scale 2. Вырожденная цена авто
+ * или дома после trunc поднимается до [MoneyMath.MIN_PRICE], чтобы текущая цена на
+ * старте была положительной и совпадала с предложением снимка.
  *
  * Источник: `reverse/STATE_7.48.md` §10; `docs/original/2 §3.1.1`.
  */
@@ -275,11 +275,13 @@ private fun generateAssetPrices(
         val r3 = BigDecimal.valueOf(random.nextDouble())
         val r4 = BigDecimal.valueOf(random.nextDouble())
 
-        carByLevel[level - 1] = truncToMoney(
-            k.multiply(
-                BigDecimal.valueOf(7_000L * level)
-                    .add(BigDecimal.valueOf(3_000L * (level - 1)).multiply(r2))
-                    .add(BigDecimal.valueOf(1_500L * level).multiply(r1)),
+        carByLevel[level - 1] = MoneyMath.min(
+            truncToMoney(
+                k.multiply(
+                    BigDecimal.valueOf(7_000L * level)
+                        .add(BigDecimal.valueOf(3_000L * (level - 1)).multiply(r2))
+                        .add(BigDecimal.valueOf(1_500L * level).multiply(r1)),
+                ),
             ),
         )
         houseByLevel[level - 1] = MoneyMath.min(
