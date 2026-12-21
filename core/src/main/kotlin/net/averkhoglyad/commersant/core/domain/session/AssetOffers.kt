@@ -6,7 +6,6 @@ package net.averkhoglyad.commersant.core.domain.session
  * Инварианты: ключи уникальны; в [cars] только ключи категории `car.*`, в [houses]
  * — только `property.*`; оба списка следуют возрастанию внутреннего уровня;
  * предложения домов не имеют признака сломанной модели (`brokenModel == false`).
- * Списки содержат только доступные предложения с положительной ценой.
  *
  * Источник: `openspec/changes/refactor-level-asset-vo/design.md`
  * §«Предложения активов в снимке (`AssetOffer`)».

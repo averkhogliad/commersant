@@ -13,8 +13,8 @@ import kotlin.test.assertTrue
 
 /**
  * Снимок предложений [net.averkhoglyad.commersant.core.domain.session.GameSession.assetOffers]
- * старта: только положительные цены, порядок и ключи каталога, признак сломанной модели
- * авто и неизменная последовательность розыгрышей.
+ * старта: порядок и ключи каталога, цены уровней, признак сломанной модели авто и
+ * неизменная последовательность розыгрышей.
  *
  * Источник: `openspec/changes/refactor-level-asset-vo/tasks.md` 1.3; design
  * §«Предложения активов в снимке (`AssetOffer`)», §«Совместимость формул, розыгрышей
@@ -52,34 +52,12 @@ class StartAssetOffersTest {
     }
 
     @Test
-    fun `builds offers only from positive price levels`() {
+    fun `builds offers for every catalog level with explicit non zero prices`() {
+        val carPrices = List(AssetKeyCatalog.LEVELS_COUNT) { index -> MoneyMath.of((index + 1) * 1_000) }
+        val housePrices = List(AssetKeyCatalog.LEVELS_COUNT) { index -> MoneyMath.of((index + 1) * 2_000) }
         val prices = AssetPrices(
-            carByLevel = listOf(
-                MoneyMath.of(0),
-                MoneyMath.of(15_000),
-                MoneyMath.of(-5),
-                MoneyMath.of(0),
-                MoneyMath.of(25_000),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-            ),
-            houseByLevel = listOf(
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(12_500),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(0),
-                MoneyMath.of(33_000),
-            ),
+            carByLevel = carPrices,
+            houseByLevel = housePrices,
         )
 
         val offers = buildAssetOffers(
@@ -88,20 +66,13 @@ class StartAssetOffersTest {
         )
 
         assertEquals(
-            listOf(
-                AssetKeyCatalog.carKey(2) to MoneyMath.of(15_000),
-                AssetKeyCatalog.carKey(5) to MoneyMath.of(25_000),
-            ),
+            AssetKeyCatalog.carKeys.mapIndexed { index, key -> key to carPrices[index] },
             offers.cars.map { offer -> offer.key to offer.price },
         )
         assertEquals(
-            listOf(
-                AssetKeyCatalog.houseKey(3) to MoneyMath.of(12_500),
-                AssetKeyCatalog.houseKey(11) to MoneyMath.of(33_000),
-            ),
+            AssetKeyCatalog.houseKeys.mapIndexed { index, key -> key to housePrices[index] },
             offers.houses.map { offer -> offer.key to offer.price },
         )
-        assertTrue((offers.cars + offers.houses).all { offer -> offer.price > BigDecimal.ZERO })
     }
 
     @Test

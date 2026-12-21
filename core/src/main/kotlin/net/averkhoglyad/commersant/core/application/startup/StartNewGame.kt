@@ -55,9 +55,9 @@ data class StartGameConfig(
  * (`openspec/changes/refactor-level-asset-vo/specs/game/estate/spec.md`).
  *
  * Снимок отдаёт предложения [GameSession.assetOffers], построенные из сгенерированных
- * таблиц цен: только уровни с положительной ценой, ключи из [AssetKeyCatalog], признак
- * сломанной модели авто — из [World.brokenCarModels], у домов всегда `false`. Построение
- * предложений не обращается к источнику случайности.
+ * таблиц цен: уровни `1..11`, ключи из [AssetKeyCatalog], признак сломанной модели авто —
+ * из [World.brokenCarModels], у домов всегда `false`. Построение предложений не
+ * обращается к источнику случайности.
  *
  * Источник: `docs/original/2 §10`; `reverse/STATE_7.48.md` §10; критерии AC-S3..S9.
  */
@@ -245,9 +245,7 @@ private fun zeroBankState(): BankState {
  * Для `i < 8` коэффициент `K = 1.0` (без розыгрыша), для `i >= 8` — `1.0 + RandomReal`.
  * `R1..R4` — независимые `RandomReal`, по одному набору на уровень.
  * Денежные формулы считаются в `BigDecimal`; trunc-поведение эталона сохраняется:
- * результат отбрасывается до целого и нормализуется к scale 2. Вырожденная цена авто
- * или дома после trunc поднимается до минимальной цены в целых гроблях (`1.00`), чтобы
- * текущая цена на старте была положительной и совпадала с предложением снимка.
+ * результат отбрасывается до целого и нормализуется к scale 2.
  *
  * Источник: `reverse/STATE_7.48.md` §10; `docs/original/2 §3.1.1`.
  */
@@ -281,7 +279,7 @@ private fun generateAssetPrices(
                     .add(BigDecimal.valueOf(3_000L * (level - 1)).multiply(r2))
                     .add(BigDecimal.valueOf(1_500L * level).multiply(r1)),
             ),
-        ).max(MIN_ASSET_PRICE)
+        )
         houseByLevel[level - 1] = truncToMoney(
             k.multiply(BigDecimal.valueOf(800L))
                 .multiply(r3)
@@ -290,7 +288,7 @@ private fun generateAssetPrices(
                         .add(BigDecimal.valueOf(800L * (level - 1)).multiply(r4.add(BigDecimal.ONE))),
                 )
                 .divide(BigDecimal.valueOf(3L), INTERMEDIATE_SCALE, RoundingMode.HALF_UP),
-        ).max(MIN_ASSET_PRICE)
+        )
     }
 
     return AssetPrices(carByLevel = carByLevel, houseByLevel = houseByLevel)
@@ -299,10 +297,10 @@ private fun generateAssetPrices(
 /**
  * Предложения активов из сгенерированных таблиц цен.
  *
- * Уровни перебираются в возрастании `1..11`: в предложения попадают только позиции
- * с ценой строго больше нуля, ключ берётся из [AssetKeyCatalog], признак сломанной
- * модели авто — из `brokenCarModels[level]` (индекс `0` не используется), у домов
- * `brokenModel` всегда `false`. Построение не обращается к источнику случайности.
+ * Уровни перебираются в возрастании `1..11`: ключ берётся из [AssetKeyCatalog],
+ * цена — из таблицы цен, признак сломанной модели авто — из `brokenCarModels[level]`
+ * (индекс `0` не используется), у домов `brokenModel` всегда `false`. Построение не
+ * обращается к источнику случайности.
  */
 internal fun buildAssetOffers(
     prices: AssetPrices,
@@ -310,30 +308,24 @@ internal fun buildAssetOffers(
 ): AssetOffers {
     val cars = buildList {
         for (level in 1..AssetKeyCatalog.LEVELS_COUNT) {
-            val price = prices.carValue(level)
-            if (price.compareTo(BigDecimal.ZERO) > 0) {
-                add(
-                    AssetOffer(
-                        key = AssetKeyCatalog.carKey(level),
-                        price = price,
-                        brokenModel = brokenCarModels[level],
-                    ),
-                )
-            }
+            add(
+                AssetOffer(
+                    key = AssetKeyCatalog.carKey(level),
+                    price = prices.carValue(level),
+                    brokenModel = brokenCarModels[level],
+                ),
+            )
         }
     }
     val houses = buildList {
         for (level in 1..AssetKeyCatalog.LEVELS_COUNT) {
-            val price = prices.houseValue(level)
-            if (price.compareTo(BigDecimal.ZERO) > 0) {
-                add(
-                    AssetOffer(
-                        key = AssetKeyCatalog.houseKey(level),
-                        price = price,
-                        brokenModel = false,
-                    ),
-                )
-            }
+            add(
+                AssetOffer(
+                    key = AssetKeyCatalog.houseKey(level),
+                    price = prices.houseValue(level),
+                    brokenModel = false,
+                ),
+            )
         }
     }
     return AssetOffers(cars = cars, houses = houses)
@@ -345,9 +337,6 @@ internal fun buildAssetOffers(
  */
 private fun truncToMoney(value: BigDecimal): BigDecimal =
     MoneyMath.of(value.setScale(0, RoundingMode.DOWN))
-
-/** Минимальная цена актива в целых гроблях: `1.00`, если trunc дал ноль. */
-private val MIN_ASSET_PRICE: BigDecimal = MoneyMath.of(1L)
 
 /**
  * Масштаб промежуточных вычислений — заведомо больше денежного и больше шага trunc,

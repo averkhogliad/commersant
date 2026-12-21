@@ -437,24 +437,6 @@ class StartNewGameTest {
     }
 
     @Test
-    fun `keeps positive current house price at start for degenerate zero price draw`() {
-        val session = startNewGame("Игрок", StartGameConfig(), ZeroDoubleRandomSource(seed = 42))
-        val estate = session.estate
-        val houseKey = requireNotNull(estate.house.key)
-        val houseOffer = session.assetOffers.houses.single { offer -> offer.key == houseKey }
-        val carKey = requireNotNull(estate.car.key)
-        val carOffer = session.assetOffers.cars.single { offer -> offer.key == carKey }
-
-        assertEquals(MoneyMath.of(1), houseOffer.price)
-        assertEquals(houseOffer.price, estate.house.value)
-        assertTrue(estate.house.value >= MoneyMath.of(1))
-        assertTrue(session.assetOffers.houses.all { offer -> offer.price >= MoneyMath.of(1) })
-        assertEquals(carOffer.price, estate.car.value)
-        assertTrue(estate.car.value >= MoneyMath.of(1))
-        assertTrue(session.assetOffers.cars.all { offer -> offer.price >= MoneyMath.of(1) })
-    }
-
-    @Test
     fun `reproduces bank state and full session for the same seed`() {
         val first = newSession(seed = 42)
         val second = newSession(seed = 42)
@@ -538,17 +520,6 @@ private class RecordingRandomSource(seed: Long) : RandomSource {
  * Возвращает разные значения на каждый вызов в диапазонах, где эталон требует
  * независимых розыгрышей: `(0, 10)` — ставки, `(0, 50)` — земля, выплаты и страховка.
  */
-/** Дробные розыгрыши равны нулю: вырожденный случай нулевой цены дома до округления. */
-private class ZeroDoubleRandomSource(seed: Long) : RandomSource {
-
-    private val delegate = SeededRandomSource(seed)
-
-    override fun nextInt(fromInclusive: Int, untilExclusive: Int): Int =
-        delegate.nextInt(fromInclusive, untilExclusive)
-
-    override fun nextDouble(): Double = 0.0
-}
-
 private class SeparateDrawsRandomSource(seed: Long) : RandomSource {
 
     private val delegate = SeededRandomSource(seed)

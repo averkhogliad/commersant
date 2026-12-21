@@ -8,8 +8,8 @@ import java.math.BigDecimal
  * и страховочное состояние актива.
  *
  * Инварианты: [key] `null` означает отсутствие актива и требует стоимость `0` со scale
- * [MoneyMath.MONEY_SCALE]; непустой [key] требует непустую строку и положительную
- * денежную стоимость (`> 0`, scale [MoneyMath.MONEY_SCALE]). Пустой строки нет.
+ * [MoneyMath.MONEY_SCALE]; непустой [key] требует непустую строку и денежную стоимость
+ * со scale [MoneyMath.MONEY_SCALE]. Пустой строки нет.
  * Страховочное состояние хранится отдельным значением [AssetInsurance] и сохраняется
  * при отсутствии актива. Модель не содержит текстов, наименований, подписей и ссылок
  * на UI.
@@ -35,9 +35,6 @@ data class OwnedAsset(
             }
         } else {
             require(key.isNotEmpty()) { "key must not be empty" }
-            require(value.compareTo(BigDecimal.ZERO) > 0) {
-                "value must be greater than 0 when key is present, was $value"
-            }
         }
     }
 }

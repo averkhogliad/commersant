@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 class AssetOfferTest {
 
     @Test
-    fun `accepts positive price with money scale and defaults broken model to false`() {
+    fun `accepts explicit non zero price with money scale and defaults broken model to false`() {
         val offer = AssetOffer(key = "car.audi", price = MoneyMath.of(1_000))
 
         assertEquals("car.audi", offer.key)
@@ -26,15 +26,15 @@ class AssetOfferTest {
     }
 
     @Test
-    fun `accepts explicit broken model flag and minimum positive price`() {
+    fun `accepts explicit broken model flag and explicit non zero price`() {
         val offer = AssetOffer(
             key = "car.ford",
-            price = MoneyMath.MIN_PRICE,
+            price = MoneyMath.of(1_250),
             brokenModel = true,
         )
 
         assertEquals("car.ford", offer.key)
-        assertEquals(MoneyMath.MIN_PRICE, offer.price)
+        assertEquals(MoneyMath.of(1_250), offer.price)
         assertEquals(MoneyMath.MONEY_SCALE, offer.price.scale())
         assertTrue(offer.brokenModel)
     }
@@ -43,33 +43,6 @@ class AssetOfferTest {
     fun `rejects empty key`() {
         assertFailsWith<IllegalArgumentException> {
             AssetOffer(key = "", price = MoneyMath.of(100))
-        }
-    }
-
-    @Test
-    fun `rejects zero price`() {
-        listOf(
-            MoneyMath.of(0),
-            MoneyMath.ofCents(0),
-            BigDecimal("0.00"),
-        ).forEach { price ->
-            assertFailsWith<IllegalArgumentException>("zero price $price") {
-                AssetOffer(key = "property.01", price = price)
-            }
-        }
-    }
-
-    @Test
-    fun `rejects negative price`() {
-        listOf(
-            MoneyMath.of(-1),
-            MoneyMath.ofCents(-1),
-            BigDecimal("-0.01"),
-            BigDecimal("-100.50"),
-        ).forEach { price ->
-            assertFailsWith<IllegalArgumentException>("negative price $price") {
-                AssetOffer(key = "car.luaz-969", price = price)
-            }
         }
     }
 
@@ -88,11 +61,11 @@ class AssetOfferTest {
     }
 
     @Test
-    fun `copy revalidates price invariant`() {
+    fun `copy revalidates price scale invariant`() {
         val valid = AssetOffer(key = "car.audi", price = MoneyMath.of(100))
 
         assertFailsWith<IllegalArgumentException> {
-            valid.copy(price = MoneyMath.of(0))
+            valid.copy(price = BigDecimal("100.0"))
         }
     }
 }

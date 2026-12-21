@@ -73,24 +73,18 @@ class EstateTest {
     }
 
     @Test
-    fun `present key requires non empty key and positive monetary value of scale two`() {
+    fun `present key requires non empty key and monetary value of scale two`() {
         val valid = OwnedAsset(
             key = AssetKeyCatalog.carKey(1),
-            value = MoneyMath.of(BigDecimal("0.01")),
+            value = MoneyMath.of(1),
             insurance = AssetInsurance(insured = true, coveragePercent = 80),
         )
         assertEquals(AssetKeyCatalog.carKey(1), valid.key)
-        assertEquals(BigDecimal("0.01"), valid.value)
+        assertEquals(MoneyMath.of(1), valid.value)
         assertEquals(MoneyMath.MONEY_SCALE, valid.value.scale())
 
         assertFailsWith<IllegalArgumentException> {
             owned(key = "", value = MoneyMath.of(100))
-        }
-        assertFailsWith<IllegalArgumentException> {
-            owned(key = AssetKeyCatalog.carKey(2), value = MoneyMath.of(0))
-        }
-        assertFailsWith<IllegalArgumentException> {
-            owned(key = AssetKeyCatalog.carKey(2), value = MoneyMath.of(-1))
         }
         assertFailsWith<IllegalArgumentException> {
             owned(key = AssetKeyCatalog.houseKey(2), value = BigDecimal("20000"))
@@ -101,7 +95,7 @@ class EstateTest {
     }
 
     @Test
-    fun `absence with null key is distinct from ownership with non empty key and positive value`() {
+    fun `absence with null key is distinct from ownership with non empty key`() {
         val absent = estate(
             car = OwnedAsset(
                 key = null,

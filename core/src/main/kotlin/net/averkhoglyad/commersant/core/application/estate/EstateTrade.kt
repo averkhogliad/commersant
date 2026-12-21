@@ -67,8 +67,8 @@ object EstateTrade {
      *   средства;
      * - доступность: ключ разрешается в предложение [GameSession.assetOffers] (авто
      *   или дом); неизвестный ключ или отсутствующее предложение → отказ
-     *   [EstateTradeRejectionReason.LEVEL_UNAVAILABLE]; цены предложений всегда
-     *   положительны, ветки нулевой цены нет;
+     *   [EstateTradeRejectionReason.LEVEL_UNAVAILABLE]; цена берётся из
+     *   [AssetOffer.price];
      * - сломанная модель: для автомобильного предложения проверяется признак
      *   [AssetOffer.brokenModel], отказ [EstateTradeRejectionReason.BROKEN_CAR_MODEL];
      *   для дома проверка не применяется;
