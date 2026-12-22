@@ -205,11 +205,17 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `year closed alone creates a single greeting from the content-layer banner`() {
+    fun `year closed alone creates two charts then a single greeting from the content-layer banner`() {
         val events = eventFlow()
         val component = createComponent(events)
 
         events.emitEvent(YearClosed(closedYear = 1999))
+
+        assertNotNull(component.message.value?.yearChart, "the oil chart opens first")
+        component.confirmCurrentMessage()
+
+        assertNotNull(component.message.value?.yearChart, "the land chart opens second")
+        component.confirmCurrentMessage()
 
         val greeting = assertNotNull(component.message.value)
         assertNull(greeting.title)
@@ -227,6 +233,7 @@ class PartyComponentTest {
         val component = createComponent(events)
 
         events.emitEvent(YearClosed(closedYear = 1999))
+        repeat(2) { component.confirmCurrentMessage() }
 
         val greeting = assertNotNull(component.message.value)
         val banner = assertNotNull(greeting.yearGreeting)
@@ -238,18 +245,29 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `repeated year closed adds another greeting to the same queue`() {
+    fun `repeated year closed adds two more charts and another greeting to the same queue`() {
         val events = eventFlow()
         val component = createComponent(events)
 
         events.emitEvent(YearClosed(closedYear = 1999))
         events.emitEvent(YearClosed(closedYear = 2000))
 
-        assertNotNull(component.message.value?.yearGreeting)
+        assertNotNull(component.message.value?.yearChart, "oil chart of the first year")
 
         component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearChart, "land chart of the first year")
 
-        assertNotNull(component.message.value?.yearGreeting)
+        component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearGreeting, "greeting of the first year")
+
+        component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearChart, "oil chart of the second year")
+
+        component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearChart, "land chart of the second year")
+
+        component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearGreeting, "greeting of the second year")
 
         component.confirmCurrentMessage()
 
@@ -257,7 +275,7 @@ class PartyComponentTest {
     }
 
     @Test
-    fun `december transition shows one report and then the greeting`() {
+    fun `december transition shows one report then the charts and then the greeting`() {
         val events = eventFlow()
         val component = createComponent(events)
 
@@ -283,8 +301,22 @@ class PartyComponentTest {
         component.confirmCurrentMessage()
 
         assertNotNull(
+            component.message.value?.yearChart,
+            "confirming the report opens the oil chart",
+        )
+
+        component.confirmCurrentMessage()
+
+        assertNotNull(
+            component.message.value?.yearChart,
+            "confirming the oil chart opens the land chart",
+        )
+
+        component.confirmCurrentMessage()
+
+        assertNotNull(
             component.message.value?.yearGreeting,
-            "confirming the report opens the greeting",
+            "confirming the land chart opens the greeting",
         )
 
         component.confirmCurrentMessage()
@@ -300,6 +332,8 @@ class PartyComponentTest {
         events.emitEvent(monthClosed())
         events.emitEvent(YearClosed(closedYear = 1999))
 
+        assertNotNull(component.message.value?.yearChart, "the oil chart opens first")
+        repeat(2) { component.confirmCurrentMessage() }
         assertNotNull(component.message.value?.yearGreeting)
     }
 
@@ -439,10 +473,14 @@ class PartyComponentTest {
 
         events.emitEvent(YearClosed(closedYear = 1999))
 
-        assertNotNull(component.message.value?.yearGreeting, "the next event works after an empty report")
+        assertNotNull(component.message.value?.yearChart, "the next event works after an empty report")
         assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
         assertTrue(component.paused.value)
 
+        component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearChart)
+        component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearGreeting)
         component.confirmCurrentMessage()
 
         assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), ticker.calls)
@@ -556,6 +594,16 @@ class PartyComponentTest {
 
         component.confirmCurrentMessage()
 
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the oil chart keeps the interval")
+        assertNotNull(component.message.value?.yearChart, "the oil chart follows the report")
+
+        component.confirmCurrentMessage()
+
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the land chart keeps the interval")
+        assertNotNull(component.message.value?.yearChart, "the land chart follows the oil chart")
+
+        component.confirmCurrentMessage()
+
         assertEquals(listOf(TickerCall.PAUSE), ticker.calls, "the greeting keeps the interval")
         assertNotNull(component.message.value?.yearGreeting, "the greeting is the last message")
 
@@ -574,6 +622,16 @@ class PartyComponentTest {
 
         events.emitEvent(YearClosed(closedYear = 1999))
 
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+        assertTrue(component.paused.value)
+        assertNotNull(component.message.value?.yearChart, "the oil chart opens first")
+
+        component.confirmCurrentMessage()
+        assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
+        assertTrue(component.paused.value)
+        assertNotNull(component.message.value?.yearChart, "the land chart keeps the pause")
+
+        component.confirmCurrentMessage()
         assertEquals(listOf(TickerCall.PAUSE), ticker.calls)
         assertTrue(component.paused.value)
         assertNotNull(component.message.value?.yearGreeting)
@@ -595,7 +653,7 @@ class PartyComponentTest {
         events.emitEvent(monthClosed(TaxKind.INCOME to "10.00", TaxKind.HOUSE to "20.00"))
         events.emitEvent(YearClosed(closedYear = 1999))
 
-        repeat(2) { component.confirmCurrentMessage() }
+        repeat(4) { component.confirmCurrentMessage() }
 
         assertTrue(
             ticker.calls.none { it == TickerCall.RESUME },
@@ -634,7 +692,7 @@ class PartyComponentTest {
     /**
      * Защитная ветка [PartyComponent] «пустой список не открывает интервал» недостижима через
      * публичные события: `MonthClosed` с пустыми налогами отсекается до наполнения очереди, а
-     * `YearClosed` всегда добавляет поздравление. Единственный вход — приватный
+     * `YearClosed` всегда добавляет две сцены графиков и поздравление. Единственный вход — приватный
      * `appendToQueue`, поэтому кейс находит его по имени через рефлексию. Имя метода — принятая
      * цена запрета менять `ui/shared/src/main` (plan.md, «Риски»): переименование без правки
      * теста уронит кейс.
@@ -683,10 +741,14 @@ class PartyComponentTest {
 
         events.emitEvent(YearClosed(closedYear = 2000))
 
-        assertNotNull(component.message.value?.yearGreeting, "the next year greeting works normally")
+        assertNotNull(component.message.value?.yearChart, "the next year charts work normally")
         assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME, TickerCall.PAUSE), ticker.calls)
         assertTrue(component.paused.value)
 
+        component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearChart)
+        component.confirmCurrentMessage()
+        assertNotNull(component.message.value?.yearGreeting)
         component.confirmCurrentMessage()
 
         assertEquals(TickerCall.RESUME, ticker.calls.last())
@@ -1822,6 +1884,12 @@ class PartyComponentTest {
                 listOf(reportLine(MonthMessages.INCOME_TAX_TITLE, "10")),
                 component.message.value?.payoutReport?.items,
             )
+
+            component.confirmCurrentMessage()
+            assertNotNull(component.message.value?.yearChart, "the oil chart follows the report")
+
+            component.confirmCurrentMessage()
+            assertNotNull(component.message.value?.yearChart, "the land chart follows the oil chart")
 
             component.confirmCurrentMessage()
             assertNotNull(component.message.value?.yearGreeting)

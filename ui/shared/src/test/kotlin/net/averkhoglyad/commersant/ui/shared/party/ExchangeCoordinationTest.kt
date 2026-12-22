@@ -215,7 +215,7 @@ class ExchangeCoordinationTest {
             assertNull(component.exchangePanel.value, "a message has priority over the exchange window")
             assertNotNull(component.message.value, "the open message stays on top")
 
-            component.confirmCurrentMessage()
+            repeat(3) { component.confirmCurrentMessage() }
             assertNull(component.message.value)
             assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), harness.ticker.calls)
 
@@ -238,9 +238,9 @@ class ExchangeCoordinationTest {
             assertSame(snapshot, component.state.value)
 
             // Ввод при открытом сообщении подтверждает сообщение, а не окно биржи.
-            component.confirmCurrentMessage()
+            repeat(3) { component.confirmCurrentMessage() }
 
-            assertNull(component.message.value, "the message is confirmed")
+            assertNull(component.message.value, "the message queue is confirmed")
             assertNotNull(component.exchangePanel.value, "the exchange window stays open")
             assertSame(snapshot, component.state.value)
             assertTrue(component.paused.value, "the open window keeps the hold after the last message")
@@ -267,7 +267,7 @@ class ExchangeCoordinationTest {
             )
             assertTrue(component.paused.value)
 
-            component.confirmCurrentMessage()
+            repeat(3) { component.confirmCurrentMessage() }
 
             assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), harness.ticker.calls)
             assertFalse(component.paused.value)

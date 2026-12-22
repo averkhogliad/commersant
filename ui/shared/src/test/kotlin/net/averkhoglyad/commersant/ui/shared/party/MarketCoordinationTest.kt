@@ -243,7 +243,7 @@ class MarketCoordinationTest {
             assertNull(component.marketPanel.value, "a message has priority over the market window")
             assertNotNull(component.message.value, "the open message stays on top")
 
-            component.confirmCurrentMessage()
+            repeat(3) { component.confirmCurrentMessage() }
             assertNull(component.message.value)
             assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), harness.ticker.calls)
 
@@ -273,9 +273,9 @@ class MarketCoordinationTest {
             assertSame(snapshot, component.state.value)
 
             // Ввод при открытом сообщении подтверждает сообщение, а не шаг окна рынка.
-            component.confirmCurrentMessage()
+            repeat(3) { component.confirmCurrentMessage() }
 
-            assertNull(component.message.value, "the message is confirmed")
+            assertNull(component.message.value, "the message queue is confirmed")
             assertNotNull(component.marketPanel.value, "the market window stays open")
             assertEquals(stepBefore, component.marketPanel.value, "the open step is not advanced")
             assertSame(snapshot, component.state.value)
@@ -303,7 +303,7 @@ class MarketCoordinationTest {
             )
             assertTrue(component.paused.value)
 
-            component.confirmCurrentMessage()
+            repeat(3) { component.confirmCurrentMessage() }
 
             assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), harness.ticker.calls)
             assertFalse(component.paused.value)

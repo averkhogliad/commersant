@@ -151,7 +151,7 @@ class SecretaryCoordinationTest {
             assertNull(component.secretaryPanel.value, "a message has priority over the secretary window")
             assertNotNull(component.message.value, "the open message stays on top")
 
-            component.confirmCurrentMessage()
+            repeat(3) { component.confirmCurrentMessage() }
             assertNull(component.message.value)
             assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), harness.ticker.calls)
 
@@ -180,7 +180,7 @@ class SecretaryCoordinationTest {
             )
             assertTrue(component.paused.value)
 
-            component.confirmCurrentMessage()
+            repeat(3) { component.confirmCurrentMessage() }
 
             assertEquals(listOf(TickerCall.PAUSE, TickerCall.RESUME), harness.ticker.calls)
             assertFalse(component.paused.value)

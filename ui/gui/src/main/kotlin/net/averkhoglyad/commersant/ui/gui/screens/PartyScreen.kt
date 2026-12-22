@@ -1,5 +1,6 @@
 package net.averkhoglyad.commersant.ui.gui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -62,6 +64,7 @@ import net.averkhoglyad.commersant.ui.gui.widgets.AppThemeIconButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppValueRow
 import net.averkhoglyad.commersant.ui.gui.widgets.AppVerticalDivider
 import net.averkhoglyad.commersant.ui.gui.widgets.MessageCard
+import net.averkhoglyad.commersant.ui.gui.widgets.YearPriceChart
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.BankOperationKind
 import net.averkhoglyad.commersant.ui.shared.party.BankPanelState
@@ -75,6 +78,7 @@ import net.averkhoglyad.commersant.ui.shared.party.PartyMoneyFormat
 import net.averkhoglyad.commersant.ui.shared.party.PayoutReportLine
 import net.averkhoglyad.commersant.ui.shared.party.PayoutReportMessage
 import net.averkhoglyad.commersant.ui.shared.party.SecretaryPanelState
+import net.averkhoglyad.commersant.ui.shared.party.YearChartMessage
 import net.averkhoglyad.commersant.ui.shared.party.YearGreetingBanner
 import net.averkhoglyad.commersant.ui.shared.party.estateAssetRow
 
@@ -93,6 +97,18 @@ internal const val PARTY_MESSAGE_OVERLAY_TAG: String = "party-message-overlay"
 /** Тег двухстрочного годового баннера внутри общего оверлея сообщений. */
 internal const val YEAR_GREETING_BANNER_TAG: String = "year-greeting-banner"
 
+/** Тег оверлея сцены годового графика: большое модальное окно поверх основного экрана. */
+internal const val YEAR_CHART_OVERLAY_TAG: String = "year-chart-overlay"
+
+/** Тег большого модального окна годового графика (почти на весь экран). */
+internal const val YEAR_CHART_WINDOW_TAG: String = "year-chart-window"
+
+/** Тег канонического заголовка сцены годового графика. */
+internal const val YEAR_CHART_TITLE_TAG: String = "year-chart-title"
+
+/** Тег кнопки подтверждения сцены годового графика. */
+internal const val YEAR_CHART_ACCEPT_BUTTON_TAG: String = "year-chart-accept-button"
+
 /** Тег формы отчёта о выплатах внутри общего оверлея сообщений. */
 internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
 
@@ -107,6 +123,10 @@ internal const val PARTY_THEME_BUTTON_TAG: String = "party-theme-button"
 
 /** Хром адаптера: подпись кнопки подтверждения сообщения. */
 private const val MESSAGE_ACCEPT_LABEL: String = "Принять"
+
+/** Хром адаптера: доли экрана, которые занимает большое окно годового графика. */
+private const val YEAR_CHART_WINDOW_WIDTH_FRACTION: Float = 0.92f
+private const val YEAR_CHART_WINDOW_HEIGHT_FRACTION: Float = 0.90f
 
 /** Хром адаптера: метка события в окне сообщения. */
 private const val MESSAGE_EVENT_TAG_LABEL: String = "Событие"
@@ -146,6 +166,11 @@ private const val BOARD_PANEL_RATES_TITLE: String = "Ставки и налог�
  * из двух строк сообщения (`yearGreeting`), без денежных строк и числа года. Enter
  * подтверждает текущее сообщение (`design add-month-events-ui` §«Границы»,
  * `design add-year-events-ui` §«Отрисовка в GUI»); новых экранов оверлей не создаёт.
+ * Сцена годового графика (`yearChart`) рендерится своей формой — большим модальным окном
+ * ([YearChartOverlay]) с заголовком сцены, линейным Canvas-графиком по готовым точкам
+ * состояния и кнопкой подтверждения; формы отчёта и обычного сообщения для неё не
+ * используются (`game/gui-layout`, ADDED «Окно годового графика на основном экране»).
+ * Enter, клик по площади и кнопка подтверждают сцену и открывают следующую сцену очереди.
  *
  * Банковская панель — вторая модальная сцена того же экрана: кнопка «Банк» и F1
  * открывают её, Esc и «Закрыть» закрывают, Enter подтверждает операцию при активном
@@ -583,7 +608,12 @@ fun PartyScreen(
                 )
             }
             if (message != null) {
-                PartyMessageOverlay(message = message, onConfirm = onConfirmMessage)
+                val chart = message.yearChart
+                if (chart != null) {
+                    YearChartOverlay(chart = chart, onConfirm = onConfirmMessage)
+                } else {
+                    PartyMessageOverlay(message = message, onConfirm = onConfirmMessage)
+                }
             }
         }
     }
@@ -697,6 +727,90 @@ private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
                         }
                     }
                     MessageAcceptRow(alignEnd = false, onConfirm = onConfirm)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Сцена годового графика — большое модальное окно почти на весь экран поверх основного
+ * экрана (`game/gui-layout`, ADDED «Окно годового графика на основном экране»; design
+ * `add-year-price-charts` §«Вёрстка GUI: большое окно с Compose Canvas-графиком»).
+ *
+ * Окно занимает фиксированные доли экрана ([YEAR_CHART_WINDOW_WIDTH_FRACTION],
+ * [YEAR_CHART_WINDOW_HEIGHT_FRACTION]) и рисуется поверх панелей и окон в том же слое
+ * очереди сообщений, что и прежние формы. Своя форма: заголовок сцены
+ * ([YearChartMessage.label] дословно, из контент-слоя общего UI-модуля), линейный график
+ * ([YearPriceChart]) по готовым точкам состояния ([YearChartMessage.points]) и кнопка
+ * подтверждения. Формы отчёта о расходах и обычного сообщения не используются. Подтверждение
+ * — кнопка, Enter (обработчик экрана) и клик по площади оверлея или окна: окно закрывается
+ * целиком, очередь открывает следующую сцену. Значения точек вёрстка не вычисляет и не
+ * хранит; цвета, сетка и подписи — токены текущей темы Modern Dark/Light
+ * ([commersantPalette]).
+ *
+ * @param chart форма сцены годового графика из [PartyMessage.yearChart]
+ * @param onConfirm подтверждение сцены — переход к следующей сцене очереди
+ */
+@Composable
+private fun YearChartOverlay(chart: YearChartMessage, onConfirm: () -> Unit) {
+    val p = commersantPalette()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.overlay)
+            .clickable(onClick = onConfirm)
+            .testTag(YEAR_CHART_OVERLAY_TAG),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(YEAR_CHART_WINDOW_WIDTH_FRACTION)
+                .fillMaxHeight(YEAR_CHART_WINDOW_HEIGHT_FRACTION)
+                .testTag(YEAR_CHART_WINDOW_TAG),
+            shape = MaterialTheme.shapes.large,
+            color = p.bg1,
+            border = BorderStroke(1.dp, p.borderStrong),
+            shadowElevation = 16.dp,
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(p.bg2)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = chart.label,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = p.fg,
+                        modifier = Modifier.testTag(YEAR_CHART_TITLE_TAG),
+                    )
+                }
+                HorizontalDivider(color = p.border)
+                YearPriceChart(
+                    points = chart.points,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                )
+                HorizontalDivider(color = p.border)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(p.bg2)
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppPrimaryButton(
+                        label = MESSAGE_ACCEPT_LABEL,
+                        onClick = onConfirm,
+                        tag = YEAR_CHART_ACCEPT_BUTTON_TAG,
+                        compact = true,
+                    )
                 }
             }
         }

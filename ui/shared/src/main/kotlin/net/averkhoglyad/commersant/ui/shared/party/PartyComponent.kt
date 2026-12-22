@@ -29,8 +29,9 @@ import net.averkhoglyad.commersant.ui.shared.content.YearGreeting
  *
  * Подписка на [events] создаётся в [init] в переданном [scope]: `MonthClosed` кладёт
  * ровно одно сообщение-отчёт, собранное из payload, — пустой или полностью нулевой
- * отчёт не наполняет очередь и не открывает паузу; `YearClosed` — одно поздравление
- * с баннером из контент-слоя общего UI-модуля; оба вида встают в одну очередь по порядку прибытия.
+ * отчёт не наполняет очередь и не открывает паузу; `YearClosed` — две сцены годовых
+ * графиков из снимка (сначала нефть, затем земля) и затем одно поздравление с
+ * баннером из контент-слоя общего UI-модуля; оба вида встают в одну очередь по порядку прибытия.
  * [message] отдаёт текущее сообщение единого типа [PartyMessage], [confirmCurrentMessage]
  * открывает следующее. Обработка события снапшот не меняет: [state] — единственный
  * источник истины. Жизнью подписки управляет точка сборки: scope партии отменяется
@@ -207,7 +208,7 @@ class PartyComponent(
             events.collect { event ->
                 when (event) {
                     is MonthClosed -> enqueueMonth(event)
-                    is YearClosed -> enqueueYearGreeting()
+                    is YearClosed -> enqueueYearClosed()
                 }
             }
         }
@@ -571,17 +572,20 @@ class PartyComponent(
         appendToQueue(listOf(message))
     }
 
-    /** `YearClosed` — ровно одно поздравление; payload года для текста не используется. */
-    private fun enqueueYearGreeting() {
+    /**
+     * `YearClosed` — две сцены годовых графиков из снимка (сначала нефть, затем
+     * земля) и следом одно поздравление; payload года для текста не используется.
+     * Сцены и поздравление встают одним списком в общую очередь: пауза открывается
+     * до первой сцены и держится до закрытия поздравления.
+     */
+    private fun enqueueYearClosed() {
         appendToQueue(
-            listOf(
-                PartyMessage(
-                    title = null,
-                    line = "",
-                    yearGreeting = YearGreetingBanner(
-                        prefix = YearGreeting.BANNER_PREFIX,
-                        suffix = YearGreeting.BANNER_SUFFIX,
-                    ),
+            YearChartMessages.from(state.value) + PartyMessage(
+                title = null,
+                line = "",
+                yearGreeting = YearGreetingBanner(
+                    prefix = YearGreeting.BANNER_PREFIX,
+                    suffix = YearGreeting.BANNER_SUFFIX,
                 ),
             ),
         )
