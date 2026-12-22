@@ -2,12 +2,15 @@
 
 package net.averkhoglyad.commersant.ui.gui.screens
 
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -27,6 +30,7 @@ import net.averkhoglyad.commersant.ui.gui.widgets.YEAR_CHART_CANVAS_TAG
 import net.averkhoglyad.commersant.ui.gui.widgets.YEAR_CHART_X_AXIS_TAG
 import net.averkhoglyad.commersant.ui.gui.widgets.YEAR_CHART_Y_MAX_TAG
 import net.averkhoglyad.commersant.ui.gui.widgets.YEAR_CHART_Y_MIN_TAG
+import net.averkhoglyad.commersant.ui.gui.widgets.YearChartKind
 import net.averkhoglyad.commersant.ui.gui.widgets.yearChartMonthLabelTag
 import net.averkhoglyad.commersant.ui.shared.content.ExchangeMessages
 import net.averkhoglyad.commersant.ui.shared.content.MonthMessages
@@ -44,8 +48,8 @@ import kotlin.test.assertTrue
  * Canvas-графиком»).
  *
  * Проверяются: большое модальное окно поверх основного экрана (панель остаётся позади),
- * заголовок сцены из контент-слоя, линейный Canvas-график с осью X — индексами месяцев
- * 1..k и авто-масштабом оси Y по точкам состояния, кнопка подтверждения, подтверждение
+ * заголовок сцены из контент-слоя, Canvas-график с осью X — индексами месяцев
+ * 1..k и осью Y от нуля до максимума точек состояния, кнопка подтверждения, подтверждение
  * кнопкой/Enter/кликом с открытием следующей сцены очереди и полным закрытием окна,
  * отсутствие форм отчёта и обычного сообщения, оформление обеими темами Modern
  * Dark/Light. Строки-заголовки и точки — готовые данные состояния, вёрстка их не
@@ -131,7 +135,7 @@ class YearChartOverlayTest {
     }
 
     @Test
-    fun `year chart draws month indices and auto-scaled value bounds from scene points`() =
+    fun `year chart draws month indices and zero-based value bounds from scene points`() =
         runDesktopComposeUiTest {
             setContent {
                 PartyScreen(
@@ -148,9 +152,9 @@ class YearChartOverlayTest {
                 onNodeWithTag(yearChartMonthLabelTag(index), useUnmergedTree = true)
                     .assertTextEquals(ExchangeMessages.monthLabel(index))
             }
-            // Авто-масштаб оси Y: верх и низ — готовые значения точек состояния.
+            // Ось Y от нуля до максимума: верх — максимум точек состояния, низ — ноль.
             onNodeWithTag(YEAR_CHART_Y_MAX_TAG, useUnmergedTree = true).assertTextEquals("112")
-            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("101")
+            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("0")
         }
 
     @Test
@@ -173,7 +177,7 @@ class YearChartOverlayTest {
             }
 
             onNodeWithTag(YEAR_CHART_Y_MAX_TAG, useUnmergedTree = true).assertTextEquals("44")
-            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("39")
+            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("0")
             for (index in 1..3) {
                 onNodeWithTag(yearChartMonthLabelTag(index), useUnmergedTree = true).assertExists()
             }
@@ -187,7 +191,7 @@ class YearChartOverlayTest {
             }
 
             onNodeWithTag(YEAR_CHART_Y_MAX_TAG, useUnmergedTree = true).assertTextEquals("75")
-            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("50")
+            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("0")
             onAllNodesWithTag(yearChartMonthLabelTag(3), useUnmergedTree = true).assertCountEquals(0)
         }
 
@@ -209,7 +213,7 @@ class YearChartOverlayTest {
 
             onNodeWithTag(YEAR_CHART_CANVAS_TAG, useUnmergedTree = true).assertExists()
             onNodeWithTag(YEAR_CHART_Y_MAX_TAG, useUnmergedTree = true).assertTextEquals("30")
-            onAllNodesWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertCountEquals(0)
+            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("0")
         }
 
     @Test
@@ -428,4 +432,236 @@ class YearChartOverlayTest {
             assertEquals(darkBounds.bottom.value, lightBounds.bottom.value, 0.5f)
             onAllNodesWithTag(PAYOUT_REPORT_FORM_TAG).assertCountEquals(0)
         }
+
+    @Test
+    fun `year chart toggle defaults to linear and exposes both positional buttons`() =
+        runDesktopComposeUiTest {
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = true,
+                    onTogglePause = {},
+                    message = oilChart,
+                    onConfirmMessage = {},
+                )
+            }
+
+            onNodeWithTag(YEAR_CHART_KIND_TOGGLE_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+                .assertExists()
+                .assertIsSelected()
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertExists()
+                .assertIsNotSelected()
+            // Подписи позиций — канонические подписи способов отрисовки, по одному узлу.
+            onAllNodesWithText(YearChartKind.LINEAR.label).assertCountEquals(1)
+            onAllNodesWithText(YearChartKind.HISTOGRAM.label).assertCountEquals(1)
+        }
+
+    @Test
+    fun `toggle switches chart kind on the fly keeping window title and data`() =
+        runDesktopComposeUiTest {
+            val message = mutableStateOf<PartyMessage?>(oilChart)
+            var confirmations = 0
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = true,
+                    onTogglePause = {},
+                    message = message.value,
+                    onConfirmMessage = { confirmations += 1 },
+                )
+            }
+
+            // Клик по позиции «гистограмма» применяет способ на лету и не подтверждает сцену.
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .performTouchInput { click() }
+
+            assertEquals(0, confirmations)
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsSelected()
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+                .assertIsNotSelected()
+            onNodeWithTag(YEAR_CHART_OVERLAY_TAG).assertExists()
+            onNodeWithTag(YEAR_CHART_WINDOW_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(YEAR_CHART_TITLE_TAG, useUnmergedTree = true).assertTextEquals(ExchangeMessages.ROW_OIL)
+            onNodeWithTag(YEAR_CHART_CANVAS_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(YEAR_CHART_Y_MAX_TAG, useUnmergedTree = true).assertTextEquals("112")
+            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("0")
+            for (index in 1..12) {
+                onNodeWithTag(yearChartMonthLabelTag(index), useUnmergedTree = true).assertExists()
+            }
+            onNodeWithTag(YEAR_CHART_ACCEPT_BUTTON_TAG, useUnmergedTree = true).assertExists()
+
+            // Обратный выбор линейного — тоже на лету, окно и данные прежние.
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+                .performTouchInput { click() }
+
+            assertEquals(0, confirmations)
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+                .assertIsSelected()
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsNotSelected()
+            onNodeWithTag(YEAR_CHART_WINDOW_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(YEAR_CHART_TITLE_TAG, useUnmergedTree = true).assertTextEquals(ExchangeMessages.ROW_OIL)
+            onNodeWithTag(YEAR_CHART_Y_MAX_TAG, useUnmergedTree = true).assertTextEquals("112")
+            onNodeWithTag(YEAR_CHART_Y_MIN_TAG, useUnmergedTree = true).assertTextEquals("0")
+        }
+
+    @Test
+    fun `chart kind choice persists across oil to land scenes of one queue`() =
+        runDesktopComposeUiTest {
+            val message = mutableStateOf<PartyMessage?>(oilChart)
+            var confirmations = 0
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = true,
+                    onTogglePause = {},
+                    message = message.value,
+                    onConfirmMessage = {
+                        confirmations += 1
+                        message.value = if (message.value == oilChart) landChart else null
+                    },
+                )
+            }
+
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .performTouchInput { click() }
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsSelected()
+
+            onNodeWithTag(YEAR_CHART_ACCEPT_BUTTON_TAG, useUnmergedTree = true).performClick()
+
+            assertEquals(1, confirmations)
+            onNodeWithTag(YEAR_CHART_TITLE_TAG, useUnmergedTree = true).assertTextEquals(ExchangeMessages.ROW_LAND)
+            onNodeWithTag(YEAR_CHART_Y_MAX_TAG, useUnmergedTree = true).assertTextEquals("212")
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsSelected()
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+                .assertIsNotSelected()
+        }
+
+    @Test
+    fun `confirmation by enter click and button keeps the chosen chart kind`() =
+        runDesktopComposeUiTest {
+            val scenes = listOf(oilChart, landChart, oilChart, landChart)
+            var sceneIndex = 0
+            val message = mutableStateOf<PartyMessage?>(scenes[sceneIndex])
+            var confirmations = 0
+            setContent {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = true,
+                    onTogglePause = {},
+                    message = message.value,
+                    onConfirmMessage = {
+                        confirmations += 1
+                        sceneIndex += 1
+                        message.value = scenes.getOrNull(sceneIndex)
+                    },
+                )
+            }
+
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .performTouchInput { click() }
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsSelected()
+
+            // Enter подтверждает сцену нефти и открывает землю — способ прежний.
+            onRoot().performKeyInput { pressKey(Key.Enter) }
+
+            assertEquals(1, confirmations)
+            onNodeWithTag(YEAR_CHART_TITLE_TAG, useUnmergedTree = true).assertTextEquals(ExchangeMessages.ROW_LAND)
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsSelected()
+
+            // Клик по площади окна подтверждает сцену земли — способ прежний.
+            onNodeWithTag(YEAR_CHART_WINDOW_TAG, useUnmergedTree = true).performTouchInput { click() }
+
+            assertEquals(2, confirmations)
+            onNodeWithTag(YEAR_CHART_TITLE_TAG, useUnmergedTree = true).assertTextEquals(ExchangeMessages.ROW_OIL)
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsSelected()
+
+            // Кнопка подтверждения открывает следующую сцену — способ прежний.
+            onNodeWithTag(YEAR_CHART_ACCEPT_BUTTON_TAG, useUnmergedTree = true).performClick()
+
+            assertEquals(3, confirmations)
+            onNodeWithTag(YEAR_CHART_TITLE_TAG, useUnmergedTree = true).assertTextEquals(ExchangeMessages.ROW_LAND)
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsSelected()
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+                .assertIsNotSelected()
+        }
+
+    @Test
+    fun `chart kind choice lives until the screen is recreated and resets to linear`() =
+        runDesktopComposeUiTest {
+            val epoch = mutableStateOf(0)
+            setContent {
+                key(epoch.value) {
+                    PartyScreen(
+                        session = TestSessions.startOfDay,
+                        paused = true,
+                        onTogglePause = {},
+                        message = oilChart,
+                        onConfirmMessage = {},
+                    )
+                }
+            }
+
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .performTouchInput { click() }
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsSelected()
+
+            // Новый запуск экрана (новая композиция) — выбор сбрасывается к линейному.
+            runOnIdle { epoch.value = 1 }
+
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+                .assertIsSelected()
+            onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+                .assertIsNotSelected()
+        }
+
+    @Test
+    fun `chart kind toggle is styled and kept in both modern themes`() = runDesktopComposeUiTest {
+        val theme = mutableStateOf(CommersantThemeKind.MODERN_DARK)
+        setContent {
+            CommersantTheme(kind = theme.value) {
+                PartyScreen(
+                    session = TestSessions.startOfDay,
+                    paused = true,
+                    onTogglePause = {},
+                    themeKind = theme.value,
+                    message = oilChart,
+                    onConfirmMessage = {},
+                )
+            }
+        }
+
+        onNodeWithTag(YEAR_CHART_KIND_TOGGLE_TAG, useUnmergedTree = true).assertExists()
+        onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+            .performTouchInput { click() }
+        onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+            .assertIsSelected()
+
+        runOnIdle { theme.value = CommersantThemeKind.MODERN_LIGHT }
+
+        onNodeWithTag(YEAR_CHART_KIND_TOGGLE_TAG, useUnmergedTree = true).assertExists()
+        onNodeWithTag(YEAR_CHART_WINDOW_TAG, useUnmergedTree = true).assertExists()
+        onNodeWithTag(YEAR_CHART_CANVAS_TAG, useUnmergedTree = true).assertExists()
+        onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+            .assertIsSelected()
+        onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+            .assertIsNotSelected()
+
+        onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+            .performTouchInput { click() }
+        onNodeWithTag(yearChartKindPositionTag(YearChartKind.LINEAR), useUnmergedTree = true)
+            .assertIsSelected()
+        onNodeWithTag(yearChartKindPositionTag(YearChartKind.HISTOGRAM), useUnmergedTree = true)
+            .assertIsNotSelected()
+    }
 }

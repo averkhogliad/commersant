@@ -21,7 +21,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -35,6 +40,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -58,12 +65,14 @@ import net.averkhoglyad.commersant.ui.gui.theme.commersantPalette
 import net.averkhoglyad.commersant.ui.gui.widgets.AppBadge
 import net.averkhoglyad.commersant.ui.gui.widgets.AppCard
 import net.averkhoglyad.commersant.ui.gui.widgets.AppEntryButton
+import net.averkhoglyad.commersant.ui.gui.widgets.AppGhostButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppPauseIconButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppPrimaryButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppThemeIconButton
 import net.averkhoglyad.commersant.ui.gui.widgets.AppValueRow
 import net.averkhoglyad.commersant.ui.gui.widgets.AppVerticalDivider
 import net.averkhoglyad.commersant.ui.gui.widgets.MessageCard
+import net.averkhoglyad.commersant.ui.gui.widgets.YearChartKind
 import net.averkhoglyad.commersant.ui.gui.widgets.YearPriceChart
 import net.averkhoglyad.commersant.ui.shared.content.StatusPanel
 import net.averkhoglyad.commersant.ui.shared.party.BankOperationKind
@@ -108,6 +117,23 @@ internal const val YEAR_CHART_TITLE_TAG: String = "year-chart-title"
 
 /** Тег кнопки подтверждения сцены годового графика. */
 internal const val YEAR_CHART_ACCEPT_BUTTON_TAG: String = "year-chart-accept-button"
+
+/** Тег компактного переключателя способа отрисовки в шапке окна годового графика. */
+internal const val YEAR_CHART_KIND_TOGGLE_TAG: String = "year-chart-kind-toggle"
+
+/** Тег позиции переключателя способа отрисовки для способа [kind]. */
+internal fun yearChartKindPositionTag(kind: YearChartKind): String =
+    "year-chart-kind-${kind.name.lowercase()}"
+
+/**
+ * Хранитель выбранного способа отрисовки для `rememberSaveable`: сессионное состояние
+ * экранного уровня GUI сохраняется именем способа (строкой) в памяти композиции и не
+ * пишется на диск; неизвестное значение сбрасывается к линейному графику по умолчанию.
+ */
+private val YEAR_CHART_KIND_SAVER: Saver<YearChartKind, String> = Saver(
+    save = { kind -> kind.name },
+    restore = { name -> YearChartKind.entries.firstOrNull { it.name == name } ?: YearChartKind.LINEAR },
+)
 
 /** Тег формы отчёта о выплатах внутри общего оверлея сообщений. */
 internal const val PAYOUT_REPORT_FORM_TAG: String = "payout-report-form"
@@ -167,10 +193,15 @@ private const val BOARD_PANEL_RATES_TITLE: String = "Ставки и налог�
  * подтверждает текущее сообщение (`design add-month-events-ui` §«Границы»,
  * `design add-year-events-ui` §«Отрисовка в GUI»); новых экранов оверлей не создаёт.
  * Сцена годового графика (`yearChart`) рендерится своей формой — большим модальным окном
- * ([YearChartOverlay]) с заголовком сцены, линейным Canvas-графиком по готовым точкам
- * состояния и кнопкой подтверждения; формы отчёта и обычного сообщения для неё не
- * используются (`game/gui-layout`, ADDED «Окно годового графика на основном экране»).
- * Enter, клик по площади и кнопка подтверждают сцену и открывают следующую сцену очереди.
+ * ([YearChartOverlay]) с заголовком сцены, Canvas-графиком со сменными отрисовками по
+ * готовым точкам состояния, компактным переключателем способа в шапке и кнопкой
+ * подтверждения; формы отчёта и обычного сообщения для неё не используются
+ * (`game/gui-layout`, «Окно годового графика на основном экране»). Выбранный способ живёт
+ * на уровне экрана партии (hoisted `rememberSaveable`): по умолчанию линейный график,
+ * выбор переживает смену сцен очереди «нефть → земля» до конца запуска и на диск не
+ * пишется; смена способа применяется на лету без закрытия окна. Enter, клик по площади
+ * и кнопка подтверждают сцену и открывают следующую сцену очереди, выбранный способ не
+ * меняя.
  *
  * Банковская панель — вторая модальная сцена того же экрана: кнопка «Банк» и F1
  * открывают её, Esc и «Закрыть» закрывают, Enter подтверждает операцию при активном
@@ -308,6 +339,11 @@ fun PartyScreen(
     val secretary = secretaryPanel
     val exchange = exchangePanel
     val market = marketPanel
+    // Выбор способа отрисовки годового графика — сессионное состояние экрана партии:
+    // hoisted rememberSaveable, дефолт линейный, переживает сцены очереди, на диск не пишется.
+    var yearChartKind by rememberSaveable(stateSaver = YEAR_CHART_KIND_SAVER) {
+        mutableStateOf(YearChartKind.LINEAR)
+    }
     val entriesEnabled =
         message == null && bank == null && estate == null && secretary == null &&
                 exchange == null && market == null
@@ -610,7 +646,12 @@ fun PartyScreen(
             if (message != null) {
                 val chart = message.yearChart
                 if (chart != null) {
-                    YearChartOverlay(chart = chart, onConfirm = onConfirmMessage)
+                    YearChartOverlay(
+                        chart = chart,
+                        kind = yearChartKind,
+                        onKindChange = { yearChartKind = it },
+                        onConfirm = onConfirmMessage,
+                    )
                 } else {
                     PartyMessageOverlay(message = message, onConfirm = onConfirmMessage)
                 }
@@ -620,6 +661,8 @@ fun PartyScreen(
 
     // Фокус: шаг с полем забирает фокус в поле (эффект панели), после отмены, подтверждения
     // и закрытия шага или окна корень снова получает фокус — повторные нажатия клавиш работают.
+    // Смена способа отрисовки графика пересоздаёт кнопки переключателя, поэтому фокус
+    // возвращается корню: Enter по-прежнему подтверждает открытую сцену.
     LaunchedEffect(
         estate == null,
         estate?.asset,
@@ -630,6 +673,7 @@ fun PartyScreen(
         exchange?.purchaseAsset,
         market == null,
         market?.step,
+        yearChartKind,
     ) {
         val fieldOpen =
             estate?.isStock == true || bank?.operation != null || exchange?.purchaseAsset != null
@@ -741,19 +785,29 @@ private fun PartyMessageOverlay(message: PartyMessage, onConfirm: () -> Unit) {
  * Окно занимает фиксированные доли экрана ([YEAR_CHART_WINDOW_WIDTH_FRACTION],
  * [YEAR_CHART_WINDOW_HEIGHT_FRACTION]) и рисуется поверх панелей и окон в том же слое
  * очереди сообщений, что и прежние формы. Своя форма: заголовок сцены
- * ([YearChartMessage.label] дословно, из контент-слоя общего UI-модуля), линейный график
- * ([YearPriceChart]) по готовым точкам состояния ([YearChartMessage.points]) и кнопка
- * подтверждения. Формы отчёта о расходах и обычного сообщения не используются. Подтверждение
- * — кнопка, Enter (обработчик экрана) и клик по площади оверлея или окна: окно закрывается
- * целиком, очередь открывает следующую сцену. Значения точек вёрстка не вычисляет и не
- * хранит; цвета, сетка и подписи — токены текущей темы Modern Dark/Light
- * ([commersantPalette]).
+ * ([YearChartMessage.label] дословно, из контент-слоя общего UI-модуля), компактный
+ * переключатель способа отрисовки в шапке справа от заголовка ([YearChartKindToggle]),
+ * график ([YearPriceChart]) по готовым точкам состояния ([YearChartMessage.points])
+ * выбранным способом [kind] и кнопка подтверждения. Формы отчёта о расходах и обычного
+ * сообщения не используются. Переключатель применяет способ на лету без закрытия окна
+ * и не подтверждает сцену: клик по кнопке перехватывается кнопкой, а Enter и клик по
+ * площади окна по-прежнему подтверждают сцену. Подтверждение — кнопка, Enter (обработчик
+ * экрана) и клик по площади оверлея или окна: окно закрывается целиком, очередь открывает
+ * следующую сцену. Значения точек вёрстка не вычисляет и не хранит; цвета, сетка и
+ * подписи — токены текущей темы Modern Dark/Light ([commersantPalette]).
  *
  * @param chart форма сцены годового графика из [PartyMessage.yearChart]
+ * @param kind выбранный способ отрисовки (hoisted-состояние экрана партии)
+ * @param onKindChange выбор способа отрисовки переключателем (применяется на лету)
  * @param onConfirm подтверждение сцены — переход к следующей сцене очереди
  */
 @Composable
-private fun YearChartOverlay(chart: YearChartMessage, onConfirm: () -> Unit) {
+private fun YearChartOverlay(
+    chart: YearChartMessage,
+    kind: YearChartKind,
+    onKindChange: (YearChartKind) -> Unit,
+    onConfirm: () -> Unit,
+) {
     val p = commersantPalette()
     Box(
         modifier = Modifier
@@ -785,12 +839,19 @@ private fun YearChartOverlay(chart: YearChartMessage, onConfirm: () -> Unit) {
                         text = chart.label,
                         style = MaterialTheme.typography.titleLarge,
                         color = p.fg,
-                        modifier = Modifier.testTag(YEAR_CHART_TITLE_TAG),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(YEAR_CHART_TITLE_TAG),
+                    )
+                    YearChartKindToggle(
+                        selectedKind = kind,
+                        onSelect = onKindChange,
                     )
                 }
                 HorizontalDivider(color = p.border)
                 YearPriceChart(
                     points = chart.points,
+                    kind = kind,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -812,6 +873,50 @@ private fun YearChartOverlay(chart: YearChartMessage, onConfirm: () -> Unit) {
                         compact = true,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Компактный переключатель способа отрисовки годового графика в шапке окна: две
+ * позиционные кнопки хрома — по одной на каждый [YearChartKind] — с каноническими
+ * подписями способов ([YearChartKind.label]). Выбранная позиция залита акцентом
+ * ([AppPrimaryButton]), остальные — контурные ([AppGhostButton]); выбор применяется
+ * на лету и не подтверждает сцену. Теги: узел переключателя — [YEAR_CHART_KIND_TOGGLE_TAG],
+ * позиции — [yearChartKindPositionTag]; выбранная позиция помечена семантикой `selected`.
+ */
+@Composable
+private fun YearChartKindToggle(
+    selectedKind: YearChartKind,
+    onSelect: (YearChartKind) -> Unit,
+) {
+    Row(
+        modifier = Modifier.testTag(YEAR_CHART_KIND_TOGGLE_TAG),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        YearChartKind.entries.forEach { kind ->
+            val isSelected = kind == selectedKind
+            val optionModifier = Modifier.semantics { selected = isSelected }
+            val tag = yearChartKindPositionTag(kind)
+            val onClick = { onSelect(kind) }
+            if (isSelected) {
+                AppPrimaryButton(
+                    label = kind.label,
+                    onClick = onClick,
+                    modifier = optionModifier,
+                    tag = tag,
+                    compact = true,
+                )
+            } else {
+                AppGhostButton(
+                    label = kind.label,
+                    onClick = onClick,
+                    modifier = optionModifier,
+                    tag = tag,
+                    compact = true,
+                )
             }
         }
     }
